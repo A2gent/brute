@@ -23,7 +23,7 @@ func TestAntigravityUsageBarsMapsWeeklyAndFiveHourBuckets(t *testing.T) {
 		t.Fatalf("bars = %+v, want 2 (unknown windows skipped)", bars)
 	}
 	weekly := bars[0]
-	if weekly.Label != "Claude and GPT models weekly" || weekly.LeftPercent != 25 || weekly.UsedPercent != 75 {
+	if weekly.Label != "Gemini weekly" || weekly.LeftPercent != 25 || weekly.UsedPercent != 75 {
 		t.Fatalf("weekly bar = %+v", weekly)
 	}
 	if !weekly.LongTerm || weekly.WindowSeconds != int64((7*24*time.Hour)/time.Second) {

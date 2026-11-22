@@ -73,7 +73,7 @@ func antigravityUsageBars(summary antigravitycli.QuotaSummary) []ProviderUsageBa
 				status = "limit_reached"
 			}
 			bar := ProviderUsageBar{
-				Label:         strings.TrimSpace(group.DisplayName + " " + windowLabel),
+				Label:         "Gemini " + windowLabel,
 				UsedPercent:   used,
 				LeftPercent:   left,
 				Status:        status,

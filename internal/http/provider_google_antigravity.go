@@ -12,7 +12,7 @@ import (
 )
 
 func (s *Server) newAntigravityClient(model, workDir string) llm.Client {
-	return antigravitycli.NewClientWithOptions(model, antigravitycli.Options{WorkDir: workDir})
+	return antigravitycli.NewClientWithOptions(model, antigravitycli.Options{WorkDir: workDir, MCPBridge: antigravitycli.MCPBridgeHook(s.claudecliMCPBridgeHook)})
 }
 
 func (s *Server) applyGoogleAuthMode(provider *config.Provider, def *config.ProviderDefinition, req UpdateProviderRequest) error {

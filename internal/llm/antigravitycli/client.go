@@ -31,6 +31,8 @@ type Options struct {
 	Executable      string
 	WorkDir         string
 	SkipPermissions bool
+	MCPBridge       MCPBridgeHook
+	BridgeCommand   []string
 }
 
 type Client struct {
@@ -152,8 +154,13 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 	if last := request.Messages; len(last) > 0 && len(last[len(last)-1].Images) > 0 {
 		return nil, ErrImagesUnsupported
 	}
-	cmd := exec.CommandContext(ctx, agyPath, c.buildArgs(model, buildPrompt(request))...)
+	bridge := c.newMCPBridgeInvocation(ctx, agyPath)
+	defer bridge.revoke()
+	cmd := exec.CommandContext(ctx, agyPath, c.buildArgs(model, buildPrompt(request, len(bridge.env) > 0))...)
 	cmd.Dir = c.options.WorkDir
+	if len(bridge.env) > 0 {
+		cmd.Env = append(os.Environ(), bridge.env...)
+	}
 	cmd.WaitDelay = commandWaitDelay
 	configureCommand(cmd)
 	stdoutPipe, err := cmd.StdoutPipe()

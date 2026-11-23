@@ -6,7 +6,10 @@ import (
 	"github.com/A2gent/brute/internal/llm"
 )
 
-const promptPrefix = "You are running through Antigravity CLI. Use Antigravity's native tools directly when you need to inspect or modify files, then return the final answer to A2gent. A2gent-only tools such as question, tasks, suggest_session and suggest_git_commit are not available in this mode; never call them or imitate their output blocks. Do not print JSON tool calls for A2gent to execute."
+const (
+	promptPrefix       = "You are running through Antigravity CLI. Use Antigravity's native tools directly when you need to inspect or modify files, then return the final answer to A2gent. A2gent-only tools such as question, tasks, suggest_session and suggest_git_commit are not available in this mode; never call them or imitate their output blocks. Do not print JSON tool calls for A2gent to execute."
+	bridgePromptPrefix = "You are running through Antigravity CLI. Use Antigravity's native tools directly when you need to inspect or modify files, then return the final answer to A2gent. A2gent tools that have no Antigravity native equivalent (question, tasks, suggest_session, suggest_git_commit, session_task_progress, delegation and configured integrations) are exposed by the MCP server a2gent; call them through Antigravity's MCP tools. When a tool returns a fenced block that must be included verbatim, copy it into your final answer unchanged. Do not print JSON tool calls for A2gent to execute."
+)
 
 var a2gentSuggestToolMarkers = []string{"suggest_session", "suggest_git_commit"}
 
@@ -30,10 +33,16 @@ func containsAnyMarker(text string, markers []string) bool {
 	return false
 }
 
-func buildPrompt(request *llm.ChatRequest) string {
+func buildPrompt(request *llm.ChatRequest, bridge bool) string {
 	var b strings.Builder
-	b.WriteString(promptPrefix)
-	if system := strings.TrimSpace(withoutA2gentSuggestToolGuidance(request.SystemPrompt)); system != "" {
+	system := request.SystemPrompt
+	if bridge {
+		b.WriteString(bridgePromptPrefix)
+	} else {
+		b.WriteString(promptPrefix)
+		system = withoutA2gentSuggestToolGuidance(system)
+	}
+	if system := strings.TrimSpace(system); system != "" {
 		b.WriteString("\n\n")
 		b.WriteString(system)
 	}

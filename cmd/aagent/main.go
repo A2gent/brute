@@ -101,6 +101,7 @@ Starts both the HTTP API server and the TUI interface simultaneously.`,
 	rootCmd.AddCommand(logsCmd)
 
 	registerTestProvidersCmd(rootCmd)
+	registerMCPStdioBridgeCmd(rootCmd)
 
 	if err := rootCmd.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)

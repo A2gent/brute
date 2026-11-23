@@ -462,6 +462,16 @@ User and project MCP servers configured in `mcp.json` still load. Cursor has no 
 Verified manually with Cursor Agent CLI `2026.09.23-86fc751`: a plugin manifest with inline `mcpServers` (`url` + `headers`, no `type`) loaded via `--plugin-dir ... --approve-mcps` completes `initialize` -> `tools/list` -> `tools/call` against a server answering protocol `2024-11-05`, and sends the bearer header on every request. `agent mcp list` does not show plugin servers, so it cannot be used to check the wiring.
 
 
+## Antigravity CLI
+
+Antigravity CLI (`agy`) has no per-run MCP flag: `--settings` rejects `mcpServers`, and servers load only from `~/.gemini/config/mcp_config.json` or installed plugins. `${VAR}` in HTTP `headers` of the global config is sent literally, so a per-run bearer cannot go there. Stdio servers do inherit the env of each `agy` process, and concurrent runs stay isolated.
+
+So `antigravitycli` registers one stable stdio server once per Brute process with `agy mcp add a2gent -- <brute> mcp-stdio-bridge`. Each run mints the usual bridge token and passes it to `agy` as `A2GENT_MCP_BRIDGE_URL` and `A2GENT_MCP_BRIDGE_TOKEN`. The hidden `mcp-stdio-bridge` command forwards newline-delimited JSON-RPC to the HTTP bridge. Without those variables (for example `agy` started by hand) it answers `initialize` and an empty `tools/list`, so the global entry is harmless.
+
+The suggest-tool stripping in `prompt.go` applies only when no bridge is attached. Isolated child relays stay blocked for Antigravity: its native tools cannot be disabled, so a child would get host access.
+
+Verified manually with `agy` against a probe server: `server/discover` -> `initialize` -> `tools/list` -> `tools/call` with the per-run token, and `NO_TOOL` without env.
+
 ## Delegation round trip
 
 Claude calls `mcp__a2gent__list_agents` to resolve a local agent ID, then

@@ -6,12 +6,34 @@ import (
 	"github.com/A2gent/brute/internal/llm"
 )
 
-const promptPrefix = "You are running through Antigravity CLI. Use Antigravity's native tools directly when you need to inspect or modify files, then return the final answer to A2gent. A2gent-only tools such as question, tasks, suggest_session and suggest_git_commit are not available in this mode. Do not print JSON tool calls for A2gent to execute."
+const promptPrefix = "You are running through Antigravity CLI. Use Antigravity's native tools directly when you need to inspect or modify files, then return the final answer to A2gent. A2gent-only tools such as question, tasks, suggest_session and suggest_git_commit are not available in this mode; never call them or imitate their output blocks. Do not print JSON tool calls for A2gent to execute."
+
+var a2gentSuggestToolMarkers = []string{"suggest_session", "suggest_git_commit"}
+
+func withoutA2gentSuggestToolGuidance(system string) string {
+	lines := strings.Split(system, "\n")
+	kept := lines[:0]
+	for _, line := range lines {
+		if !containsAnyMarker(line, a2gentSuggestToolMarkers) {
+			kept = append(kept, line)
+		}
+	}
+	return strings.Join(kept, "\n")
+}
+
+func containsAnyMarker(text string, markers []string) bool {
+	for _, marker := range markers {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
+}
 
 func buildPrompt(request *llm.ChatRequest) string {
 	var b strings.Builder
 	b.WriteString(promptPrefix)
-	if system := strings.TrimSpace(request.SystemPrompt); system != "" {
+	if system := strings.TrimSpace(withoutA2gentSuggestToolGuidance(request.SystemPrompt)); system != "" {
 		b.WriteString("\n\n")
 		b.WriteString(system)
 	}

@@ -31,7 +31,7 @@ func (s *Server) antigravityUsageStatus(ctx context.Context) (ProviderUsageRespo
 		return response, nil
 	}
 
-	accessToken, err := antigravitycli.ResolveAccessToken()
+	accessToken, err := antigravitycli.ResolveAccessToken(ctx)
 	if err != nil {
 		response.Status = providerUsageStatusUnavailable
 		response.UsageLeftText = "Usage left unavailable - " + err.Error()

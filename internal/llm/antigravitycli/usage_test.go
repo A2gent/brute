@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestFetchQuotaSummaryParsesBuckets(t *testing.T) {
@@ -49,8 +50,46 @@ func TestFetchQuotaSummaryReportsHTTPErrors(t *testing.T) {
 
 func TestResolveAccessTokenPrefersEnvOverride(t *testing.T) {
 	t.Setenv(accessTokenEnv, " env-token ")
-	token, err := ResolveAccessToken()
+	token, err := ResolveAccessToken(context.Background())
 	if err != nil || token != "env-token" {
 		t.Fatalf("token = %q, err = %v", token, err)
+	}
+}
+
+func TestResolveStoredTokenRefreshesExpiredToken(t *testing.T) {
+	refreshedTokenMu.Lock()
+	refreshedToken = cachedToken{}
+	refreshedTokenMu.Unlock()
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		r.ParseForm()
+		if r.PostForm.Get("grant_type") != "refresh_token" || r.PostForm.Get("refresh_token") != "refresh" || r.PostForm.Get("client_id") != oauthClientID {
+			t.Errorf("unexpected form: %v", r.PostForm)
+		}
+		w.Write([]byte(`{"access_token":"fresh","expires_in":3599}`))
+	}))
+	defer server.Close()
+
+	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	var stored keyringToken
+	stored.Token.AccessToken = "stale"
+	stored.Token.RefreshToken = "refresh"
+	stored.Token.Expiry = now.Add(-time.Hour).Format(time.RFC3339Nano)
+
+	for i := 0; i < 2; i++ {
+		token, err := resolveStoredToken(context.Background(), nil, server.URL, stored, now)
+		if err != nil || token != "fresh" {
+			t.Fatalf("token = %q, err = %v", token, err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("refresh calls = %d, want 1 (cached)", calls)
+	}
+
+	stored.Token.Expiry = now.Add(time.Hour).Format(time.RFC3339Nano)
+	token, err := resolveStoredToken(context.Background(), nil, server.URL, stored, now)
+	if err != nil || token != "stale" {
+		t.Fatalf("valid stored token not used: %q, %v", token, err)
 	}
 }

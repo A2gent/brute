@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/A2gent/brute/internal/config"
+	"github.com/A2gent/brute/internal/llm/antigravitycli"
 	"github.com/A2gent/brute/internal/llm/claudecli"
 )
 
@@ -41,6 +42,23 @@ func TestHostClaudeUsesSessionLocalClient(t *testing.T) {
 	client, ok := server.createParentProxyLLMClient(config.ProviderOpenAI, "test")
 	if !ok || reflect.TypeOf(client).String() != "*lmstudio.Client" {
 		t.Fatalf("API providers must keep the parent proxy, got %T", client)
+	}
+}
+
+func TestHostAntigravityRunsLocally(t *testing.T) {
+	t.Setenv("A2GENT_PARENT_PROXY_URL", "http://127.0.0.1:5445/v1")
+	cfg := config.DefaultConfig()
+	cfg.HostClaudeCLI = true
+	google := cfg.Providers[string(config.ProviderGoogle)]
+	google.AuthMode = config.GoogleAuthModeAntigravity
+	cfg.Providers[string(config.ProviderGoogle)] = google
+	server := &Server{config: cfg}
+	client, err := server.createBaseLLMClient(config.ProviderGoogle, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := client.(*antigravitycli.Client); !ok {
+		t.Fatalf("host child must run agy locally instead of the refusing parent proxy, got %T", client)
 	}
 }
 

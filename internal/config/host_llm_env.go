@@ -19,7 +19,8 @@ type hostLLMPayload struct {
 }
 
 // EncodeHostLLMEnv serializes only Claude providers (CLI settings, no generic
-// API keys/OAuth) and fallback chains. The default anthropic entry is always present.
+// API keys/OAuth), fallback chains and the Google Antigravity mode, whose agy CLI
+// must also run beside the child's session MCP. The default anthropic entry is always present.
 func EncodeHostLLMEnv(cfg *Config) (string, error) {
 	out := hostLLMPayload{Providers: map[string]Provider{}}
 	if cfg != nil {
@@ -35,6 +36,8 @@ func EncodeHostLLMEnv(cfg *Config) (string, error) {
 				}
 			case ref == string(ProviderFallback):
 				out.Providers[ref] = Provider{Name: p.Name, FallbackChain: p.FallbackChain, FallbackChainNodes: p.FallbackChainNodes}
+			case ref == string(ProviderGoogle) && cfg.GoogleUsesAntigravity():
+				out.Providers[ref] = Provider{Name: p.Name, Model: p.Model, ContextWindow: p.ContextWindow, AuthMode: GoogleAuthModeAntigravity}
 			}
 		}
 	}
@@ -65,6 +68,12 @@ func applyHostLLMEnv(cfg *Config) error {
 		cfg.Providers = map[string]Provider{}
 	}
 	for ref, p := range in.Providers {
+		if ref == string(ProviderGoogle) && p.AuthMode == GoogleAuthModeAntigravity {
+			google := cfg.Providers[ref]
+			google.AuthMode, google.Model, google.ContextWindow = p.AuthMode, p.Model, p.ContextWindow
+			cfg.Providers[ref] = google
+			continue
+		}
 		if !IsClaudeProviderRef(ref) && ref != string(ProviderFallback) {
 			continue
 		}

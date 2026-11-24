@@ -60,6 +60,26 @@ func TestHostLLMEnvRoundtrip(t *testing.T) {
 	}
 }
 
+func TestHostLLMEnvForwardsOnlyAntigravityGoogle(t *testing.T) {
+	enc, err := EncodeHostLLMEnv(&Config{Providers: map[string]Provider{"google": {Name: "google", APIKey: "leak-gkey"}}})
+	if err != nil || strings.Contains(enc, "google") {
+		t.Fatalf("api-key google must not be forwarded: %s %v", enc, err)
+	}
+	enc, err = EncodeHostLLMEnv(&Config{Providers: map[string]Provider{"google": {Name: "google", Model: "gemini-3-pro", APIKey: "leak-gkey", AuthMode: GoogleAuthModeAntigravity}}})
+	if err != nil || strings.Contains(enc, "leak-") {
+		t.Fatalf("google secrets forwarded: %s %v", enc, err)
+	}
+	hostLLMTestEnv(t)
+	t.Setenv(HostLLMEnvKey, enc)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.IsAntigravityRef("google") || cfg.Providers["google"].Model != "gemini-3-pro" {
+		t.Fatalf("antigravity mode not restored: %+v", cfg.Providers["google"])
+	}
+}
+
 func TestHostLLMEnvEncodeDefaultsAndInvalid(t *testing.T) {
 	enc, err := EncodeHostLLMEnv(&Config{})
 	if err != nil || !strings.Contains(enc, `"anthropic"`) {

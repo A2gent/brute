@@ -13,7 +13,7 @@ import (
 func (s *Server) useLocalHostLLM(ref string) bool {
 	return s.config.HostClaudeCLI &&
 		(config.IsClaudeProviderRef(ref) || ref == string(config.ProviderCursor) || ref == string(config.ProviderKimiCLI) ||
-			config.IsFallbackAggregateRef(ref) || ref == string(config.ProviderFallback))
+			config.IsFallbackAggregateRef(ref) || ref == string(config.ProviderFallback) || s.config.IsAntigravityRef(ref))
 }
 
 // Docker uses host.docker.internal; only host runtimes receive a loopback URL.

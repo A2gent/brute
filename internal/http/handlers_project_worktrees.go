@@ -31,6 +31,10 @@ type ProjectWorktree struct {
 	// Changes counts uncommitted entries (git status --porcelain lines).
 	Changes    int    `json:"changes"`
 	LastCommit string `json:"last_commit,omitempty"`
+	// SessionID and SessionTitle name the session that created the worktree, so pickers can
+	// show "DEV-180 fix sync" instead of a bare path; empty for manually added worktrees.
+	SessionID    string `json:"session_id,omitempty"`
+	SessionTitle string `json:"session_title,omitempty"`
 }
 
 type CreateProjectWorktreeRequest struct {
@@ -166,6 +170,7 @@ func (s *Server) respondProjectWorktrees(w http.ResponseWriter, root string, sta
 		}(&worktrees[i])
 	}
 	wg.Wait()
+	s.attachWorktreeSessions(worktrees)
 	s.jsonResponse(w, status, worktrees)
 }
 
@@ -191,4 +196,27 @@ func projectWorktreesDirectory(root string, configured string) string {
 		return filepath.Clean(configured)
 	}
 	return filepath.Join(root, configured)
+}
+
+func (s *Server) attachWorktreeSessions(worktrees []ProjectWorktree) {
+	owned, err := s.store.ListSessionWorktrees()
+	if err != nil {
+		logging.Warn("Failed to list session worktrees: %v", err)
+		return
+	}
+	for i := range worktrees {
+		if worktrees[i].Main {
+			continue
+		}
+		for _, wt := range owned {
+			if !sameFilesystemPath(worktrees[i].Path, wt.Path) {
+				continue
+			}
+			worktrees[i].SessionID = wt.SessionID
+			if summary, err := s.store.GetSessionSummary(wt.SessionID); err == nil {
+				worktrees[i].SessionTitle = summary.Title
+			}
+			break
+		}
+	}
 }

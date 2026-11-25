@@ -62,6 +62,36 @@ func lockWorktreeGit(root string) func() {
 	return lock.Unlock
 }
 
+const (
+	sessionWorktreeMain    = "main"
+	sessionWorktreeModeKey = "worktree_mode"
+)
+
+// sessionNeedsOwnWorktree tells the deferred start paths (manual start, serial queue) whether to
+// create a worktree: not for child sessions, sessions placed in the main folder, or ones that
+// already have or joined a worktree.
+func (s *Server) sessionNeedsOwnWorktree(sess *session.Session) bool {
+	if sess.ProjectID == nil || (sess.ParentID != nil && *sess.ParentID != "") {
+		return false
+	}
+	if mode, _ := sess.Metadata[sessionWorktreeModeKey].(string); mode == sessionWorktreeMain {
+		return false
+	}
+	return s.sessionWorktree(sess) == nil
+}
+
+// joinSessionWorktree validates that owner is a session of the project that owns a worktree.
+func (s *Server) joinSessionWorktree(sessionID string, projectID string, ownerSessionID string) error {
+	wt, err := s.store.GetSessionWorktree(ownerSessionID)
+	if err != nil {
+		return err
+	}
+	if wt == nil || wt.ProjectID != projectID {
+		return fmt.Errorf("session %s has no worktree in this project", ownerSessionID)
+	}
+	return s.store.JoinSessionWorktree(sessionID, ownerSessionID)
+}
+
 // createSessionWorktree is a no-op unless worktrees are enabled for the project.
 // Branch defaults to a2gent/<session-short-id>, an existing branch is continued (see
 // addSessionWorktree); baseRef defaults to the project setting. The folder is always
@@ -242,13 +272,22 @@ func (s *Server) teardownSessionWorktree(sessionID string, mode string) error {
 
 // sessionWorktree returns the worktree of the session or of its nearest ancestor, so
 // child sessions (continuations, sub-sessions) keep working on the parent's branch.
+// A session that joined another session's worktree resolves to the owner's one.
 func (s *Server) sessionWorktree(sess *session.Session) *storage.SessionWorktree {
 	if sess == nil {
 		return nil
 	}
+	joins, err := s.store.ListSessionWorktreeJoins()
+	if err != nil {
+		logging.Warn("Failed to load session worktree joins: session=%s error=%v", sess.ID, err)
+	}
 	id := sess.ID
 	for id != "" {
-		wt, err := s.store.GetSessionWorktree(id)
+		owner := id
+		if joined := joins[id]; joined != "" {
+			owner = joined
+		}
+		wt, err := s.store.GetSessionWorktree(owner)
 		if err != nil {
 			logging.Warn("Failed to load session worktree: session=%s error=%v", id, err)
 			return nil

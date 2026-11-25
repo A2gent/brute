@@ -66,7 +66,9 @@ func (m *memStore) GetSessionWorktree(string) (*storage.SessionWorktree, error) 
 func (m *memStore) ListSessionWorktrees() (map[string]*storage.SessionWorktree, error) {
 	return nil, nil
 }
-func (m *memStore) DeleteSessionWorktree(string) error { return nil }
+func (m *memStore) DeleteSessionWorktree(string) error                   { return nil }
+func (m *memStore) JoinSessionWorktree(string, string) error             { return nil }
+func (m *memStore) ListSessionWorktreeJoins() (map[string]string, error) { return nil, nil }
 
 // Task stubs keep memStore aligned with storage.Store; session tests do not exercise tasks.
 func (m *memStore) CreateTask(string, storage.TaskCreate) (*storage.Task, error) {

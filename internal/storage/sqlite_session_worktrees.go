@@ -74,3 +74,28 @@ func (s *SQLiteStore) DeleteSessionWorktree(sessionID string) error {
 	_, err := s.db.Exec(`DELETE FROM session_worktrees WHERE session_id = ?`, sessionID)
 	return err
 }
+
+// JoinSessionWorktree lets a session work in the worktree owned by ownerSessionID, so several
+// sessions (e.g. follow-ups on one Jira task) share a checkout. The owner alone tears it down.
+func (s *SQLiteStore) JoinSessionWorktree(sessionID string, ownerSessionID string) error {
+	_, err := s.db.Exec(`INSERT OR REPLACE INTO session_worktree_joins (session_id, owner_session_id) VALUES (?, ?)`, sessionID, ownerSessionID)
+	return err
+}
+
+// ListSessionWorktreeJoins maps joined session IDs to the session that owns their worktree.
+func (s *SQLiteStore) ListSessionWorktreeJoins() (map[string]string, error) {
+	rows, err := s.db.Query(`SELECT session_id, owner_session_id FROM session_worktree_joins`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]string)
+	for rows.Next() {
+		var sessionID, ownerID string
+		if err := rows.Scan(&sessionID, &ownerID); err != nil {
+			return nil, err
+		}
+		out[sessionID] = ownerID
+	}
+	return out, rows.Err()
+}

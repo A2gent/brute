@@ -177,6 +177,9 @@ func (s *Server) setSessionArchived(w http.ResponseWriter, ctx context.Context, 
 			}
 			releases = append(releases, release)
 		}
+		if !s.holdJoinedWorktreeSessions(w, ctx, all, ids, &releases) {
+			return
+		}
 	}
 
 	// Merging into the parent's checkout must not race with the parent agent writing there.
@@ -303,4 +306,40 @@ func sessionDeleteCascade(all []*session.Session, rootID string, isBusy func(*se
 		}
 	}
 	return ids, survivors
+}
+
+// holdJoinedWorktreeSessions keeps sessions that joined a worktree of the archived tree from
+// running while it is committed and removed, like the tree's own descendants.
+func (s *Server) holdJoinedWorktreeSessions(w http.ResponseWriter, ctx context.Context, all []*session.Session, ids []string, releases *[]func()) bool {
+	joins, err := s.store.ListSessionWorktreeJoins()
+	if err != nil {
+		s.errorResponse(w, http.StatusInternalServerError, "Failed to list session worktree joins: "+err.Error())
+		return false
+	}
+	inTree := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		inTree[id] = true
+	}
+	for joinedID, ownerID := range joins {
+		if !inTree[ownerID] || inTree[joinedID] {
+			continue
+		}
+		for _, id := range sessionSubtreeIDs(all, joinedID) {
+			candidate, err := s.sessionManager.Get(id)
+			if err != nil {
+				continue
+			}
+			if s.sessionIsBusy(candidate) {
+				s.errorResponse(w, http.StatusConflict, "A session sharing this worktree is still running; stop it before completing")
+				return false
+			}
+			_, release, leaseErr := s.sessionManager.AcquireRun(ctx, id)
+			if leaseErr != nil {
+				s.errorResponse(w, http.StatusConflict, "A session sharing this worktree is still running; stop it before completing")
+				return false
+			}
+			*releases = append(*releases, release)
+		}
+	}
+	return true
 }

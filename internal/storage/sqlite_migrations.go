@@ -375,6 +375,12 @@ func (s *SQLiteStore) migrate() error {
 				FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
 			)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_session_worktrees_project_slot ON session_worktrees(project_id, slot)`,
+		`CREATE TABLE IF NOT EXISTS session_worktree_joins (
+				session_id TEXT PRIMARY KEY,
+				owner_session_id TEXT NOT NULL,
+				FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE,
+				FOREIGN KEY (owner_session_id) REFERENCES session_worktrees(session_id) ON DELETE CASCADE
+			)`,
 		`DROP TABLE IF EXISTS team_messages`,
 		`DROP TABLE IF EXISTS team_run_members`,
 		`DROP TABLE IF EXISTS team_runs`,

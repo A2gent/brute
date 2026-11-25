@@ -260,6 +260,8 @@ type Store interface {
 	GetSessionWorktree(sessionID string) (*SessionWorktree, error)
 	ListSessionWorktrees() (map[string]*SessionWorktree, error)
 	DeleteSessionWorktree(sessionID string) error
+	JoinSessionWorktree(sessionID string, ownerSessionID string) error
+	ListSessionWorktreeJoins() (map[string]string, error)
 
 	// Project task operations. Every operation requires an explicit project scope.
 	CreateTask(projectID string, input TaskCreate) (*Task, error)

@@ -69,6 +69,16 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 		s.errorResponse(w, http.StatusInternalServerError, "Failed to list session worktrees: "+err.Error())
 		return
 	}
+	worktreeJoins, err := s.store.ListSessionWorktreeJoins()
+	if err != nil {
+		s.errorResponse(w, http.StatusInternalServerError, "Failed to list session worktree joins: "+err.Error())
+		return
+	}
+	for sessionID, ownerID := range worktreeJoins {
+		if worktrees[sessionID] == nil && worktrees[ownerID] != nil {
+			worktrees[sessionID] = worktrees[ownerID]
+		}
+	}
 	parents := make(map[string]string, len(sessions))
 	for _, sess := range sessions {
 		if sess.ParentID != nil {
@@ -198,7 +208,8 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	}
 	applyLeadingSessionQueueDirective(&req)
 	req.ParentID = strings.TrimSpace(req.ParentID)
-	if req.ParentID != "" {
+	// Joining a worktree must not race with completing its owner, same as adding a child session.
+	if req.ParentID != "" || (strings.TrimSpace(req.Worktree) != "" && strings.TrimSpace(req.Worktree) != sessionWorktreeMain) {
 		s.sessionTreeMu.RLock()
 		defer s.sessionTreeMu.RUnlock()
 	}
@@ -449,7 +460,19 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		}
 		// Child sessions reuse the worktree of their parent (see sessionWorktree).
 		// Queued serial sessions get theirs when the queue starts them (runSerialQueuedSession).
-		if req.ParentID == "" && !(req.Queued && sessionIsSerialQueuedAutoRun(sess)) {
+		worktreeChoice := strings.TrimSpace(req.Worktree)
+		if req.ParentID == "" && worktreeChoice == sessionWorktreeMain {
+			sess.Metadata[sessionWorktreeModeKey] = sessionWorktreeMain
+			if err := s.sessionManager.Save(sess); err != nil {
+				logging.Warn("Failed to persist session worktree mode: %v", err)
+			}
+		} else if req.ParentID == "" && worktreeChoice != "" {
+			if err := s.joinSessionWorktree(sess.ID, req.ProjectID, worktreeChoice); err != nil {
+				_ = s.sessionManager.Delete(sess.ID)
+				s.errorResponse(w, http.StatusBadRequest, "Failed to join session worktree: "+err.Error())
+				return
+			}
+		} else if req.ParentID == "" && !(req.Queued && sessionIsSerialQueuedAutoRun(sess)) {
 			if err := s.createSessionWorktree(sess.ID, req.ProjectID, strings.TrimSpace(req.Branch), strings.TrimSpace(req.BaseRef)); err != nil {
 				_ = s.sessionManager.Delete(sess.ID)
 				s.errorResponse(w, http.StatusBadRequest, "Failed to create session worktree: "+err.Error())
@@ -551,7 +574,7 @@ func (s *Server) handleStartSession(w http.ResponseWriter, r *http.Request) {
 		}
 		// Serial-queued sessions defer worktree creation until execution; manual Start
 		// bypasses the queue, so provision the isolated workspace before marking running.
-		if sess.ProjectID != nil && (sess.ParentID == nil || *sess.ParentID == "") && s.sessionWorktree(sess) == nil {
+		if s.sessionNeedsOwnWorktree(sess) {
 			branch, _ := sess.Metadata["worktree_branch"].(string)
 			baseRef, _ := sess.Metadata["worktree_base_ref"].(string)
 			if err := s.createSessionWorktree(sess.ID, *sess.ProjectID, branch, baseRef); err != nil {

@@ -354,7 +354,7 @@ func (s *Server) runSerialQueuedSession(ctx context.Context, sessionID string) b
 
 	// The worktree is created only now, at start time; sessions held back by a limit
 	// would have started in place, so they keep doing that.
-	if !awaitedAdmission && sess.ProjectID != nil && (sess.ParentID == nil || *sess.ParentID == "") && s.sessionWorktree(sess) == nil {
+	if !awaitedAdmission && s.sessionNeedsOwnWorktree(sess) {
 		branch, _ := sess.Metadata["worktree_branch"].(string)
 		baseRef, _ := sess.Metadata["worktree_base_ref"].(string)
 		if err := s.createSessionWorktree(sess.ID, *sess.ProjectID, branch, baseRef); err != nil {

@@ -37,6 +37,27 @@ func (s *Server) transitionMode() string {
 	}
 	return mode
 }
+
+// WHY: summarizing (and asking consent for it) only pays off when history is large;
+// a small session is carried over verbatim. The agent still re-checks the rebuilt
+// request against the target window before switching.
+func transitionContextFits(sess *session.Session, window int) bool {
+	if window <= 0 {
+		return false
+	}
+	tokens := 0
+	for _, msg := range sess.Messages {
+		tokens += estimateTokensApprox(msg.Content)
+		for _, call := range msg.ToolCalls {
+			tokens += estimateTokensApprox(string(call.Input))
+		}
+		for _, result := range msg.ToolResults {
+			tokens += estimateTokensApprox(result.Content)
+		}
+	}
+	return tokens*2 <= window
+}
+
 func (s *Server) resolveTransitionTarget(sess *session.Session, endpoint session.ProviderEndpoint) (llm.Client, int, error) {
 	ref := config.NormalizeProviderRef(endpoint.Provider)
 	if ref == string(config.ProviderFallback) || ref == string(config.ProviderAutoRouter) || config.IsFallbackAggregateRef(ref) || config.IsClassifierProvider(ref) {
@@ -146,6 +167,9 @@ func (s *Server) createProviderTransition(w http.ResponseWriter, r *http.Request
 	}
 	if req.Mode == "" {
 		req.Mode = s.transitionMode()
+		if req.Mode != "linked_session" && transitionContextFits(sess, s.resolveContextWindowForProvider(config.ProviderType(req.Provider), req.Model)) {
+			req.Mode = "switch_auto"
+		}
 	}
 	sourceProvider := s.resolveSessionProviderType(sess)
 	source := session.ProviderEndpoint{Provider: string(sourceProvider), Model: s.resolveSessionModel(sess, sourceProvider)}

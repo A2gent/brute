@@ -168,3 +168,33 @@ func TestInvalidSwitchKeepsPausedTransition(t *testing.T) {
 		t.Fatalf("rejected request mutated the paused transition: %+v", got)
 	}
 }
+
+func TestManualSwitchSkipsCompactionForSmallSession(t *testing.T) {
+	s, _ := newBruteHTTPProxyTestServer(t)
+	window := s.resolveContextWindowForProvider("lmstudio", "target")
+	if window <= 0 {
+		t.Skip("no context window for test provider")
+	}
+	for _, tc := range []struct {
+		name    string
+		content string
+		mode    string
+	}{
+		{"small", "hello", "switch_auto"},
+		{"large", strings.Repeat("x", window*4), "confirm"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sess, _ := s.sessionManager.Create("test")
+			sess.Metadata = map[string]interface{}{"provider": "lmstudio", "model": "source"}
+			sess.AddUserMessage(tc.content)
+			_ = s.sessionManager.Save(sess)
+			r := httptest.NewRecorder()
+			s.router.ServeHTTP(r, httptest.NewRequest("PUT", "/sessions/"+sess.ID+"/provider", strings.NewReader(`{"provider":"lmstudio","model":"target","transition_id":"t-`+tc.name+`"}`)))
+			var tr session.ProviderTransition
+			_ = json.Unmarshal(r.Body.Bytes(), &tr)
+			if r.Code != 202 || tr.Mode != tc.mode {
+				t.Fatalf("%d mode=%s %s", r.Code, tr.Mode, r.Body)
+			}
+		})
+	}
+}

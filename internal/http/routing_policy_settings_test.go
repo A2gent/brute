@@ -95,6 +95,7 @@ func testRoutingConfirmationGatesManualSelection(t *testing.T, override string) 
 		t.Fatal(err)
 	}
 	sess.Metadata = map[string]interface{}{"provider": "lmstudio", "model": "source"}
+	sess.AddUserMessage(strings.Repeat("x", 4*s.resolveContextWindowForProvider("lmstudio", "target")))
 	if err := s.sessionManager.Save(sess); err != nil {
 		t.Fatal(err)
 	}

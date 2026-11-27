@@ -38,6 +38,8 @@ func (s *Server) transitionMode() string {
 	return mode
 }
 
+const smallSwitchContextTokens = 20000
+
 // WHY: summarizing (and asking consent for it) only pays off when history is large;
 // a small session is carried over verbatim. The agent still re-checks the rebuilt
 // request against the target window before switching.
@@ -55,7 +57,7 @@ func transitionContextFits(sess *session.Session, window int) bool {
 			tokens += estimateTokensApprox(result.Content)
 		}
 	}
-	return tokens*2 <= window
+	return tokens <= smallSwitchContextTokens && tokens*2 <= window
 }
 
 func (s *Server) resolveTransitionTarget(sess *session.Session, endpoint session.ProviderEndpoint) (llm.Client, int, error) {

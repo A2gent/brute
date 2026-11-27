@@ -198,3 +198,16 @@ func TestManualSwitchSkipsCompactionForSmallSession(t *testing.T) {
 		})
 	}
 }
+
+func TestTransitionContextFitsCapsAtSmallSessionSize(t *testing.T) {
+	sess := &session.Session{}
+	sess.AddUserMessage(strings.Repeat("x", 4*(smallSwitchContextTokens+1000)))
+	if transitionContextFits(sess, 1_000_000) {
+		t.Fatal("a session above the small-session cap must still compact on a large window")
+	}
+	small := &session.Session{}
+	small.AddUserMessage(strings.Repeat("x", 4*(smallSwitchContextTokens-1000)))
+	if !transitionContextFits(small, 1_000_000) {
+		t.Fatal("a session under the cap must switch verbatim")
+	}
+}

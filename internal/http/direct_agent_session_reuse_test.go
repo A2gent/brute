@@ -20,6 +20,8 @@ type fakeChildAgent struct {
 	pending   bool
 	source    string
 	decisions []string
+	provider  string
+	model     string
 }
 
 func (f *fakeChildAgent) handler() http.Handler {
@@ -32,7 +34,7 @@ func (f *fakeChildAgent) handler() http.Handler {
 			if f.pending {
 				metadata[session.TransitionMetadataKey] = []map[string]interface{}{{"id": "tr-1", "confirmation": "pending", "phase": "awaiting_confirmation"}}
 			}
-			_ = json.NewEncoder(w).Encode(SessionResponse{ID: "child-1", Status: f.status, Metadata: metadata})
+			_ = json.NewEncoder(w).Encode(SessionResponse{ID: "child-1", Status: f.status, Provider: f.provider, Model: f.model, Metadata: metadata})
 		case r.Method == http.MethodPost && r.URL.Path == "/sessions/child-1/provider-transitions/tr-1/decision":
 			var body map[string]string
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -95,6 +97,34 @@ func TestReusableDirectAgentChild(t *testing.T) {
 			}
 			if strings.Join(fake.decisions, ",") != strings.Join(tc.wantDecisions, ",") {
 				t.Fatalf("decisions = %v, want %v", fake.decisions, tc.wantDecisions)
+			}
+		})
+	}
+}
+
+func TestReusableDirectAgentChildFollowsManualProviderSwitch(t *testing.T) {
+	server, _ := newUnifiedAgentsTestServer(t)
+	cases := []struct {
+		name, provider, model, want string
+	}{
+		{name: "child on old model is replaced", provider: "google", model: "gemini-3-neon-high", want: ""},
+		{name: "child already on picked model is reused", provider: "anthropic", model: "opus", want: "child-1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeChildAgent{status: "completed", source: "direct_agent_session", provider: tc.provider, model: tc.model}
+			child := httptest.NewServer(fake.handler())
+			defer child.Close()
+			sess := &session.Session{ID: "parent"}
+			tr, err := session.NewProviderTransition("tr-manual", session.ProviderEndpoint{Provider: "google"}, session.ProviderEndpoint{Provider: "anthropic", Model: "opus"}, "manual", "switch_auto")
+			if err != nil {
+				t.Fatal(err)
+			}
+			session.PutProviderTransition(sess, tr)
+			addDockerChildSessionEntry(sess, &LocalDockerAgent{Name: "qa", APIURL: child.URL}, "child-1", nil)
+			got := server.reusableDirectAgentChild(context.Background(), sess, &LocalDockerAgent{Name: "qa", APIURL: child.URL})
+			if got != tc.want {
+				t.Fatalf("child = %q, want %q", got, tc.want)
 			}
 		})
 	}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/A2gent/brute/internal/agentdef"
+	"github.com/A2gent/brute/internal/config"
 	"github.com/A2gent/brute/internal/logging"
 	"github.com/A2gent/brute/internal/session"
 )
@@ -105,6 +106,7 @@ func (s *Server) runDirectAgentSession(ctx context.Context, sess *session.Sessio
 		return ChatResponse{}, err
 	}
 	baseURL := strings.TrimRight(agent.APIURL, "/")
+	override, _ := directAgentProviderOverride(sess)
 	childID := s.reusableDirectAgentChild(ctx, sess, agent)
 	prompt, images := task, directAgentImagePayloads(sess)
 	if childID == "" {
@@ -117,7 +119,8 @@ func (s *Server) runDirectAgentSession(ctx context.Context, sess *session.Sessio
 			createMetadata["docker_workspace"] = dockerWorkspaceMetadata(*workspace)
 		}
 		var created CreateSessionResponse
-		if err := postLocalDockerAgentJSON(ctx, client, baseURL+"/sessions", CreateSessionRequest{AgentID: "build", Metadata: createMetadata}, &created); err != nil {
+		createReq := CreateSessionRequest{AgentID: "build", Metadata: createMetadata, Provider: override.Provider, Model: override.Model}
+		if err := postLocalDockerAgentJSON(ctx, client, baseURL+"/sessions", createReq, &created); err != nil {
 			return ChatResponse{}, err
 		}
 		childID = created.ID
@@ -137,6 +140,29 @@ func (s *Server) runDirectAgentSession(ctx context.Context, sess *session.Sessio
 	}
 	defer revoke()
 	return postLocalDockerAgentChatStreamWithHeaders(ctx, client, baseURL+"/sessions/"+childID+"/chat/stream", ChatRequest{Message: prompt, Images: images}, headers, onEvent)
+}
+
+// directAgentProviderOverride returns the target of the latest manual provider
+// switch in the parent. WHY: the switch continues the run in the parent, but the
+// next user message goes to the agent process, which kept its configured model,
+// so the old (e.g. rate-limited) model answered again.
+func directAgentProviderOverride(sess *session.Session) (session.ProviderEndpoint, bool) {
+	var picked session.ProviderEndpoint
+	for _, t := range session.ProviderTransitions(sess) {
+		if t.Cause == "manual" && t.Mode != "linked_session" && (t.Confirmation == "approved" || t.Confirmation == "not_required") {
+			picked = t.Target
+		}
+	}
+	picked.Provider = config.NormalizeProviderRef(picked.Provider)
+	return picked, picked.Provider != ""
+}
+
+func directAgentChildUsesProvider(child SessionResponse, want session.ProviderEndpoint) bool {
+	if config.NormalizeProviderRef(child.Provider) != want.Provider {
+		return false
+	}
+	provider := config.ProviderType(want.Provider)
+	return want.Model == "" || normalizeModelForProvider(provider, child.Model) == normalizeModelForProvider(provider, want.Model)
 }
 
 // directAgentFreshChildRequest builds the first request of a new child when the
@@ -500,6 +526,12 @@ func (s *Server) reusableDirectAgentChild(ctx context.Context, sess *session.Ses
 		// ("require a direct host session") on a follow-up. Look for an older direct child.
 		if src, _ := child.Metadata["source"].(string); src != "direct_agent_session" {
 			continue
+		}
+		// WHY: after a manual model switch the old child still runs the agent's own
+		// model and lacks the turns the parent ran on the new one; a fresh child
+		// gets the full history and the picked provider.
+		if override, ok := directAgentProviderOverride(sess); ok && !directAgentChildUsesProvider(child, override) {
+			return ""
 		}
 		if t := session.CurrentProviderTransition(&session.Session{Metadata: child.Metadata}); t != nil && t.Confirmation == "pending" {
 			url := strings.TrimRight(agent.APIURL, "/") + "/sessions/" + childID + "/provider-transitions/" + t.ID + "/decision"

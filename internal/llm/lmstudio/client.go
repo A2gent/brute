@@ -64,6 +64,8 @@ func (c *Client) providerName() string {
 		return "Kimi"
 	case strings.Contains(base, "api.meta.ai"):
 		return "Meta"
+	case strings.Contains(base, "api.x.ai"):
+		return "Grok"
 	}
 	return "LM Studio"
 }
@@ -106,8 +108,9 @@ type openAIRequest struct {
 	StreamOptions       *struct {
 		IncludeUsage bool `json:"include_usage"`
 	} `json:"stream_options,omitempty"`
-	PromptCacheKey string         `json:"prompt_cache_key,omitempty"`
-	ResponseFormat map[string]any `json:"response_format,omitempty"`
+	PromptCacheKey  string         `json:"prompt_cache_key,omitempty"`
+	ReasoningEffort string         `json:"reasoning_effort,omitempty"`
+	ResponseFormat  map[string]any `json:"response_format,omitempty"`
 }
 
 // modelRequiresMaxCompletionTokens reports whether an OpenAI model rejects the
@@ -274,9 +277,10 @@ func (c *Client) Chat(ctx context.Context, request *llm.ChatRequest) (*llm.ChatR
 	}
 
 	reqBody := openAIRequest{
-		Model:    model,
-		Messages: messages,
-		Tools:    tools,
+		Model:           model,
+		Messages:        messages,
+		Tools:           tools,
+		ReasoningEffort: c.requestReasoningEffort(model, request.ReasoningEffort),
 	}
 	if c.providerName() == "OpenAI" {
 		reqBody.PromptCacheKey = strings.TrimSpace(request.PromptCacheKey)

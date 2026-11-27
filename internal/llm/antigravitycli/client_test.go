@@ -2,7 +2,7 @@ package antigravitycli
 
 import (
 	"context"
-	"errors"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -115,11 +115,44 @@ exit 1
 	}
 }
 
-func TestChatRejectsImageAttachments(t *testing.T) {
-	writeFakeAgy(t, "echo should-not-run; exit 1\n")
+func TestChatPassesImageAttachmentsAsFiles(t *testing.T) {
+	argsFile := filepath.Join(t.TempDir(), "args.txt")
+	copyDir := t.TempDir()
+	writeFakeAgy(t, `printf '%s\n' "$@" > `+argsFile+`
+for path in $(grep -o 'saved at [^ ]*' `+argsFile+` | cut -d' ' -f3); do cp "$path" `+copyDir+`/; done
+echo '{"event":"result","result":{"status":"SUCCESS","response":"seen"}}'
+`)
 	client := NewClientWithOptions("", Options{WorkDir: t.TempDir()})
-	_, err := client.Chat(context.Background(), &llm.ChatRequest{Messages: []llm.Message{{Role: "user", Content: "what is this", Images: []llm.Image{{MediaType: "image/png"}}}}})
-	if !errors.Is(err, ErrImagesUnsupported) {
-		t.Fatalf("expected ErrImagesUnsupported, got %v", err)
+	request := &llm.ChatRequest{Messages: []llm.Message{
+		{Role: "user", Content: "first", Images: []llm.Image{{Name: "../old.png", MediaType: "image/png", DataBase64: base64.StdEncoding.EncodeToString([]byte("old"))}}},
+		{Role: "assistant", Content: "ok"},
+		{Role: "user", Images: []llm.Image{
+			{URL: "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString([]byte("new"))},
+			{URL: "https://example.com/remote.png"},
+			{Name: "broken", MediaType: "image/png", DataBase64: "%%%"},
+		}},
+	}}
+	if _, err := client.Chat(context.Background(), request); err != nil {
+		t.Fatalf("Chat: %v", err)
+	}
+	for name, want := range map[string]string{"image-1.png": "old", "image-2.jpg": "new"} {
+		got, err := os.ReadFile(filepath.Join(copyDir, name))
+		if err != nil || string(got) != want {
+			t.Fatalf("%s: got %q, err %v", name, got, err)
+		}
+	}
+	args, _ := os.ReadFile(argsFile)
+	for _, want := range []string{"https://example.com/remote.png", "[Image attachment unavailable: broken]"} {
+		if !strings.Contains(string(args), want) {
+			t.Fatalf("prompt lost %q:\n%s", want, args)
+		}
+	}
+	_, path, _ := strings.Cut(string(args), "saved at ")
+	path, _, _ = strings.Cut(path, " ")
+	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
+		t.Fatalf("image directory was not removed: %q, err %v", path, err)
+	}
+	if len(request.Messages[0].Images) != 1 || request.Messages[0].Content != "first" {
+		t.Fatalf("caller request was modified: %+v", request.Messages[0])
 	}
 }

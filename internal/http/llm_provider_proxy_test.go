@@ -272,3 +272,17 @@ func TestBuildProxyLLMRequestReadsThoughtSignatureFromExtraContent(t *testing.T)
 		t.Fatalf("converted extra_content thought_signature = %q", got)
 	}
 }
+
+func TestBuildProxyLLMRequestCarriesReasoningEffort(t *testing.T) {
+	var req proxyChatRequest
+	if err := json.Unmarshal([]byte(`{"model":"grok-4.7","reasoning_effort":" low ","messages":[{"role":"user","content":"hi"}]}`), &req); err != nil {
+		t.Fatal(err)
+	}
+	chatReq, err := buildProxyLLMRequest(&req, "grok-4.7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chatReq.ReasoningEffort != "low" {
+		t.Fatalf("ReasoningEffort = %q, want low", chatReq.ReasoningEffort)
+	}
+}

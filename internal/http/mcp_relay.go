@@ -369,11 +369,16 @@ func mcpBridgeToolExposedContext(ctx context.Context, name string) bool {
 	return false
 }
 
+const antigravityIsolationHint = "Antigravity cannot run isolated child agents because its native file and shell tools cannot be disabled; configure a different provider (Claude, Gemini API key, etc.) for this agent, or change the provider in the automatic router rules or fallback chain"
+
 func (s *Server) validateProxyCLIConfinement(provider config.ProviderType, relayed bool) error {
 	if (config.IsClaudeProviderRef(string(provider)) || provider == config.ProviderCursor) && !relayed {
 		return errors.New("CLI providers require an authenticated child MCP relay")
 	}
-	if provider == config.ProviderKimiCLI || s.config.IsAntigravityRef(string(provider)) {
+	if s.config.IsAntigravityRef(string(provider)) {
+		return fmt.Errorf("provider %s does not support isolated child MCP relay: %s", provider, antigravityIsolationHint)
+	}
+	if provider == config.ProviderKimiCLI {
 		return fmt.Errorf("provider %s does not support isolated child MCP relay", provider)
 	}
 	if config.IsFallbackAggregateRef(string(provider)) || provider == config.ProviderFallback {
@@ -382,6 +387,9 @@ func (s *Server) validateProxyCLIConfinement(provider config.ProviderType, relay
 			return err
 		}
 		for _, node := range chain {
+			if s.config.IsAntigravityRef(node.Provider) {
+				return fmt.Errorf("fallback provider %s does not support isolated child MCP relay: %s", node.Provider, antigravityIsolationHint)
+			}
 			if (!relayed && (config.IsClaudeProviderRef(node.Provider) || node.Provider == string(config.ProviderCursor))) || node.Provider == string(config.ProviderKimiCLI) || s.config.IsAntigravityRef(node.Provider) {
 				return fmt.Errorf("fallback provider %s does not support isolated child MCP relay", node.Provider)
 			}

@@ -99,7 +99,29 @@ func TestGoogleProviderDispatchesByAuthMode(t *testing.T) {
 	if _, ok := client.(*antigravitycli.Client); !ok {
 		t.Fatalf("antigravity mode client = %T", client)
 	}
-	if err := server.validateProxyCLIConfinement(config.ProviderGoogle, true); err == nil {
+	err = server.validateProxyCLIConfinement(config.ProviderGoogle, true)
+	if err == nil {
 		t.Fatal("antigravity mode must not serve isolated child relays")
+	}
+	if !strings.Contains(err.Error(), "configure a different provider") {
+		t.Fatalf("error lacks actionable hint: %v", err)
+	}
+}
+
+func TestAntigravityFallbackChainRejectionIsActionable(t *testing.T) {
+	t.Setenv("A2GENT_PARENT_PROXY_URL", "")
+	cfg := config.DefaultConfig()
+	google := cfg.Providers[string(config.ProviderGoogle)]
+	google.AuthMode = config.GoogleAuthModeAntigravity
+	cfg.Providers[string(config.ProviderGoogle)] = google
+	cfg.FallbackAggregates = []config.FallbackAggregate{{ID: "agy", Chain: []config.FallbackChainNode{{Provider: "lmstudio", Model: "local"}, {Provider: "google", Model: "gemini"}}}}
+	server := &Server{config: cfg}
+
+	err := server.validateProxyCLIConfinement("fallback_chain:agy", true)
+	if err == nil {
+		t.Fatal("fallback chain with antigravity must be rejected")
+	}
+	if !strings.Contains(err.Error(), "configure a different provider") {
+		t.Fatalf("error lacks actionable hint: %v", err)
 	}
 }

@@ -518,6 +518,7 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 	applyEnvModelToActiveProvider(cfg)
+	applyEnvReasoningEffortToActiveProvider(cfg)
 
 	// Apply after file load so operators can raise the budget without editing
 	// a secrets-bearing config.json (and without fighting a stale max_steps value).
@@ -556,6 +557,20 @@ func applyEnvModelToActiveProvider(cfg *Config) {
 	}
 	p := cfg.Providers[ref]
 	p.Model = model
+	cfg.Providers[ref] = p
+}
+
+func applyEnvReasoningEffortToActiveProvider(cfg *Config) {
+	effort := strings.TrimSpace(os.Getenv("AAGENT_REASONING_EFFORT"))
+	ref := NormalizeProviderRef(cfg.ActiveProvider)
+	if effort == "" || ref == "" {
+		return
+	}
+	if cfg.Providers == nil {
+		cfg.Providers = map[string]Provider{}
+	}
+	p := cfg.Providers[ref]
+	p.ReasoningEffort = effort
 	cfg.Providers[ref] = p
 }
 

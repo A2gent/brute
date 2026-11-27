@@ -35,6 +35,7 @@ type proxyChatRequest struct {
 	Messages    []proxyMessage   `json:"messages"`
 	Temperature *float64         `json:"temperature,omitempty"`
 	MaxTokens   *int             `json:"max_tokens,omitempty"`
+	Effort      string           `json:"reasoning_effort,omitempty"`
 	Stream      bool             `json:"stream,omitempty"`
 	Tools       []proxyTool      `json:"tools,omitempty"`
 	ToolChoice  json.RawMessage  `json:"tool_choice,omitempty"`
@@ -585,12 +586,13 @@ func buildProxyLLMRequest(req *proxyChatRequest, resolvedModel string) (*llm.Cha
 	}
 
 	return &llm.ChatRequest{
-		Model:        strings.TrimSpace(resolvedModel),
-		Messages:     messages,
-		Tools:        tools,
-		Temperature:  temperature,
-		MaxTokens:    maxTokens,
-		SystemPrompt: strings.Join(systemParts, "\n\n"),
+		Model:           strings.TrimSpace(resolvedModel),
+		Messages:        messages,
+		Tools:           tools,
+		Temperature:     temperature,
+		MaxTokens:       maxTokens,
+		SystemPrompt:    strings.Join(systemParts, "\n\n"),
+		ReasoningEffort: strings.TrimSpace(req.Effort),
 	}, nil
 }
 

@@ -405,6 +405,7 @@ func TestLoadUsesEnvironmentWhenNoConfigFileExists(t *testing.T) {
 	isolateLoadFileLookup(t, filepath.Join(tmp, "missing-config.json"))
 	t.Setenv("AAGENT_PROVIDER", " OpenAI_Codex ")
 	t.Setenv("AAGENT_MODEL", "gpt-test")
+	t.Setenv("AAGENT_REASONING_EFFORT", " high ")
 	t.Setenv("AAGENT_DATA_PATH", dataPath)
 	t.Setenv("AAGENT_LLM_RETRIES", "5")
 	t.Setenv("AAGENT_MAX_STEPS", "175")
@@ -425,6 +426,9 @@ func TestLoadUsesEnvironmentWhenNoConfigFileExists(t *testing.T) {
 	// env model must be pinned onto the active provider (host child agents).
 	if got := cfg.Providers[string(ProviderOpenAICodex)].Model; got != "gpt-test" {
 		t.Fatalf("openai_codex provider model = %q, want env model gpt-test", got)
+	}
+	if got := cfg.Providers[string(ProviderOpenAICodex)].ReasoningEffort; got != "high" {
+		t.Fatalf("openai_codex provider reasoning effort = %q, want high", got)
 	}
 	wantOrigins := []string{"https://app.example.com", "http://localhost:5173"}
 	if !reflect.DeepEqual(cfg.CORSAllowedOrigins, wantOrigins) {

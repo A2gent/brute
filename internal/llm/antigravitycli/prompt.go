@@ -71,9 +71,6 @@ func writeMessage(b *strings.Builder, msg llm.Message) {
 	if content := strings.TrimSpace(msg.Content); content != "" {
 		b.WriteString(content + "\n")
 	}
-	for _, img := range msg.Images {
-		b.WriteString("[Image attachment omitted: " + firstNonEmpty(img.Name, img.URL, img.MediaType, "inline image") + "]\n")
-	}
 	for _, tc := range msg.ToolCalls {
 		b.WriteString("[Tool call: " + tc.Name)
 		if tc.ID != "" {

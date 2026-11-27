@@ -60,10 +60,11 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 	}
 
 	reqBody := openAIRequest{
-		Model:    model,
-		Messages: messages,
-		Tools:    tools,
-		Stream:   true,
+		Model:           model,
+		Messages:        messages,
+		Tools:           tools,
+		Stream:          true,
+		ReasoningEffort: c.requestReasoningEffort(model, request.ReasoningEffort),
 		// Usage arrives in a final chunk with empty choices only when requested.
 		StreamOptions: &struct {
 			IncludeUsage bool `json:"include_usage"`

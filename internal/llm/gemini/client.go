@@ -52,6 +52,7 @@ type geminiRequest struct {
 	Temperature float64         `json:"temperature,omitempty"`
 	Tools       []geminiTool    `json:"tools,omitempty"`
 	Stream      bool            `json:"stream,omitempty"`
+	Effort      string          `json:"reasoning_effort,omitempty"`
 }
 
 type geminiMessage struct {
@@ -221,6 +222,7 @@ func (c *Client) Chat(ctx context.Context, request *llm.ChatRequest) (*llm.ChatR
 		MaxTokens:   maxTokens,
 		Temperature: request.Temperature,
 		Tools:       tools,
+		Effort:      requestReasoningEffort(model, request.ReasoningEffort),
 	}
 
 	jsonBody, err := json.Marshal(reqBody)
@@ -347,6 +349,7 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 		Temperature: request.Temperature,
 		Tools:       tools,
 		Stream:      true,
+		Effort:      requestReasoningEffort(model, request.ReasoningEffort),
 	}
 
 	jsonBody, err := json.Marshal(reqBody)

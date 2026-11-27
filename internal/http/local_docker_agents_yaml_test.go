@@ -299,6 +299,7 @@ func TestLocalDockerAgentYAMLBuildsDockerArgsForToolsAndRuntimeOptions(t *testin
 		"TOKEN=secret",
 		"AAGENT_PROVIDER=openai",
 		"AAGENT_MODEL=gpt-5.5",
+		"AAGENT_REASONING_EFFORT=high",
 		"AAGENT_OPENAI_CODEX_REASONING_EFFORT=high",
 		"a2gent-dev",
 		"host.docker.internal:host-gateway",

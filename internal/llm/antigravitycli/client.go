@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -24,8 +23,6 @@ const (
 	InstallCommand        = "curl -fsSL https://antigravity.google/cli/install.sh | bash"
 	commandWaitDelay      = 5 * time.Second
 )
-
-var ErrImagesUnsupported = errors.New("image attachments are not supported in Antigravity mode")
 
 type Options struct {
 	Executable      string
@@ -151,12 +148,16 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 	if err != nil {
 		return nil, fmt.Errorf("Antigravity CLI executable %q was not found; install it with `%s` or set AAGENT_ANTIGRAVITY_CLI_PATH", c.options.Executable, InstallCommand)
 	}
-	if last := request.Messages; len(last) > 0 && len(last[len(last)-1].Images) > 0 {
-		return nil, ErrImagesUnsupported
+	messages, removeImages, err := stageImages(request.Messages)
+	if err != nil {
+		return nil, err
 	}
+	defer removeImages()
+	stagedRequest := *request
+	stagedRequest.Messages = messages
 	bridge := c.newMCPBridgeInvocation(ctx, agyPath)
 	defer bridge.revoke()
-	cmd := exec.CommandContext(ctx, agyPath, c.buildArgs(model, buildPrompt(request, len(bridge.env) > 0))...)
+	cmd := exec.CommandContext(ctx, agyPath, c.buildArgs(model, buildPrompt(&stagedRequest, len(bridge.env) > 0))...)
 	cmd.Dir = c.options.WorkDir
 	if len(bridge.env) > 0 {
 		cmd.Env = append(os.Environ(), bridge.env...)

@@ -22,7 +22,7 @@ All paths are under the existing API prefix. Responses contain the complete tran
 - `POST /sessions/{id}/provider-transitions/{transitionID}/resume`: explicitly retry a paused transition. Interrupted continuation is NOT automatically replayed: native provider tools may have executed. Resume is only safe before continuation submission; otherwise returns 409.
 - Existing `PUT /sessions/{id}/provider` uses the same mechanism, with optional `transition_id` and `mode`; never edits provider metadata behind an active run.
 
-Manual changes during a run return 409: cancel/wait for the safe boundary first. Confirmation actions never run alongside an active agent. A paused transition blocks ordinary chat from bypassing it.
+Manual changes during a run return 409: cancel/wait for the safe boundary first. Confirmation actions never run alongside an active agent. A transition awaiting confirmation blocks ordinary chat from bypassing it. A paused transition without pending consent never resumes by itself; the next explicit user action (chat message, manual compaction, or a new valid manual switch) closes it as `completed` (target outcome `failed` unless it succeeded, `reason` kept or set to the closing action) without replaying anything. Otherwise an interrupted continuation, which cannot be resumed or rejected, would leave the session with no way forward.
 
 ## Persistence and events
 

@@ -93,6 +93,29 @@ func NewProviderTransition(id string, source, target ProviderEndpoint, cause, mo
 func (t *ProviderTransition) Terminal() bool {
 	return t.Phase == "completed" || t.Phase == "rejected" || t.Phase == "linked"
 }
+
+// WHY: a paused transition never retries itself, and replaying an interrupted
+// continuation is unsafe, so without this the session could neither chat nor switch.
+// An explicit user action (new prompt or another switch) is the human inspection
+// the pause waits for; it closes the transition without replaying anything.
+func SettlePausedProviderTransition(sess *Session, reason string) *ProviderTransition {
+	t := CurrentProviderTransition(sess)
+	if t == nil || !t.Settleable() {
+		return nil
+	}
+	t.Phase = "completed"
+	if t.Reason == "" {
+		t.Reason = reason
+	}
+	if t.TargetOutcome == "" || t.TargetOutcome == "selected" {
+		t.TargetOutcome = "failed"
+	}
+	PutProviderTransition(sess, t)
+	return t
+}
+func (t *ProviderTransition) Settleable() bool {
+	return t.Phase == "paused" && t.Confirmation != "pending"
+}
 func (t *ProviderTransition) Decide(decision string) (bool, error) {
 	value := ""
 	switch decision {
@@ -106,7 +129,7 @@ func (t *ProviderTransition) Decide(decision string) (bool, error) {
 	if t.Confirmation == value {
 		return false, nil
 	}
-	if t.Confirmation != "pending" || t.Phase != "awaiting_confirmation" {
+	if t.Confirmation != "pending" || (t.Phase != "awaiting_confirmation" && t.Phase != "paused") {
 		return false, fmt.Errorf("decision conflicts with transition state")
 	}
 	t.Confirmation = value

@@ -123,3 +123,48 @@ func TestApprovedProviderTransitionDoesNotStayRunning(t *testing.T) {
 		t.Fatalf("status still running, transition %+v", session.CurrentProviderTransition(fresh))
 	}
 }
+func TestPausedInterruptedTransitionIsSupersededByManualSwitch(t *testing.T) {
+	s, _ := newBruteHTTPProxyTestServer(t)
+	sess, _ := s.sessionManager.Create("test")
+	sess.Metadata = map[string]interface{}{"provider": "lmstudio", "model": "stuck"}
+	tr, _ := session.NewProviderTransition("stuck", session.ProviderEndpoint{Provider: "lmstudio", Model: "source"}, session.ProviderEndpoint{Provider: "lmstudio", Model: "stuck"}, "manual", "compact_auto")
+	tr.Phase, tr.Error, tr.TargetOutcome = "paused", "continuation interrupted: quota reached", "failed"
+	session.PutProviderTransition(sess, tr)
+	_ = s.sessionManager.Save(sess)
+	path := "/sessions/" + sess.ID + "/provider-transitions"
+	rec := httptest.NewRecorder()
+	s.router.ServeHTTP(rec, httptest.NewRequest("POST", path+"/stuck/resume", nil))
+	if rec.Code != 409 {
+		t.Fatalf("interrupted continuation must not replay: %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	s.router.ServeHTTP(rec, httptest.NewRequest("POST", path, strings.NewReader(`{"id":"next","provider":"lmstudio","model":"other","mode":"confirm"}`)))
+	if rec.Code != 202 {
+		t.Fatalf("switch from paused session %d %s", rec.Code, rec.Body)
+	}
+	fresh, _ := s.sessionManager.Get(sess.ID)
+	ts := session.ProviderTransitions(fresh)
+	if len(ts) != 2 || ts[0].Phase != "completed" || ts[0].TargetOutcome != "failed" || ts[0].Error == "" {
+		t.Fatalf("paused transition not closed: %+v", ts)
+	}
+	if ts[1].Source.Model != "stuck" || ts[1].Confirmation != "pending" {
+		t.Fatalf("new switch must start from the committed model: %+v", ts[1])
+	}
+}
+func TestInvalidSwitchKeepsPausedTransition(t *testing.T) {
+	s, _ := newBruteHTTPProxyTestServer(t)
+	sess, _ := s.sessionManager.Create("test")
+	tr, _ := session.NewProviderTransition("stuck", session.ProviderEndpoint{}, session.ProviderEndpoint{Provider: "lmstudio"}, "manual", "compact_auto")
+	tr.Phase = "paused"
+	session.PutProviderTransition(sess, tr)
+	_ = s.sessionManager.Save(sess)
+	rec := httptest.NewRecorder()
+	s.router.ServeHTTP(rec, httptest.NewRequest("POST", "/sessions/"+sess.ID+"/provider-transitions", strings.NewReader(`{"id":"bad","provider":"lmstudio","mode":"nope"}`)))
+	if rec.Code != 400 {
+		t.Fatalf("invalid mode %d", rec.Code)
+	}
+	fresh, _ := s.sessionManager.Get(sess.ID)
+	if got := session.CurrentProviderTransition(fresh); got.ID != "stuck" || got.Phase != "paused" {
+		t.Fatalf("rejected request mutated the paused transition: %+v", got)
+	}
+}

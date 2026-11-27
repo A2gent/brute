@@ -51,6 +51,17 @@ func (s *Server) resolveTransitionTarget(sess *session.Session, endpoint session
 func (s *Server) publishTransition(sess *session.Session, t *session.ProviderTransition) {
 	s.publishSessionEvent(sess.ID, ChatStreamEvent{Type: "provider_transition", Transition: t, Status: string(sess.Status)})
 }
+func (s *Server) settlePausedTransition(sess *session.Session, reason string) error {
+	t := session.SettlePausedProviderTransition(sess, reason)
+	if t == nil {
+		return nil
+	}
+	if err := s.sessionManager.Save(sess); err != nil {
+		return err
+	}
+	s.publishTransition(sess, t)
+	return nil
+}
 func (s *Server) handleListProviderTransitions(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "sessionID")
 	sess, err := s.sessionManager.Get(id)
@@ -125,12 +136,12 @@ func (s *Server) createProviderTransition(w http.ResponseWriter, r *http.Request
 			return
 		}
 	}
-	if old := session.CurrentProviderTransition(sess); old != nil && !old.Terminal() {
-		s.errorResponse(w, 409, "Resolve the existing transition first")
-		return
-	}
 	if isDelegatedSession(sess) {
 		s.errorResponse(w, 409, "Delegated agents cannot create linked/provider continuations")
+		return
+	}
+	if old := session.CurrentProviderTransition(sess); old != nil && !old.Terminal() && !old.Settleable() {
+		s.errorResponse(w, 409, "Resolve the existing transition first")
 		return
 	}
 	if req.Mode == "" {
@@ -150,6 +161,10 @@ func (s *Server) createProviderTransition(w http.ResponseWriter, r *http.Request
 	// Construction validates configuration only; it must never contact the target.
 	if _, _, err := s.resolveTransitionTarget(sess, t.Target); err != nil {
 		s.errorResponse(w, 400, err.Error())
+		return
+	}
+	if err := s.settlePausedTransition(sess, "superseded by manual switch "+req.ID); err != nil {
+		s.errorResponse(w, 500, err.Error())
 		return
 	}
 	session.PutProviderTransition(sess, t)

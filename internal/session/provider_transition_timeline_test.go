@@ -22,3 +22,28 @@ func TestProviderTransitionTimelineAnchorIsImmutable(t *testing.T) {
 		t.Fatal("notice entered conversational context")
 	}
 }
+
+func TestSettlePausedProviderTransitionKeepsPendingConsent(t *testing.T) {
+	s := &Session{}
+	pending, _ := NewProviderTransition("a", ProviderEndpoint{}, ProviderEndpoint{Provider: "x"}, "manual", "confirm")
+	pending.Phase = "paused"
+	PutProviderTransition(s, pending)
+	if SettlePausedProviderTransition(s, "user") != nil || CurrentProviderTransition(s).Phase != "paused" {
+		t.Fatal("pending consent must stay explicit")
+	}
+	paused, _ := NewProviderTransition("b", ProviderEndpoint{}, ProviderEndpoint{Provider: "x"}, "manual", "compact_auto")
+	paused.Phase, paused.TargetOutcome = "paused", "selected"
+	PutProviderTransition(s, paused)
+	got := SettlePausedProviderTransition(s, "user")
+	if got == nil || !CurrentProviderTransition(s).Terminal() || got.TargetOutcome != "failed" || got.Reason != "user" {
+		t.Fatalf("paused transition not settled: %+v", got)
+	}
+}
+
+func TestPausedPendingTransitionCanStillBeDecided(t *testing.T) {
+	tr, _ := NewProviderTransition("a", ProviderEndpoint{}, ProviderEndpoint{Provider: "x"}, "manual", "confirm")
+	tr.Phase = "paused"
+	if changed, err := tr.Decide("reject"); err != nil || !changed || tr.Phase != "rejected" {
+		t.Fatalf("paused consent must stay decidable: %v %+v", err, tr)
+	}
+}

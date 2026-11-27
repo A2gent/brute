@@ -53,6 +53,10 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		s.errorResponse(w, 409, "Session prompt is being edited")
 		return
 	}
+	if err := s.settlePausedTransition(sess, "closed by a new user message"); err != nil {
+		s.errorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	if t := session.CurrentProviderTransition(sess); t != nil && !t.Terminal() {
 		s.errorResponse(w, 409, "Resolve the pending provider transition first")
 		return

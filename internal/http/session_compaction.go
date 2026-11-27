@@ -32,6 +32,10 @@ func (s *Server) handleCompactSessionContext(w http.ResponseWriter, r *http.Requ
 		s.errorResponse(w, http.StatusConflict, "Manual context compaction is not supported for this agent")
 		return
 	}
+	if err := s.settlePausedTransition(sess, "closed by manual context compaction"); err != nil {
+		s.errorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	if transition := session.CurrentProviderTransition(sess); transition != nil && !transition.Terminal() {
 		s.errorResponse(w, http.StatusConflict, "Resolve the pending provider transition first")
 		return

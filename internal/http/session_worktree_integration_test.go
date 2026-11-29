@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/A2gent/brute/internal/session"
 )
 
 func newLocalCompletionTestSession(t *testing.T, branch string) (*Server, string, string, string) {
@@ -295,5 +297,48 @@ func TestCompleteMissingWorktreeAndBranchArchives(t *testing.T) {
 	wt, _ := server.store.GetSessionWorktree(id)
 	if sessionArchivedAt(sess) == nil || wt != nil {
 		t.Fatal("session was not archived after worktree and branch disappeared")
+	}
+}
+
+func TestCompleteDetachesQueuedChildFromSharedWorktree(t *testing.T) {
+	server, id, root, path := newLocalCompletionTestSession(t, "main")
+	parent, err := server.sessionManager.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent.SetStatus(session.StatusCompleted)
+	if err := server.sessionManager.Save(parent); err != nil {
+		t.Fatal(err)
+	}
+	child, err := server.sessionManager.CreateQueued("build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	child.ProjectID = parent.ProjectID
+	child.ParentID = &parent.ID
+	child.AddUserMessage("follow-up")
+	if err := server.sessionManager.Save(child); err != nil {
+		t.Fatal(err)
+	}
+	if wt := server.sessionWorktree(child); wt == nil || wt.Path != path {
+		t.Fatalf("queued child should share the parent worktree, got %+v", wt)
+	}
+	writeGitTestFile(t, path, "parent.txt", "parent work\n")
+
+	if rec := serveWorktreeTest(server, http.MethodPost, "/sessions/"+id+"/archive"); rec.Code != http.StatusOK {
+		t.Fatalf("complete: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, "parent.txt")); err != nil {
+		t.Fatalf("parent work was not delivered: %v", err)
+	}
+	kept, err := server.sessionManager.Get(child.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sessionArchivedAt(kept) != nil || kept.ParentID != nil || kept.Status != session.StatusQueued {
+		t.Fatalf("queued child should stay queued as an active root: %+v", kept)
+	}
+	if !server.sessionNeedsOwnWorktree(kept) {
+		t.Fatal("detached child should get its own worktree when it starts")
 	}
 }

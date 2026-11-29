@@ -114,6 +114,8 @@ type completePreviewResponse struct {
 	Branch       string                 `json:"branch,omitempty"`
 	TargetBranch string                 `json:"target_branch,omitempty"`
 	Parent       *completePreviewParent `json:"parent,omitempty"`
+	// Queued descendants that Complete detaches and keeps running.
+	QueuedFollowUps int `json:"queued_follow_ups,omitempty"`
 }
 
 // handleCompletePreview tells the Complete dialog what there is to deliver: whether the
@@ -126,6 +128,10 @@ func (s *Server) handleCompletePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp := completePreviewResponse{}
+	if all, listErr := s.sessionManager.List(); listErr == nil {
+		_, kept := sessionDeleteCascade(all, sessionID, isQueuedFollowUp)
+		resp.QueuedFollowUps = len(kept)
+	}
 	if wt == nil {
 		s.jsonResponse(w, http.StatusOK, resp)
 		return

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/A2gent/brute/internal/config"
 	"github.com/A2gent/brute/internal/session"
@@ -253,5 +254,102 @@ func TestDeleteSessionKeepsRunningDeepDescendant(t *testing.T) {
 	}
 	if _, ok := server.sessionSummaryHistory[grandchild.ID]; !ok {
 		t.Fatalf("surviving grandchild lost its summary history")
+	}
+}
+
+func TestArchiveSessionDetachesQueuedFollowUps(t *testing.T) {
+	server, sm := newSessionArchiveTestServer(t)
+	parent, err := sm.Create("build")
+	if err != nil {
+		t.Fatalf("create parent: %v", err)
+	}
+	parent.SetStatus(session.StatusCompleted)
+	if err := sm.Save(parent); err != nil {
+		t.Fatalf("save parent: %v", err)
+	}
+	done, err := sm.CreateWithParent("build", parent.ID)
+	if err != nil {
+		t.Fatalf("create done child: %v", err)
+	}
+	done.SetStatus(session.StatusCompleted)
+	if err := sm.Save(done); err != nil {
+		t.Fatalf("save done child: %v", err)
+	}
+	queued, err := sm.CreateQueued("build")
+	if err != nil {
+		t.Fatalf("create queued child: %v", err)
+	}
+	queued.ParentID = &parent.ID
+	queued.AddUserMessage("follow-up")
+	if err := sm.Save(queued); err != nil {
+		t.Fatalf("save queued child: %v", err)
+	}
+
+	previewRec := callSessionArchiveHandler(t, server.handleCompletePreview, parent.ID)
+	var preview completePreviewResponse
+	if err := json.NewDecoder(previewRec.Body).Decode(&preview); err != nil {
+		t.Fatalf("decode preview: %v", err)
+	}
+	if preview.QueuedFollowUps != 1 {
+		t.Fatalf("preview queued_follow_ups = %d, want 1", preview.QueuedFollowUps)
+	}
+
+	if rec := callSessionArchiveHandler(t, server.handleArchiveSession, parent.ID); rec.Code != http.StatusOK {
+		t.Fatalf("archive status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	active := listSessionIDs(t, server, "")
+	item, ok := active[queued.ID]
+	if !ok {
+		t.Fatalf("queued follow-up must stay in default list")
+	}
+	if item.ParentID != "" || item.ArchivedAt != nil {
+		t.Fatalf("queued follow-up should be an active root, got parent %q archived %v", item.ParentID, item.ArchivedAt)
+	}
+	if _, ok := active[done.ID]; ok {
+		t.Fatalf("finished child must be archived with its parent")
+	}
+	if stuck := listSessionIDs(t, server, "?archived=queued"); len(stuck) != 0 {
+		t.Fatalf("no archived queued sessions expected, got %#v", stuck)
+	}
+
+	now := time.Now()
+	queued.Metadata = storage.SetSessionMetadataTime(queued.Metadata, storage.SessionArchivedAtKey, &now)
+	if err := sm.Save(queued); err != nil {
+		t.Fatalf("archive queued directly: %v", err)
+	}
+	stuck := listSessionIDs(t, server, "?archived=queued")
+	if _, ok := stuck[queued.ID]; !ok || len(stuck) != 1 {
+		t.Fatalf("archived=queued should list only the dormant queued session, got %#v", stuck)
+	}
+}
+
+func TestUnarchiveQueuedChildOfArchivedParentDetachesIt(t *testing.T) {
+	server, sm := newSessionArchiveTestServer(t)
+	now := time.Now()
+	parent, err := sm.Create("build")
+	if err != nil {
+		t.Fatalf("create parent: %v", err)
+	}
+	parent.SetStatus(session.StatusCompleted)
+	parent.Metadata = storage.SetSessionMetadataTime(parent.Metadata, storage.SessionArchivedAtKey, &now)
+	if err := sm.Save(parent); err != nil {
+		t.Fatalf("save parent: %v", err)
+	}
+	child, err := sm.CreateQueued("build")
+	if err != nil {
+		t.Fatalf("create child: %v", err)
+	}
+	child.ParentID = &parent.ID
+	child.Metadata = storage.SetSessionMetadataTime(child.Metadata, storage.SessionArchivedAtKey, &now)
+	if err := sm.Save(child); err != nil {
+		t.Fatalf("save child: %v", err)
+	}
+
+	if rec := callSessionArchiveHandler(t, server.handleUnarchiveSession, child.ID); rec.Code != http.StatusOK {
+		t.Fatalf("unarchive status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	item, ok := listSessionIDs(t, server, "")[child.ID]
+	if !ok || item.ParentID != "" {
+		t.Fatalf("restored queued child should be a visible root, got %#v (found %v)", item, ok)
 	}
 }

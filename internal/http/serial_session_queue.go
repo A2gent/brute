@@ -288,8 +288,8 @@ func (s *Server) serialQueueCandidates(scope string) ([]*session.Session, error)
 		if sessionIsQueuePaused(sess) || sessionPromptEditing(sess) {
 			continue
 		}
-		// Archive cascades to queued descendants: a completed tree stays dormant
-		// until unarchived, instead of running hidden from the session list.
+		// Complete detaches queued follow-ups, so an archived queued session was
+		// explicitly completed itself and must stay dormant until unarchived.
 		if sessionArchivedAt(sess) != nil {
 			continue
 		}

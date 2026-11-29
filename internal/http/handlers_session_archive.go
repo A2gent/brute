@@ -22,6 +22,8 @@ const (
 	sessionArchiveFilterExclude = "exclude"
 	sessionArchiveFilterOnly    = "only"
 	sessionArchiveFilterInclude = "include"
+	// Archived yet still queued: work the serial queue skips, so it would never run.
+	sessionArchiveFilterQueued = "queued"
 )
 
 func normalizeSessionArchiveFilter(raw string) string {
@@ -30,6 +32,8 @@ func normalizeSessionArchiveFilter(raw string) string {
 		return sessionArchiveFilterOnly
 	case sessionArchiveFilterInclude, "all":
 		return sessionArchiveFilterInclude
+	case sessionArchiveFilterQueued:
+		return sessionArchiveFilterQueued
 	default:
 		return sessionArchiveFilterExclude
 	}
@@ -49,6 +53,8 @@ func sessionMatchesArchiveFilter(sess *session.Session, filter string) bool {
 		return archived
 	case sessionArchiveFilterInclude:
 		return true
+	case sessionArchiveFilterQueued:
+		return archived && sess.Status == session.StatusQueued
 	default:
 		return !archived
 	}
@@ -120,8 +126,10 @@ func (s *Server) setSessionArchived(w http.ResponseWriter, ctx context.Context, 
 		}
 	}
 	// Archive the whole subtree like delete does, so child sessions do not
-	// resurface as orphaned roots in the main list.
+	// resurface as orphaned roots in the main list. Queued follow-ups are the
+	// exception: the user asked for that work, so they are detached and keep running.
 	ids := []string{root.ID}
+	var queuedFollowUps []*session.Session
 	all, listErr := s.sessionManager.List()
 	if listErr != nil {
 		logging.Warn("Failed to list sessions before archive cascade for %s: %v", sessionID, listErr)
@@ -129,9 +137,20 @@ func (s *Server) setSessionArchived(w http.ResponseWriter, ctx context.Context, 
 			s.errorResponse(w, http.StatusInternalServerError, "Failed to list sessions before archiving worktree")
 			return
 		}
+	} else if archived {
+		ids, queuedFollowUps = sessionDeleteCascade(all, root.ID, isQueuedFollowUp)
 	} else {
 		ids = sessionSubtreeIDs(all, root.ID)
 	}
+	// Registered before the lease releases so it runs after them: a held lease
+	// makes the queue worker skip the session.
+	defer func() {
+		for _, sess := range queuedFollowUps {
+			if sess.ParentID == nil {
+				s.triggerSerialSessionQueueForSession(sess)
+			}
+		}
+	}()
 
 	hasWorktree := rootWorktree != nil
 	if archived && !hasWorktree {
@@ -177,6 +196,15 @@ func (s *Server) setSessionArchived(w http.ResponseWriter, ctx context.Context, 
 			}
 			releases = append(releases, release)
 		}
+		// A queued follow-up may share the tree's worktree; keep it from starting there mid-teardown.
+		for _, sess := range queuedFollowUps {
+			_, release, leaseErr := s.sessionManager.AcquireRun(ctx, sess.ID)
+			if leaseErr != nil {
+				s.errorResponse(w, http.StatusConflict, "A queued follow-up session is starting; retry completing")
+				return
+			}
+			releases = append(releases, release)
+		}
 		if !s.holdJoinedWorktreeSessions(w, ctx, all, ids, &releases) {
 			return
 		}
@@ -210,6 +238,26 @@ func (s *Server) setSessionArchived(w http.ResponseWriter, ctx context.Context, 
 			}
 		}
 	}
+	// Detached follow-ups become roots: they show in the main list, and on start
+	// they get their own worktree (or the main checkout) instead of the removed one.
+	for i, kept := range queuedFollowUps {
+		fresh, getErr := s.sessionManager.Get(kept.ID)
+		if getErr != nil {
+			s.errorResponse(w, http.StatusInternalServerError, "Failed to load queued follow-up session: "+getErr.Error())
+			return
+		}
+		// Without a worktree no lease is held, so the queue may have started it;
+		// saving here would race its agent loop. A running child stays visible anyway.
+		if s.sessionIsBusy(fresh) {
+			continue
+		}
+		fresh.ParentID = nil
+		if saveErr := s.sessionManager.Save(fresh); saveErr != nil {
+			s.errorResponse(w, http.StatusInternalServerError, "Failed to detach queued follow-up session: "+saveErr.Error())
+			return
+		}
+		queuedFollowUps[i] = fresh
+	}
 	now := time.Now()
 	for _, id := range ids {
 		sess := root
@@ -235,6 +283,10 @@ func (s *Server) setSessionArchived(w http.ResponseWriter, ctx context.Context, 
 		} else {
 			sess.Metadata = storage.SetSessionMetadataTime(sess.Metadata, storage.SessionArchivedAtKey, nil)
 			sess.Metadata = storage.SetSessionMetadataTime(sess.Metadata, storage.SessionArchiveAnalyzedAtKey, nil)
+			// A restored queued session under a still-archived parent would be a hidden orphan.
+			if id == root.ID && sess.Status == session.StatusQueued && s.parentIsArchived(sess) {
+				sess.ParentID = nil
+			}
 		}
 		if saveErr := s.sessionManager.Save(sess); saveErr != nil {
 			s.errorResponse(w, http.StatusInternalServerError, "Failed to update session archive state: "+saveErr.Error())
@@ -247,6 +299,20 @@ func (s *Server) setSessionArchived(w http.ResponseWriter, ctx context.Context, 
 	}
 
 	s.jsonResponse(w, http.StatusOK, s.sessionToResponse(root))
+}
+
+func (s *Server) parentIsArchived(sess *session.Session) bool {
+	if sess.ParentID == nil {
+		return false
+	}
+	parent, err := s.sessionManager.Get(*sess.ParentID)
+	return err == nil && sessionArchivedAt(parent) != nil
+}
+
+// isQueuedFollowUp marks descendants that Complete must not swallow: queued work
+// the user explicitly asked for (follow-up cards, queued prompts).
+func isQueuedFollowUp(sess *session.Session) bool {
+	return sess.Status == session.StatusQueued && sessionArchivedAt(sess) == nil
 }
 
 // sessionSubtreeIDs returns rootID followed by all of its descendants (BFS order).

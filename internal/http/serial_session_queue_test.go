@@ -574,8 +574,8 @@ func TestSerialQueueCanAdvanceAfterInactiveStatuses(t *testing.T) {
 	}
 }
 
-// Archive cascades to queued descendants; the queue must not run them in a tree
-// the user completed (they would run hidden from the default session list).
+// A queued session that is itself archived must not run hidden from the default
+// session list; it stays dormant until unarchived.
 func TestSerialQueueSkipsArchivedQueuedSessionsUntilUnarchived(t *testing.T) {
 	var mu sync.Mutex
 	totalRequests := 0
@@ -682,5 +682,93 @@ func TestSerialQueueSkipsArchivedQueuedSessionsUntilUnarchived(t *testing.T) {
 
 	if got := waitStatus(session.StatusCompleted, 3*time.Second); got != session.StatusCompleted {
 		t.Fatalf("restored child status = %s, want %s", got, session.StatusCompleted)
+	}
+}
+
+// Completing a parent must not swallow follow-up sessions the user queued under it:
+// they are detached, stay visible and the serial queue still runs them.
+func TestSerialQueueRunsQueuedFollowUpAfterParentCompleted(t *testing.T) {
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprintf(w, "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_test\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"done\"}]}],\"usage\":{\"input_tokens\":3,\"output_tokens\":2}}}\n\n")
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer provider.Close()
+
+	store, err := storage.NewSQLiteStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("failed to create sqlite store: %v", err)
+	}
+	defer store.Close()
+	project := &storage.Project{ID: "project-follow-up-queue", Name: "Follow-up Queue", CreatedAt: time.Now(), UpdatedAt: time.Now()}
+	if err := store.SaveProject(project); err != nil {
+		t.Fatalf("failed to save project: %v", err)
+	}
+
+	cfg := config.DefaultConfig()
+	cfg.DataPath = t.TempDir()
+	cfg.WorkDir = t.TempDir()
+	cfg.ActiveProvider = string(config.ProviderOpenAI)
+	cfg.DefaultModel = "test-model"
+	cfg.LLMRetries = 1
+	cfg.Providers[string(config.ProviderOpenAI)] = config.Provider{APIKey: "test-key", BaseURL: provider.URL + "/v1", Model: "test-model"}
+
+	sessionManager := session.NewManager(store)
+	server := NewServer(cfg, nil, tools.NewManager(cfg.WorkDir), sessionManager, store, speechcache.New(0), 0)
+	api := httptest.NewServer(server.router)
+	defer api.Close()
+
+	projectID := project.ID
+	parent, err := sessionManager.Create("build")
+	if err != nil {
+		t.Fatalf("create parent: %v", err)
+	}
+	parent.ProjectID = &projectID
+	parent.SetStatus(session.StatusCompleted)
+	if err := sessionManager.Save(parent); err != nil {
+		t.Fatalf("save parent: %v", err)
+	}
+	child, err := sessionManager.CreateQueued("build")
+	if err != nil {
+		t.Fatalf("create queued child: %v", err)
+	}
+	child.ProjectID = &projectID
+	child.ParentID = &parent.ID
+	child.Metadata = map[string]interface{}{
+		sessionQueueModeMetadataKey: sessionQueueModeSerial,
+		sessionQueueAutoStartKey:    true,
+	}
+	child.AddUserMessage("follow-up queued from a suggestion card")
+	if err := sessionManager.Save(child); err != nil {
+		t.Fatalf("save child: %v", err)
+	}
+
+	resp, err := http.Post(api.URL+"/sessions/"+parent.ID+"/archive", "application/json", nil)
+	if err != nil {
+		t.Fatalf("archive: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("archive status = %d, want 200", resp.StatusCode)
+	}
+
+	var got *session.Session
+	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(25 * time.Millisecond) {
+		got, err = sessionManager.Get(child.ID)
+		if err != nil {
+			t.Fatalf("load child: %v", err)
+		}
+		if got.Status == session.StatusCompleted || time.Now().After(deadline) {
+			break
+		}
+	}
+	if got.Status != session.StatusCompleted {
+		t.Fatalf("follow-up status = %s, want %s", got.Status, session.StatusCompleted)
+	}
+	if sessionArchivedAt(got) != nil {
+		t.Fatalf("queued follow-up must not be archived with its parent")
+	}
+	if got.ParentID != nil {
+		t.Fatalf("queued follow-up should be detached, got parent %q", *got.ParentID)
 	}
 }

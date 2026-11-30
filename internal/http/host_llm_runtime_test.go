@@ -2,6 +2,7 @@ package http
 
 import (
 	"encoding/json"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -66,6 +67,11 @@ func TestHostClaudeFallbackExpandsLocally(t *testing.T) {
 	t.Setenv("A2GENT_PARENT_PROXY_URL", "http://127.0.0.1:5445/v1")
 	cfg := config.DefaultConfig()
 	cfg.HostClaudeCLI = true
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Providers[string(config.ProviderAnthropic)] = config.Provider{BinaryPath: executable}
 	cfg.FallbackAggregates = []config.FallbackAggregate{{ID: "qa", Chain: []config.FallbackChainNode{{Provider: "anthropic", Model: "sonnet"}, {Provider: "anthropic", Model: "opus"}}}}
 	server := &Server{config: cfg}
 	nodes, err := server.fallbackNodesForProvider("fallback_chain:qa")

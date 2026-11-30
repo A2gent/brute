@@ -25,7 +25,7 @@ func killPersistentCommand(cmd *exec.Cmd) {
 // exit (SIGKILL, crash, unhandled SIGHUP) closes it, and the guard stops the
 // CLI's process group. SIGTERM first so the CLI can stop the tool shells it
 // started in their own groups; SIGKILL after a grace period.
-const parentDeathGuardScript = `read -r _; kill -TERM -- -"$0" 2>/dev/null; sleep 5; kill -KILL -- -"$0" 2>/dev/null`
+const parentDeathGuardScript = `read -r _; kill -s TERM -- -"$0" 2>/dev/null; sleep 5; kill -s KILL -- -"$0" 2>/dev/null`
 
 type processGuard struct {
 	helper *exec.Cmd

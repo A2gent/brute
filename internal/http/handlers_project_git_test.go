@@ -86,3 +86,60 @@ func TestHandleProjectGitCommitNoVerifySkipsHooks(t *testing.T) {
 		t.Fatalf("expected no-verify commit to succeed, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestHandleProjectGitPushForceWithLease(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git binary is not available")
+	}
+
+	server, projectID, repoDir := newProjectFileTestServer(t)
+	initMindGitTestRepo(t, repoDir)
+
+	remoteDir := t.TempDir()
+	runGitForMindTest(t, remoteDir, "init", "--bare")
+	runGitForMindTest(t, repoDir, "remote", "add", "origin", remoteDir)
+	writeGitTestFile(t, repoDir, "note.txt", "one\n")
+	runGitForMindTest(t, repoDir, "add", "--", "note.txt")
+	runGitForMindTest(t, repoDir, "commit", "-m", "first")
+	runGitForMindTest(t, repoDir, "push", "--set-upstream", "origin", "HEAD")
+	runGitForMindTest(t, repoDir, "commit", "--amend", "-m", "rewritten")
+
+	pushRequest := func(body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/projects/git/push?projectID="+url.QueryEscape(projectID), strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		server.router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	if rec := pushRequest(`{}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected non-fast-forward push to fail, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec := pushRequest(`{"force_with_lease":true}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected force-with-lease push to succeed, got %d: %s", rec.Code, rec.Body.String())
+	}
+	subject, err := runGitCommand(remoteDir, "log", "-1", "--format=%s", "--all")
+	if err != nil {
+		t.Fatalf("failed to read remote log: %v", err)
+	}
+	if subject != "rewritten" {
+		t.Fatalf("expected remote to contain rewritten commit, got %q", subject)
+	}
+
+	otherDir := filepath.Join(t.TempDir(), "other")
+	branch, err := runGitCommand(repoDir, "rev-parse", "--abbrev-ref", "HEAD")
+	if err != nil {
+		t.Fatalf("failed to read branch: %v", err)
+	}
+	runGitForMindTest(t, repoDir, "clone", "--branch", branch, remoteDir, otherDir)
+	runGitForMindTest(t, otherDir, "-c", "user.name=Other", "-c", "user.email=other@example.com", "commit", "--allow-empty", "-m", "someone else")
+	runGitForMindTest(t, otherDir, "push")
+	runGitForMindTest(t, repoDir, "commit", "--amend", "-m", "rewritten again")
+
+	if rec := pushRequest(`{"force_with_lease":true}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected stale lease to reject push, got %d: %s", rec.Code, rec.Body.String())
+	}
+}

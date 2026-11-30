@@ -39,7 +39,11 @@ func (s *Server) handleProjectGitPush(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	output, err := runGitCommand(targetRepoRoot, "push")
+	pushArgs := []string{"push"}
+	if req.ForceWithLease {
+		pushArgs = append(pushArgs, "--force-with-lease")
+	}
+	output, err := runGitCommand(targetRepoRoot, pushArgs...)
 	if err != nil {
 		lower := strings.ToLower(err.Error())
 		if strings.Contains(lower, "no upstream branch") || strings.Contains(lower, "has no upstream branch") {
@@ -53,7 +57,7 @@ func (s *Server) handleProjectGitPush(w http.ResponseWriter, r *http.Request) {
 				s.errorResponse(w, http.StatusBadRequest, "Push failed: no upstream branch and current branch is detached")
 				return
 			}
-			output, err = runGitCommand(targetRepoRoot, "push", "--set-upstream", "origin", branch)
+			output, err = runGitCommand(targetRepoRoot, append(pushArgs, "--set-upstream", "origin", branch)...)
 			if err != nil {
 				s.errorResponse(w, http.StatusBadRequest, "Failed to push with upstream setup: "+err.Error())
 				return

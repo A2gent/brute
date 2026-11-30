@@ -210,7 +210,8 @@ type ProjectGitPRDescriptionResponse struct {
 }
 
 type ProjectGitPushRequest struct {
-	RepoPath string `json:"repo_path,omitempty"`
+	RepoPath       string `json:"repo_path,omitempty"`
+	ForceWithLease bool   `json:"force_with_lease,omitempty"`
 }
 
 type ProjectGitPullRequest struct {

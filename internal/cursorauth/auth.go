@@ -13,10 +13,10 @@ import (
 )
 
 const (
-	macOSKeychainService = "cursor-access-token"
-	macOSKeychainAccount = "cursor-user"
-	cursorAccessTokenEnv          = "AAGENT_CURSOR_ACCESS_TOKEN"
-	cursorSkipPlatformAuthEnv     = "AAGENT_CURSOR_SKIP_PLATFORM_AUTH"
+	macOSKeychainService      = "cursor-access-token"
+	macOSKeychainAccount      = "cursor-user"
+	cursorAccessTokenEnv      = "AAGENT_CURSOR_ACCESS_TOKEN"
+	cursorSkipPlatformAuthEnv = "AAGENT_CURSOR_SKIP_PLATFORM_AUTH"
 )
 
 type cursorAuthFile struct {

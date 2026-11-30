@@ -18,11 +18,11 @@ import (
 )
 
 const (
-	cursorAccessTokenEnv          = "AAGENT_CURSOR_ACCESS_TOKEN"
-	cursorUsageURLEnv             = "AAGENT_CURSOR_USAGE_URL"
-	cursorSkipPlatformAuthEnv     = "AAGENT_CURSOR_SKIP_PLATFORM_AUTH"
-	defaultCursorUsageAPIURL      = "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage"
-	cursorUsageTimeout       = 15 * time.Second
+	cursorAccessTokenEnv      = "AAGENT_CURSOR_ACCESS_TOKEN"
+	cursorUsageURLEnv         = "AAGENT_CURSOR_USAGE_URL"
+	cursorSkipPlatformAuthEnv = "AAGENT_CURSOR_SKIP_PLATFORM_AUTH"
+	defaultCursorUsageAPIURL  = "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage"
+	cursorUsageTimeout        = 15 * time.Second
 
 	macOSKeychainService = "cursor-access-token"
 	macOSKeychainAccount = "cursor-user"

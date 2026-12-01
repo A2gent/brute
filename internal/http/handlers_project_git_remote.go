@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 
 	"github.com/A2gent/brute/internal/logging"
@@ -180,6 +181,13 @@ func (s *Server) handleProjectGitCheckout(w http.ResponseWriter, r *http.Request
 		}
 	}
 
+	if !req.Create {
+		if err := releaseBranchFromOtherWorktree(targetRepoRoot, branch); err != nil {
+			s.errorResponse(w, http.StatusBadRequest, "Failed to release branch from worktree: "+err.Error())
+			return
+		}
+	}
+
 	output, err := runGitCommand(targetRepoRoot, args...)
 	if err != nil {
 		s.errorResponse(w, http.StatusBadRequest, "Failed to checkout branch: "+err.Error())
@@ -187,6 +195,32 @@ func (s *Server) handleProjectGitCheckout(w http.ResponseWriter, r *http.Request
 	}
 
 	s.jsonResponse(w, http.StatusOK, ProjectGitPullResponse{Output: output})
+}
+
+// Git refuses to check out a branch that another worktree holds, so that worktree
+// is switched to a detached HEAD on the same commit, keeping its files untouched.
+func releaseBranchFromOtherWorktree(repoRoot, branch string) error {
+	list, err := runGitCommand(repoRoot, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil
+	}
+	currentRoot, _ := filepath.EvalSymlinks(repoRoot)
+	worktreePath := ""
+	for _, line := range strings.Split(list, "\n") {
+		if path, ok := strings.CutPrefix(line, "worktree "); ok {
+			worktreePath = path
+			continue
+		}
+		if strings.TrimPrefix(line, "branch ") != "refs/heads/"+branch || worktreePath == "" {
+			continue
+		}
+		if resolved, _ := filepath.EvalSymlinks(worktreePath); resolved == currentRoot {
+			return nil
+		}
+		_, err := runGitCommand(worktreePath, "checkout", "--detach")
+		return err
+	}
+	return nil
 }
 
 func (s *Server) handleProjectGitMerge(w http.ResponseWriter, r *http.Request) {

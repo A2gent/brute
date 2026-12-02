@@ -475,7 +475,7 @@ func (s *SQLiteStore) listSessionRows(metadataSQL, projectID, relatedTo string) 
 	return sessions, nil
 }
 
-// SearchSessionDialogues returns sessions whose user or assistant message content contains query.
+// SearchSessionDialogues returns sessions whose title, summary, or user/assistant message text contains query (tool calls excluded).
 // Tool payload columns are intentionally not selected so tool calls and file contents cannot match.
 func (s *SQLiteStore) SearchSessionDialogues(query, projectID string) ([]string, error) {
 	query = strings.TrimSpace(query)
@@ -483,18 +483,23 @@ func (s *SQLiteStore) SearchSessionDialogues(query, projectID string) ([]string,
 		return nil, nil
 	}
 
-	args := []interface{}{strings.ToLower(query)}
+	args := []interface{}{query, query, query}
 	projectFilter := ""
 	if projectID != "" {
 		projectFilter = " AND sessions.project_id = ?"
 		args = append(args, projectID)
 	}
 	rows, err := s.sessionReader().Query(`
-		SELECT DISTINCT messages.session_id
-		FROM messages
-		JOIN sessions ON sessions.id = messages.session_id
-		WHERE messages.role IN ('user', 'assistant')
-		  AND INSTR(LOWER(messages.content), ?) > 0`+projectFilter, args...)
+		SELECT sessions.id
+		FROM sessions
+		WHERE (contains_fold(sessions.title, ?)
+		   OR contains_fold(sessions.summary, ?)
+		   OR EXISTS (
+			SELECT 1 FROM messages
+			WHERE messages.session_id = sessions.id
+			  AND messages.role IN ('user', 'assistant')
+			  AND contains_fold(messages.content, ?)
+		   ))`+projectFilter, args...)
 	if err != nil {
 		return nil, fmt.Errorf("search session dialogues: %w", err)
 	}

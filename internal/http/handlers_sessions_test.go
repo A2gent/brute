@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	stdhttp "net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -168,6 +169,54 @@ func TestHandleListSessionsSearchesDialogueContentOnly(t *testing.T) {
 	}
 	if gotIDs[toolOnly.ID] {
 		t.Fatalf("expected tool calls and results to be excluded, got %#v", gotIDs)
+	}
+}
+
+func TestHandleListSessionsSearchesTitleAndCyrillicCaseInsensitive(t *testing.T) {
+	t.Parallel()
+
+	server, _ := newBruteHTTPProxyTestServer(t)
+	projectID := "project-search-unicode"
+
+	titled, err := server.sessionManager.Create("build")
+	if err != nil {
+		t.Fatalf("create titled session: %v", err)
+	}
+	titled.ProjectID = &projectID
+	titled.Title = "Миграция базы"
+	titled.AddUserMessage("hello")
+	if err := server.sessionManager.Save(titled); err != nil {
+		t.Fatalf("save titled session: %v", err)
+	}
+
+	answered, err := server.sessionManager.Create("build")
+	if err != nil {
+		t.Fatalf("create answered session: %v", err)
+	}
+	answered.ProjectID = &projectID
+	answered.AddUserMessage("что сделано?")
+	answered.AddAssistantMessage("МИГРАЦИЯ завершена", nil)
+	if err := server.sessionManager.Save(answered); err != nil {
+		t.Fatalf("save answered session: %v", err)
+	}
+
+	req := httptest.NewRequest(stdhttp.MethodGet, "/sessions/?project_id="+projectID+"&search="+url.QueryEscape("миграция"), nil)
+	rec := httptest.NewRecorder()
+	server.router.ServeHTTP(rec, req)
+
+	if rec.Code != stdhttp.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var items []SessionListItem
+	if err := json.Unmarshal(rec.Body.Bytes(), &items); err != nil {
+		t.Fatalf("decode sessions response: %v", err)
+	}
+	gotIDs := make(map[string]bool, len(items))
+	for _, item := range items {
+		gotIDs[item.ID] = true
+	}
+	if !gotIDs[titled.ID] || !gotIDs[answered.ID] {
+		t.Fatalf("expected title and cyrillic answer matches, got %#v", gotIDs)
 	}
 }
 

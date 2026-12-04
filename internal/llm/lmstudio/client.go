@@ -66,6 +66,8 @@ func (c *Client) providerName() string {
 		return "Meta"
 	case strings.Contains(base, "api.x.ai"):
 		return "Grok"
+	case strings.Contains(base, "api.subq.ai"):
+		return "SubQ"
 	}
 	return "LM Studio"
 }
@@ -140,6 +142,14 @@ func applyTokenLimit(req *openAIRequest, model string, maxTokens int, temperatur
 	req.MaxTokens = maxTokens
 	if temperature != 0 {
 		req.Temperature = &temperature
+	}
+}
+
+// omitFixedTemperature drops the explicit temperature for providers that accept
+// only their fixed default (SubQ rejects anything but 1).
+func (c *Client) omitFixedTemperature(req *openAIRequest) {
+	if c.providerName() == "SubQ" {
+		req.Temperature = nil
 	}
 }
 
@@ -289,6 +299,7 @@ func (c *Client) Chat(ctx context.Context, request *llm.ChatRequest) (*llm.ChatR
 		}
 	}
 	applyTokenLimit(&reqBody, model, maxTokens, request.Temperature)
+	c.omitFixedTemperature(&reqBody)
 	if request.JSONSchema != nil {
 		reqBody.ResponseFormat = map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": "response", "strict": true, "schema": request.JSONSchema}}
 	}

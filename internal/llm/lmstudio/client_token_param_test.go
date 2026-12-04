@@ -101,6 +101,32 @@ func TestChatUsesMaxTokensForLegacyModels(t *testing.T) {
 	}
 }
 
+func TestChatOmitsTemperatureForSubQ(t *testing.T) {
+	var captured map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&captured)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"role": "assistant", "content": "ok"}}},
+		})
+	}))
+	defer server.Close()
+
+	client := NewClient("sk-test", "subq-savant-1.4", server.URL)
+	client.httpClient.Transport = rewriteHostTransport{target: server.URL, base: http.DefaultTransport}
+	client.baseURL = "https://api.subq.ai/v1"
+	if _, err := client.Chat(context.Background(), &llm.ChatRequest{
+		Model:       "subq-savant-1.4",
+		Messages:    []llm.Message{{Role: "user", Content: "hi"}},
+		MaxTokens:   1234,
+		Temperature: 0.7,
+	}); err != nil {
+		t.Fatalf("Chat: %v", err)
+	}
+	if _, ok := captured["temperature"]; ok {
+		t.Errorf("SubQ request must not include temperature: %v", captured)
+	}
+}
+
 func TestModelRequiresMaxCompletionTokensCaseInsensitive(t *testing.T) {
 	if !modelRequiresMaxCompletionTokens(strings.ToUpper("gpt-5.5")) {
 		t.Errorf("expected case-insensitive match for GPT-5.5")

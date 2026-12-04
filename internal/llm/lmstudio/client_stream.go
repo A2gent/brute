@@ -77,6 +77,7 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 		}
 	}
 	applyTokenLimit(&reqBody, model, maxTokens, request.Temperature)
+	c.omitFixedTemperature(&reqBody)
 
 	jsonBody, err := json.Marshal(reqBody)
 	if err != nil {

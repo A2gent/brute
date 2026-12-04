@@ -1,95 +1,35 @@
 package antigravitycli
 
-import (
-	"context"
-	"net/http"
-	"net/http/httptest"
-	"strings"
-	"testing"
-	"time"
-)
+import "testing"
 
-func TestFetchQuotaSummaryParsesBuckets(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("User-Agent") != quotaSummaryUserAgent {
-			t.Errorf("User-Agent = %q, want %q", r.Header.Get("User-Agent"), quotaSummaryUserAgent)
-		}
-		if r.Header.Get("Authorization") != "Bearer test-token" {
-			t.Errorf("Authorization = %q", r.Header.Get("Authorization"))
-		}
-		w.Write([]byte(`{"groups":[{"displayName":"Claude and GPT models","buckets":[
-			{"bucketId":"3p-weekly","window":"weekly","resetTime":"2026-11-27T20:41:04Z","remainingFraction":0.25},
-			{"bucketId":"3p-5h","window":"5h","resetTime":"2026-11-21T01:41:04Z","remainingFraction":1}]}]}`))
-	}))
-	defer server.Close()
+func TestParseUsageOutputGroupsRows(t *testing.T) {
+	out := []byte("Gemini Models\tWeekly Limit Remaining\t31%\t2026-12-08T10:49:57Z\n" +
+		"Gemini Models\tFive Hour Limit Remaining\t93%\t2026-12-04T17:51:46Z\n" +
+		"Claude and GPT models\tWeekly Limit Remaining\t100%\t1970-01-01T00:00:00Z\n" +
+		"not a usage row\n")
 
-	summary, err := FetchQuotaSummary(context.Background(), nil, server.URL, "test-token")
+	summary, err := ParseUsageOutput(out)
 	if err != nil {
-		t.Fatalf("FetchQuotaSummary: %v", err)
+		t.Fatalf("ParseUsageOutput: %v", err)
 	}
-	if len(summary.Groups) != 1 || len(summary.Groups[0].Buckets) != 2 {
-		t.Fatalf("unexpected groups: %+v", summary.Groups)
+	if len(summary.Groups) != 2 {
+		t.Fatalf("groups = %+v, want 2", summary.Groups)
 	}
-	weekly := summary.Groups[0].Buckets[0]
-	if weekly.Window != "weekly" || weekly.RemainingFraction != 0.25 || weekly.ResetTime != "2026-11-27T20:41:04Z" {
+	gemini := summary.Groups[0]
+	if gemini.DisplayName != "Gemini Models" || len(gemini.Buckets) != 2 {
+		t.Fatalf("gemini group = %+v", gemini)
+	}
+	weekly := gemini.Buckets[0]
+	if weekly.Window != "weekly" || weekly.RemainingFraction != 0.31 || weekly.ResetTime != "2026-12-08T10:49:57Z" {
 		t.Fatalf("weekly bucket = %+v", weekly)
 	}
-}
-
-func TestFetchQuotaSummaryReportsHTTPErrors(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "forbidden", http.StatusForbidden)
-	}))
-	defer server.Close()
-
-	_, err := FetchQuotaSummary(context.Background(), nil, server.URL, "test-token")
-	if err == nil || !strings.Contains(err.Error(), "403") {
-		t.Fatalf("err = %v, want 403 error", err)
+	if fiveHour := gemini.Buckets[1]; fiveHour.Window != "5h" || fiveHour.RemainingFraction != 0.93 {
+		t.Fatalf("5h bucket = %+v", fiveHour)
 	}
 }
 
-func TestResolveAccessTokenPrefersEnvOverride(t *testing.T) {
-	t.Setenv(accessTokenEnv, " env-token ")
-	token, err := ResolveAccessToken(context.Background())
-	if err != nil || token != "env-token" {
-		t.Fatalf("token = %q, err = %v", token, err)
-	}
-}
-
-func TestResolveStoredTokenRefreshesExpiredToken(t *testing.T) {
-	refreshedTokenMu.Lock()
-	refreshedToken = cachedToken{}
-	refreshedTokenMu.Unlock()
-	calls := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		r.ParseForm()
-		if r.PostForm.Get("grant_type") != "refresh_token" || r.PostForm.Get("refresh_token") != "refresh" || r.PostForm.Get("client_id") != oauthClientID {
-			t.Errorf("unexpected form: %v", r.PostForm)
-		}
-		w.Write([]byte(`{"access_token":"fresh","expires_in":3599}`))
-	}))
-	defer server.Close()
-
-	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
-	var stored keyringToken
-	stored.Token.AccessToken = "stale"
-	stored.Token.RefreshToken = "refresh"
-	stored.Token.Expiry = now.Add(-time.Hour).Format(time.RFC3339Nano)
-
-	for i := 0; i < 2; i++ {
-		token, err := resolveStoredToken(context.Background(), nil, server.URL, stored, now)
-		if err != nil || token != "fresh" {
-			t.Fatalf("token = %q, err = %v", token, err)
-		}
-	}
-	if calls != 1 {
-		t.Fatalf("refresh calls = %d, want 1 (cached)", calls)
-	}
-
-	stored.Token.Expiry = now.Add(time.Hour).Format(time.RFC3339Nano)
-	token, err := resolveStoredToken(context.Background(), nil, server.URL, stored, now)
-	if err != nil || token != "stale" {
-		t.Fatalf("valid stored token not used: %q, %v", token, err)
+func TestParseUsageOutputRejectsEmptyOutput(t *testing.T) {
+	if _, err := ParseUsageOutput([]byte("Usage unavailable\n")); err == nil {
+		t.Fatal("expected error for output without quota rows")
 	}
 }

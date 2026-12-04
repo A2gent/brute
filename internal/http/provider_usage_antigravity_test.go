@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -10,7 +11,7 @@ import (
 func TestAntigravityUsageBarsMapsWeeklyAndFiveHourBuckets(t *testing.T) {
 	resetAt := time.Now().Add(48 * time.Hour).UTC().Truncate(time.Second)
 	summary := antigravitycli.QuotaSummary{Groups: []antigravitycli.QuotaGroup{{
-		DisplayName: "Claude and GPT models",
+		DisplayName: "Gemini Models",
 		Buckets: []antigravitycli.QuotaBucket{
 			{Window: "weekly", RemainingFraction: 0.25, ResetTime: resetAt.Format(time.RFC3339)},
 			{Window: "5h", RemainingFraction: 0, ResetTime: resetAt.Format(time.RFC3339)},
@@ -38,9 +39,21 @@ func TestAntigravityUsageBarsMapsWeeklyAndFiveHourBuckets(t *testing.T) {
 	}
 }
 
-func TestAntigravityUsageBarsFeedWeeklyReserveCheck(t *testing.T) {
+func TestAntigravityUsageBarsIgnoresEpochReset(t *testing.T) {
 	summary := antigravitycli.QuotaSummary{Groups: []antigravitycli.QuotaGroup{{
 		DisplayName: "Claude and GPT models",
+		Buckets:     []antigravitycli.QuotaBucket{{Window: "weekly", RemainingFraction: 1, ResetTime: "1970-01-01T00:00:00Z"}},
+	}}}
+
+	bars := antigravityUsageBars(summary)
+	if len(bars) != 1 || bars[0].Label != "Claude and GPT weekly" || bars[0].ResetsAt != "" {
+		t.Fatalf("bars = %+v, want one Claude and GPT weekly bar without reset", bars)
+	}
+}
+
+func TestAntigravityUsageBarsFeedWeeklyReserveCheck(t *testing.T) {
+	summary := antigravitycli.QuotaSummary{Groups: []antigravitycli.QuotaGroup{{
+		DisplayName: "Gemini Models",
 		Buckets:     []antigravitycli.QuotaBucket{{Window: "weekly", RemainingFraction: 0.05, ResetTime: "2099-01-01T00:00:00Z"}},
 	}}}
 	usage := ProviderUsageResponse{Status: providerUsageStatusAvailable, UsageBars: antigravityUsageBars(summary)}
@@ -48,5 +61,25 @@ func TestAntigravityUsageBarsFeedWeeklyReserveCheck(t *testing.T) {
 	below, detail := providerUsageBelowMinBalance(usage, 10, time.Now())
 	if !below || detail == "" {
 		t.Fatalf("expected weekly bar below 10%% reserve, got below=%t detail=%q", below, detail)
+	}
+}
+
+func TestAntigravityUsageCacheReusesFreshSummary(t *testing.T) {
+	calls := 0
+	cache := &antigravityUsageCache{
+		ttl: time.Minute,
+		fetch: func(context.Context) (antigravitycli.QuotaSummary, error) {
+			calls++
+			return antigravitycli.QuotaSummary{Groups: []antigravitycli.QuotaGroup{{DisplayName: "Gemini Models"}}}, nil
+		},
+	}
+
+	for i := 0; i < 3; i++ {
+		if _, err := cache.get(context.Background()); err != nil {
+			t.Fatalf("get: %v", err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("fetch calls = %d, want 1 (cached)", calls)
 	}
 }

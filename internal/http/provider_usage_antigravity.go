@@ -5,13 +5,46 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/A2gent/brute/internal/config"
 	"github.com/A2gent/brute/internal/llm/antigravitycli"
 )
 
-const antigravityUsageSource = "Antigravity quota (retrieveUserQuotaSummary)"
+const (
+	antigravityUsageSource   = "Antigravity CLI (agy -p /usage)"
+	antigravityUsageCacheTTL = 5 * time.Minute
+)
+
+// antigravityUsageCache keeps the last `agy /usage` result so page loads and fallback checks don't spawn the CLI each time.
+// WHY: each agy run takes seconds; the lock also makes concurrent callers share one fetch.
+type antigravityUsageCache struct {
+	mu        sync.Mutex
+	fetch     func(context.Context) (antigravitycli.QuotaSummary, error)
+	ttl       time.Duration
+	summary   antigravitycli.QuotaSummary
+	fetchedAt time.Time
+	valid     bool
+}
+
+var antigravityUsage = &antigravityUsageCache{fetch: antigravitycli.FetchUsage, ttl: antigravityUsageCacheTTL}
+
+func (c *antigravityUsageCache) get(ctx context.Context) (antigravitycli.QuotaSummary, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.valid && time.Since(c.fetchedAt) < c.ttl {
+		return c.summary, nil
+	}
+	summary, err := c.fetch(ctx)
+	if err != nil {
+		return antigravitycli.QuotaSummary{}, err
+	}
+	c.summary = summary
+	c.fetchedAt = time.Now()
+	c.valid = true
+	return summary, nil
+}
 
 func (s *Server) antigravityUsageStatus(ctx context.Context) (ProviderUsageResponse, error) {
 	response := ProviderUsageResponse{
@@ -31,17 +64,10 @@ func (s *Server) antigravityUsageStatus(ctx context.Context) (ProviderUsageRespo
 		return response, nil
 	}
 
-	accessToken, err := antigravitycli.ResolveAccessToken(ctx)
+	summary, err := antigravityUsage.get(ctx)
 	if err != nil {
 		response.Status = providerUsageStatusUnavailable
-		response.UsageLeftText = "Usage left unavailable - " + err.Error()
-		return response, nil
-	}
-
-	summary, err := antigravitycli.FetchQuotaSummary(ctx, nil, "", accessToken)
-	if err != nil {
-		response.Status = providerUsageStatusUnavailable
-		response.UsageLeftText = "Usage left unavailable - failed to fetch Antigravity quota. Brute will still surface quota errors when requests fail."
+		response.UsageLeftText = "Usage left unavailable - failed to read Antigravity usage. Brute will still surface quota errors when requests fail."
 		response.Error = err.Error()
 		return response, err
 	}
@@ -73,14 +99,14 @@ func antigravityUsageBars(summary antigravitycli.QuotaSummary) []ProviderUsageBa
 				status = "limit_reached"
 			}
 			bar := ProviderUsageBar{
-				Label:         "Gemini " + windowLabel,
+				Label:         antigravityGroupLabel(group.DisplayName) + " " + windowLabel,
 				UsedPercent:   used,
 				LeftPercent:   left,
 				Status:        status,
 				WindowSeconds: int64(windowLength / time.Second),
 				LongTerm:      windowLength >= 24*time.Hour,
 			}
-			if resetAt, err := time.Parse(time.RFC3339, bucket.ResetTime); err == nil {
+			if resetAt, err := time.Parse(time.RFC3339, bucket.ResetTime); err == nil && resetAt.Unix() > 0 {
 				bar.ResetsAt = resetAt.UTC().Format(time.RFC3339)
 				bar.ResetText = providerUsageResetInText(resetAt, now)
 			}
@@ -88,6 +114,14 @@ func antigravityUsageBars(summary antigravitycli.QuotaSummary) []ProviderUsageBa
 		}
 	}
 	return bars
+}
+
+func antigravityGroupLabel(name string) string {
+	name = strings.TrimSpace(name)
+	if strings.HasSuffix(strings.ToLower(name), " models") {
+		name = name[:len(name)-len(" models")]
+	}
+	return name
 }
 
 func antigravityWindow(window string) (time.Duration, string, bool) {

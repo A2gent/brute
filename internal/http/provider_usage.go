@@ -78,7 +78,7 @@ func (s *Server) providerUsageStatusForProvider(ctx context.Context, providerTyp
 	}
 
 	if config.IsClaudeProviderRef(string(providerType)) {
-		return s.anthropicUsageStatus(providerType)
+		return s.anthropicUsageStatus(ctx, providerType)
 	}
 
 	if providerType == config.ProviderGoogle && s.config.GoogleUsesAntigravity() {
@@ -124,7 +124,7 @@ func (s *Server) providerUsageStatusForProvider(ctx context.Context, providerTyp
 	}
 }
 
-func (s *Server) anthropicUsageStatus(providerType config.ProviderType) ProviderUsageResponse {
+func (s *Server) anthropicUsageStatus(ctx context.Context, providerType config.ProviderType) ProviderUsageResponse {
 	response := ProviderUsageResponse{
 		Provider:    string(providerType),
 		Source:      anthropicUsageSource,
@@ -138,10 +138,16 @@ func (s *Server) anthropicUsageStatus(providerType config.ProviderType) Provider
 		return response
 	}
 
+	cliUsage, cliErr := s.claudeCLIUsageStatus(ctx, providerType)
+	if cliErr == nil {
+		return cliUsage
+	}
+
 	status, err := readClaudeRateLimitCache(time.Now())
 	if err != nil {
 		response.Status = providerUsageStatusUnavailable
 		response.UsageLeftText = err.Error()
+		response.Error = cliErr.Error()
 		return response
 	}
 	status.Provider = string(providerType)

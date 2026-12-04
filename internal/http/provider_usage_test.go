@@ -341,6 +341,11 @@ func TestHealthReturnsOfflineForDockerSafeAnthropicLimitReached(t *testing.T) {
 	server, cleanup := newRequestLoggingTestServer(t)
 	defer cleanup()
 	server.config.ActiveProvider = string(config.ProviderAnthropic)
+	claudePath := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(claudePath, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	server.config.Providers[string(config.ProviderAnthropic)] = config.Provider{BinaryPath: claudePath}
 	cachePath := filepath.Join(t.TempDir(), "claude-rate-limits.json")
 	writeAnthropicRateLimitCache(t, cachePath, `{
 		"rate_limits": {

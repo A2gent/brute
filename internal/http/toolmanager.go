@@ -180,7 +180,8 @@ func (s *Server) toolManagerForSessionWorkDir(sess *session.Session, workDir str
 	}
 	indexingEnabled := s.resolveSessionFileIndexingEnabled(sess)
 	indexingDiffers := indexingEnabled != filesearch.IndexingEnabled()
-	if workDir == defaultDir && !indexingDiffers && len(disabledTools) == 0 && len(subAgentEnabledTools) == 0 {
+	worktreeOnDemand := s.sessionWorktreeOnDemand(sess)
+	if workDir == defaultDir && !indexingDiffers && !worktreeOnDemand && len(disabledTools) == 0 && len(subAgentEnabledTools) == 0 {
 		if sess != nil {
 			s.registerBrowserSessionTool(sess.ID, s.toolManager)
 		}
@@ -225,7 +226,11 @@ func (s *Server) toolManagerForSessionWorkDir(sess *session.Session, workDir str
 		}
 	}
 
-	return s.withParentAgentTools(manager, sess)
+	manager = s.withParentAgentTools(manager, sess)
+	if worktreeOnDemand {
+		manager.Register(&sessionWorktreeCreateTool{server: s, sessionID: sess.ID, manager: manager})
+	}
+	return manager
 }
 
 func (s *Server) registerServerBackedTools(manager *tools.Manager) {

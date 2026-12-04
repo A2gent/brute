@@ -209,7 +209,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	applyLeadingSessionQueueDirective(&req)
 	req.ParentID = strings.TrimSpace(req.ParentID)
 	// Joining a worktree must not race with completing its owner, same as adding a child session.
-	if req.ParentID != "" || (strings.TrimSpace(req.Worktree) != "" && strings.TrimSpace(req.Worktree) != sessionWorktreeMain) {
+	if worktree := strings.TrimSpace(req.Worktree); req.ParentID != "" || (worktree != "" && worktree != sessionWorktreeMain && worktree != sessionWorktreeNew) {
 		s.sessionTreeMu.RLock()
 		defer s.sessionTreeMu.RUnlock()
 	}
@@ -463,6 +463,14 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		worktreeChoice := strings.TrimSpace(req.Worktree)
 		if req.ParentID == "" && worktreeChoice == sessionWorktreeMain {
 			sess.Metadata[sessionWorktreeModeKey] = sessionWorktreeMain
+			if err := s.sessionManager.Save(sess); err != nil {
+				logging.Warn("Failed to persist session worktree mode: %v", err)
+			}
+		} else if req.ParentID == "" && worktreeChoice == sessionWorktreeNew {
+			// The agent creates the worktree itself with session_worktree_create before changing code.
+			sess.Metadata[sessionWorktreeModeKey] = sessionWorktreeNew
+			sess.Metadata["worktree_branch"] = strings.TrimSpace(req.Branch)
+			sess.Metadata["worktree_base_ref"] = strings.TrimSpace(req.BaseRef)
 			if err := s.sessionManager.Save(sess); err != nil {
 				logging.Warn("Failed to persist session worktree mode: %v", err)
 			}

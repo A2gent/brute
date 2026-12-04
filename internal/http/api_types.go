@@ -33,7 +33,8 @@ type CreateSessionRequest struct {
 	// Optional ref a new worktree branch starts from; defaults to the project worktrees base ref.
 	BaseRef string `json:"base_ref,omitempty"`
 	// Worktree picks where a project session works when worktrees are enabled: "main" for the
-	// main project folder, a session ID to share that session's worktree, empty for a new worktree.
+	// main project folder, "new" for a worktree the agent creates itself before changing code,
+	// a session ID to share that session's worktree, empty for a new worktree created up front.
 	Worktree  string                 `json:"worktree,omitempty"`
 	Queued    bool                   `json:"queued,omitempty"`     // If true, create session without starting it
 	QueueMode string                 `json:"queue_mode,omitempty"` // "serial" queues, "now" starts immediately, "auto" classifies task effects.

@@ -26,6 +26,10 @@ If the session folder was removed externally, Complete first integrates its surv
 
 Project Git operations are serialized within this server. External Git commands or editors are not covered by this lock; do not concurrently modify the main checkout during integration. If several descendants own worktrees, successful earlier merges are retained when a later merge fails, but no archive flags are written; retry resumes the remaining delivery.
 
+## Worktree on demand
+
+A project session created with `worktree: "new"` (Caesar's **＋ New worktree**) gets no worktree at creation, start or serial-queue admission. It stores `worktree_mode: new` with the requested `worktree_branch`/`worktree_base_ref` and works in the main folder until its agent calls the `session_worktree_create` tool, which the environment instructions require before any file change. The tool creates the worktree (branch and base default to the stored choice, then `a2gent/<session-short-id>` and the project base ref), switches the running tool set to it, and is idempotent. An empty `worktree` still creates the worktree up front.
+
 ## Agent rules
 
 Worktree session environment instructions distinguish local delivery from remote publication and assign bound-folder cleanup to Complete. Project task-loop skills should use the same local-integration gate before claiming delivery. A push alone cannot update the user's running checkout. Remote publication, when explicitly requested, follows local integration as a separate operation.

@@ -64,20 +64,37 @@ func lockWorktreeGit(root string) func() {
 
 const (
 	sessionWorktreeMain    = "main"
+	sessionWorktreeNew     = "new"
 	sessionWorktreeModeKey = "worktree_mode"
 )
 
 // sessionNeedsOwnWorktree tells the deferred start paths (manual start, serial queue) whether to
-// create a worktree: not for child sessions, sessions placed in the main folder, or ones that
-// already have or joined a worktree.
+// create a worktree: not for child sessions, sessions placed in the main folder, sessions whose
+// agent creates the worktree itself, or ones that already have or joined a worktree.
 func (s *Server) sessionNeedsOwnWorktree(sess *session.Session) bool {
 	if sess.ProjectID == nil || (sess.ParentID != nil && *sess.ParentID != "") {
 		return false
 	}
-	if mode, _ := sess.Metadata[sessionWorktreeModeKey].(string); mode == sessionWorktreeMain {
+	if mode, _ := sess.Metadata[sessionWorktreeModeKey].(string); mode == sessionWorktreeMain || mode == sessionWorktreeNew {
 		return false
 	}
 	return s.sessionWorktree(sess) == nil
+}
+
+// sessionWorktreeOnDemand reports a session whose agent creates its own worktree with
+// session_worktree_create before changing code, instead of getting one at creation.
+func (s *Server) sessionWorktreeOnDemand(sess *session.Session) bool {
+	if sess == nil || sess.ProjectID == nil || (sess.ParentID != nil && *sess.ParentID != "") {
+		return false
+	}
+	if mode, _ := sess.Metadata[sessionWorktreeModeKey].(string); mode != sessionWorktreeNew {
+		return false
+	}
+	project, err := s.store.GetProject(*sess.ProjectID)
+	if err != nil {
+		return false
+	}
+	return normalizeProjectSettings(project.Settings)[projectWorktreesEnabledSettingKey] == "true"
 }
 
 // joinSessionWorktree validates that owner is a session of the project that owns a worktree.
@@ -304,6 +321,32 @@ func (s *Server) sessionWorktree(sess *session.Session) *storage.SessionWorktree
 	return nil
 }
 
+// markSessionsWorktreeMain pins handed-off sessions to the main folder so on-demand
+// creation does not give them a fresh worktree afterwards.
+func (s *Server) markSessionsWorktreeMain(sessionIDs ...string) error {
+	seen := make(map[string]bool, len(sessionIDs))
+	for _, id := range sessionIDs {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		sess, err := s.sessionManager.Get(id)
+		if err != nil {
+			return err
+		}
+		if sess.Metadata == nil {
+			sess.Metadata = map[string]interface{}{}
+		}
+		sess.Metadata[sessionWorktreeModeKey] = sessionWorktreeMain
+		delete(sess.Metadata, "worktree_branch")
+		delete(sess.Metadata, "worktree_base_ref")
+		if err := s.sessionManager.Save(sess); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // sessionWorktreeEnv is the env contract shared with project hooks (e.g. Spareto's
 // `just wt-up`): hooks and the session's shell see the same three variables.
 func (s *Server) sessionWorktreeEnv(wt *storage.SessionWorktree) []string {
@@ -433,6 +476,12 @@ func (s *Server) handleSessionWorktreeHandoff(w http.ResponseWriter, r *http.Req
 	if err := s.teardownSessionWorktree(wt.SessionID, completeModeDiscard); err != nil {
 		s.errorResponse(w, http.StatusConflict, err.Error())
 		return
+	}
+	if err := s.markSessionsWorktreeMain(sess.ID, wt.SessionID); err != nil {
+		logging.Warn("Failed to mark handed-off session as main folder: session=%s error=%v", sess.ID, err)
+	}
+	if updated, err := s.sessionManager.Get(sess.ID); err == nil {
+		sess = updated
 	}
 	if _, err := runGitCommand(root, "switch", branch); err != nil {
 		s.errorResponse(w, http.StatusBadRequest, "Worktree removed, but switching the main folder failed: "+err.Error())

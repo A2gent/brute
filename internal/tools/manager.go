@@ -101,6 +101,8 @@ func (m *Manager) WorkDir() string {
 	if m == nil {
 		return ""
 	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	return m.workDir
 }
 
@@ -184,6 +186,41 @@ func (m *Manager) Register(tool Tool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.tools[tool.Name()] = tool
+}
+
+// ReplaceWith swaps in the tools and work directory of other, so a run that already holds
+// this manager continues in other's folder. Tools registered only on this manager are kept.
+func (m *Manager) ReplaceWith(other *Manager) {
+	if m == other {
+		return
+	}
+	other.mu.RLock()
+	replaced := make(map[string]Tool, len(other.tools))
+	for name, tool := range other.tools {
+		replaced[name] = tool
+	}
+	workDir := other.workDir
+	other.mu.RUnlock()
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for name, tool := range m.tools {
+		if _, ok := replaced[name]; !ok {
+			replaced[name] = tool
+		}
+	}
+	for name := range replaced {
+		switch name {
+		case "man":
+			replaced[name] = NewManTool(m)
+		case "parallel":
+			replaced[name] = NewParallelTool(m)
+		case "pipeline":
+			replaced[name] = NewPipelineTool(m)
+		}
+	}
+	m.tools = replaced
+	m.workDir = workDir
 }
 
 // Unregister removes a tool by name.

@@ -35,10 +35,12 @@ type CreateSessionRequest struct {
 	// Worktree picks where a project session works when worktrees are enabled: "main" for the
 	// main project folder, "new" for a worktree the agent creates itself before changing code,
 	// a session ID to share that session's worktree, empty for a new worktree created up front.
-	Worktree  string                 `json:"worktree,omitempty"`
-	Queued    bool                   `json:"queued,omitempty"`     // If true, create session without starting it
-	QueueMode string                 `json:"queue_mode,omitempty"` // "serial" queues, "now" starts immediately, "auto" classifies task effects.
-	Metadata  map[string]interface{} `json:"metadata,omitempty"`
+	Worktree  string `json:"worktree,omitempty"`
+	Queued    bool   `json:"queued,omitempty"`     // If true, create session without starting it
+	QueueMode string `json:"queue_mode,omitempty"` // "serial" queues, "now" starts immediately, "auto" classifies task effects.
+	// With queue_mode "serial", the queued session waits until resumed instead of starting as soon as a worker is free.
+	QueuePaused bool                   `json:"queue_paused,omitempty"`
+	Metadata    map[string]interface{} `json:"metadata,omitempty"`
 }
 
 // CreateSessionResponse represents a response after creating a session

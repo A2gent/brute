@@ -354,6 +354,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		sess.Metadata[sessionQueueModeMetadataKey] = req.QueueMode
 		if req.QueueMode == sessionQueueModeSerial {
 			sess.Metadata[sessionQueueAutoStartKey] = true
+			setSessionQueuePaused(sess, req.QueuePaused)
 		}
 		if err := s.sessionManager.Save(sess); err != nil {
 			logging.Warn("Failed to persist session queue metadata: %v", err)

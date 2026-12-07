@@ -2,6 +2,7 @@ package agent
 
 import (
 	"strings"
+	"time"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -117,6 +118,9 @@ func (a *runtimeObservabilityAccumulator) observeToolLifecycle(ev llm.StreamEven
 	}
 	if _, seen := entry["text_offset"]; !seen {
 		entry["text_offset"] = a.textUnits
+	}
+	if _, seen := entry["started_at"]; !seen {
+		entry["started_at"] = time.Now().UTC().Format(time.RFC3339Nano)
 	}
 	entry["native_runtime"] = true
 	entry["lifecycle"] = string(ev.Type)

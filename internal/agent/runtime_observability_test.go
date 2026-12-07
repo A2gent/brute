@@ -3,6 +3,7 @@ package agent
 import (
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/A2gent/brute/internal/llm"
@@ -261,5 +262,19 @@ func TestRuntimeObservabilityUTF8Truncation(t *testing.T) {
 	}
 	if len(reasoning) > runtimeReasoningMaxBytes {
 		t.Fatalf("reasoning len = %d, want <= %d", len(reasoning), runtimeReasoningMaxBytes)
+	}
+}
+
+func TestRuntimeObservabilityToolStartedAtIsStable(t *testing.T) {
+	acc := newRuntimeObservabilityAccumulator("turn-1", false)
+	acc.observe(llm.StreamEvent{Type: llm.StreamEventToolStarted, ToolCallID: "t1", ToolCallName: "Read"})
+	first, _ := acc.tools["t1"]["started_at"].(string)
+	if _, err := time.Parse(time.RFC3339Nano, first); err != nil {
+		t.Fatalf("started_at = %q, want RFC3339 time: %v", first, err)
+	}
+	time.Sleep(2 * time.Millisecond)
+	acc.observe(llm.StreamEvent{Type: llm.StreamEventToolCompleted, ToolCallID: "t1"})
+	if got := acc.tools["t1"]["started_at"]; got != first {
+		t.Fatalf("started_at changed to %v, want %v", got, first)
 	}
 }

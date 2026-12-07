@@ -63,7 +63,9 @@ func (s *Server) concurrencyState() *concurrencyRuntime {
 
 func slotInfoForSession(sess *session.Session) sessionSlotInfo {
 	info := sessionSlotInfo{queueName: sessionQueueName(sess)}
-	if sess.ParentID != nil && strings.TrimSpace(*sess.ParentID) != "" {
+	// Linked sessions (review cards, continuations) keep a parent only for navigation: no
+	// parent awaits them, so they count against limits like any top-level session.
+	if sess.ParentID != nil && strings.TrimSpace(*sess.ParentID) != "" && sessionLinkType(sess) == "" {
 		info.child = true
 	}
 	if sess.ProjectID != nil {

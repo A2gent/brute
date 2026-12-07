@@ -70,6 +70,27 @@ func TestReserveSessionSlotEnforcesLimitsAndSkipsChildren(t *testing.T) {
 	}
 }
 
+func TestLinkedSessionCountsAgainstProjectLimit(t *testing.T) {
+	server, manager, projectID := newNamedQueueProjectServer(t, nil)
+	if err := server.saveConcurrencyConfig(concurrencyConfig{ProjectLimits: map[string]int{projectID: 1}}); err != nil {
+		t.Fatalf("save concurrency: %v", err)
+	}
+	source := newProjectSession(t, manager, projectID, "")
+	linked := newProjectSession(t, manager, projectID, source.ID)
+	linked.Metadata["link_type"] = sessionLinkTypeReview
+	other := newProjectSession(t, manager, projectID, "")
+
+	if !server.reserveSessionSlot(linked) {
+		t.Fatal("linked session was not admitted")
+	}
+	if got := server.currentConcurrencyUsage().Projects[projectID]; got != 1 {
+		t.Fatalf("project running = %d, want 1 (linked sessions are counted)", got)
+	}
+	if server.reserveSessionSlot(other) {
+		t.Fatal("project session admitted past the limit held by a linked session")
+	}
+}
+
 func TestProjectLimitAppliesAcrossProjectSessions(t *testing.T) {
 	server, manager, projectID := newNamedQueueProjectServer(t, nil)
 	if err := server.saveConcurrencyConfig(concurrencyConfig{ProjectLimits: map[string]int{projectID: 1}}); err != nil {

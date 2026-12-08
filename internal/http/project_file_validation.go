@@ -46,13 +46,22 @@ func projectPreviewContentType(name string) string {
 }
 
 func isProjectRawPreviewFile(name string) bool {
-	return isPDFFile(name) || isProjectBrowserImageFile(name) || isGLBFile(name) || isHTMLFile(name) || isProjectBrowserVideoFile(name)
+	return isPDFFile(name) || isProjectBrowserImageFile(name) || isGLBFile(name) || isHTMLFile(name) || isProjectBrowserVideoFile(name) || isProjectBrowserAudioFile(name)
 }
 
 // Only containers browsers can play natively; http.ServeFile handles Range requests for seeking.
 func isProjectBrowserVideoFile(name string) bool {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".mp4", ".m4v", ".mov", ".webm", ".ogv":
+		return true
+	default:
+		return false
+	}
+}
+
+func isProjectBrowserAudioFile(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".aac", ".flac", ".m4a", ".mp3", ".oga", ".ogg", ".opus", ".wav":
 		return true
 	default:
 		return false
@@ -79,6 +88,20 @@ func projectRawPreviewContentType(name string) string {
 		// Go's mime table does not know .glb; browsers need this type for the model loader.
 		return "model/gltf-binary"
 	}
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".mp3":
+		return "audio/mpeg"
+	case ".wav":
+		return "audio/wav"
+	case ".ogg", ".oga", ".opus":
+		return "audio/ogg"
+	case ".m4a":
+		return "audio/mp4"
+	case ".aac":
+		return "audio/aac"
+	case ".flac":
+		return "audio/flac"
+	}
 	if contentType := mime.TypeByExtension(strings.ToLower(filepath.Ext(name))); contentType != "" {
 		return contentType
 	}
@@ -95,6 +118,8 @@ func isProjectBlockedMediaFileExtension(ext string) bool {
 	case ".avif", ".bmp", ".gif", ".heic", ".heif", ".ico", ".jpeg", ".jpg", ".png", ".svg", ".svgz", ".tif", ".tiff", ".webp":
 		return true
 	case ".3g2", ".3gp", ".avi", ".flv", ".m4v", ".mkv", ".mov", ".mp4", ".mpeg", ".mpg", ".ogv", ".webm", ".wmv":
+		return true
+	case ".aac", ".flac", ".m4a", ".mp3", ".oga", ".ogg", ".opus", ".wav":
 		return true
 	default:
 		return false

@@ -154,6 +154,7 @@ const (
 	ProviderOpenAICodex ProviderType = "openai_codex"
 	ProviderGrok        ProviderType = "grok"
 	ProviderMeta        ProviderType = "meta"
+	ProviderSubQ        ProviderType = "subq"
 	ProviderJev         ProviderType = "jev"
 	ProviderFallback    ProviderType = "fallback_chain"
 	ProviderAutoRouter  ProviderType = "automatic_router"
@@ -292,6 +293,14 @@ func SupportedProviders() []ProviderDefinition {
 			RequiresKey:   true,
 			DefaultModel:  "muse-spark-1.3",
 			ContextWindow: 1048576,
+		},
+		{
+			Type:          ProviderSubQ,
+			DisplayName:   "SubQ (Savant)",
+			DefaultURL:    "https://api.subq.ai/v1",
+			RequiresKey:   true,
+			DefaultModel:  "subq-savant-1.4",
+			ContextWindow: 4000000,
 		},
 		{
 			Type:          ProviderJev,

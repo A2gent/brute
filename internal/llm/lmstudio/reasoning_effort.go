@@ -32,6 +32,8 @@ func SupportsReasoningEffort(baseURL, model string) bool {
 	switch {
 	case strings.Contains(base, "api.x.ai"):
 		return isGrokReasoningModel(m)
+	case strings.Contains(base, "api.subq.ai"):
+		return strings.HasPrefix(m, "subq-savant")
 	case strings.Contains(base, "generativelanguage.googleapis.com"):
 		return strings.HasPrefix(m, "gemini-2.5") || strings.HasPrefix(m, "gemini-3")
 	}

@@ -381,7 +381,7 @@ func (s *Server) createBaseLLMClient(providerType config.ProviderType, model str
 
 		baseURL = normalizeOpenAIBaseURL(baseURL)
 		return gemini.NewClient(apiKey, modelName, baseURL), nil
-	case config.ProviderA2gent, config.ProviderLMStudio, config.ProviderOpenRouter, config.ProviderOpenCodeZen, config.ProviderGrok, config.ProviderMeta:
+	case config.ProviderA2gent, config.ProviderLMStudio, config.ProviderOpenRouter, config.ProviderOpenCodeZen, config.ProviderGrok, config.ProviderMeta, config.ProviderSubQ:
 
 		baseURL = normalizeOpenAIBaseURL(baseURL)
 		return lmstudio.NewClient(apiKey, modelName, baseURL), nil
@@ -558,6 +558,8 @@ func (s *Server) apiKeyEnvName(providerType config.ProviderType) string {
 		return "XAI_API_KEY"
 	case config.ProviderMeta:
 		return "META_API_KEY"
+	case config.ProviderSubQ:
+		return "SUBQ_API_KEY"
 	case config.ProviderJev:
 		return "TYPESAFE_API_KEY"
 	default:

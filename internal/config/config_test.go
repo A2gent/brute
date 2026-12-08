@@ -133,6 +133,33 @@ func TestGrokProviderDefinition(t *testing.T) {
 	}
 }
 
+func TestSubQProviderDefinition(t *testing.T) {
+	t.Parallel()
+
+	def := GetProviderDefinition(ProviderSubQ)
+	if def == nil {
+		t.Fatal("GetProviderDefinition(subq) returned nil")
+	}
+	if def.Type != ProviderSubQ {
+		t.Fatalf("type = %q, want %q", def.Type, ProviderSubQ)
+	}
+	if def.DisplayName != "SubQ (Savant)" {
+		t.Fatalf("display name = %q", def.DisplayName)
+	}
+	if def.DefaultURL != "https://api.subq.ai/v1" {
+		t.Fatalf("default URL = %q", def.DefaultURL)
+	}
+	if def.DefaultModel != "subq-savant-1.4" {
+		t.Fatalf("default model = %q", def.DefaultModel)
+	}
+	if def.ContextWindow != 4000000 {
+		t.Fatalf("context window = %d", def.ContextWindow)
+	}
+	if !def.RequiresKey {
+		t.Fatal("subq provider should require an API key")
+	}
+}
+
 func TestMetaProviderDefinition(t *testing.T) {
 	t.Parallel()
 

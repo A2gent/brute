@@ -126,6 +126,8 @@ func (m Model) showStaticModels() (tea.Model, tea.Cmd) {
 		m.availableModels = []string{"grok-4.7", "grok-4.6", "grok-4.5", "grok-4.3", "grok-build-0.1"}
 	case config.ProviderMeta:
 		m.availableModels = []string{"muse-spark-1.3", "muse-spark-1.2", "muse-spark-1.1"}
+	case config.ProviderSubQ:
+		m.availableModels = []string{"subq-savant-1.4"}
 	case config.ProviderJev:
 		m.availableModels = []string{"jev-1.14.0", "jev-latest", "jev-preview", "jev-1.13.0"}
 	default:
@@ -304,7 +306,7 @@ func (m Model) createLLMClient(providerType config.ProviderType) llm.Client {
 		case config.ProviderGoogle:
 			// Google Gemini uses a dedicated client with OpenAI-compatible API + Gemini extensions
 			return gemini.NewClient(apiKey, model, baseURL), model, nil
-		case config.ProviderA2gent, config.ProviderLMStudio, config.ProviderOpenRouter, config.ProviderOpenCodeZen, config.ProviderGrok, config.ProviderMeta:
+		case config.ProviderA2gent, config.ProviderLMStudio, config.ProviderOpenRouter, config.ProviderOpenCodeZen, config.ProviderGrok, config.ProviderMeta, config.ProviderSubQ:
 			// Other OpenAI-compatible providers
 			return lmstudio.NewClient(apiKey, model, baseURL), model, nil
 		case config.ProviderOpenAI:
@@ -550,6 +552,8 @@ func providerAPIKeyEnvName(providerType config.ProviderType) string {
 		return "XAI_API_KEY"
 	case config.ProviderMeta:
 		return "META_API_KEY"
+	case config.ProviderSubQ:
+		return "SUBQ_API_KEY"
 	case config.ProviderJev:
 		return "TYPESAFE_API_KEY"
 	default:

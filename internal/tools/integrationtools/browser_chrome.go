@@ -40,6 +40,12 @@ type BrowserChromeTool struct {
 	capabilities                 []string
 	executionTimeout             time.Duration
 	ensureBrowserAndPageOverride func(context.Context) error
+	binaryLookup                 browserChromeBinaryLookup
+	headlessUserDataDir          string
+	headlessConnected            bool
+	launchedProcess              *os.Process
+	idleTimer                    *time.Timer
+	idleShutdown                 time.Duration
 }
 
 const (
@@ -48,6 +54,7 @@ const (
 	browserChromeProgressInterval   = 10 * time.Second
 	browserChromeWaitStableDuration = time.Second
 	browserChromeMaxLocalFileBytes  = 32 << 20
+	browserChromeIdleShutdown       = 15 * time.Minute
 )
 
 // NewBrowserChromeTool creates a new instance of the browser tool.
@@ -76,6 +83,11 @@ func newBrowserChromeTool(workDir string, settingsReader browserChromeSettingsRe
 		profileDirectory = AgentChromeProfileDirectoryName
 	}
 
+	headlessUserDataDir := strings.TrimSpace(os.Getenv("CHROME_HEADLESS_USER_DATA_DIR"))
+	if headlessUserDataDir == "" {
+		headlessUserDataDir = userDataDir + "Headless"
+	}
+
 	return &BrowserChromeTool{
 		operationGate:    make(chan struct{}, 1),
 		sessionTargets:   make(map[string]proto.TargetTargetID),
@@ -87,6 +99,10 @@ func newBrowserChromeTool(workDir string, settingsReader browserChromeSettingsRe
 		settingsReader:   settingsReader,
 		capabilities:     []string{"navigate", "click", "type", "scroll", "screenshot", "read_content", "eval"},
 		executionTimeout: browserChromeExecutionTimeout,
+
+		binaryLookup:        defaultBrowserChromeBinaryLookup(),
+		headlessUserDataDir: headlessUserDataDir,
+		idleShutdown:        browserChromeIdleShutdown,
 	}
 }
 
@@ -587,6 +603,7 @@ func (t *BrowserChromeTool) acquireOperation(ctx context.Context) error {
 }
 
 func (t *BrowserChromeTool) releaseOperation() {
+	t.scheduleIdleShutdown()
 	<-t.operationGate
 }
 

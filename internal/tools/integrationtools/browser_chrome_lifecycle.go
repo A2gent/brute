@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"os/exec"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/A2gent/brute/internal/logging"
@@ -43,14 +46,18 @@ func (t *BrowserChromeTool) ensureBrowser(probeCtx, connectionCtx context.Contex
 
 	logging.Info("Connecting to Chrome on port %s...", t.debugPort)
 
-	// Resolve through Chrome's version endpoint with the operation context.
+	headless := t.headlessEnabled()
+	binary := resolveBrowserChromeBinary(headless, t.binaryLookup)
+
 	resolvedURL, resolveErr := resolveChromeWebSocketURL(probeCtx, t.debugPort)
 	if resolveErr == nil {
 		browser := rod.New().Context(connectionCtx).ControlURL(resolvedURL)
 		if err := browser.Connect(); err == nil {
-			logging.Info("Connected to Chrome via resolved URL: %s", resolvedURL)
-			t.browser = browser
-			return nil
+			if !t.retireLaunchServicesHeadless(probeCtx, browser, binary) {
+				logging.Info("Connected to Chrome via resolved URL: %s", resolvedURL)
+				t.attachBrowser(probeCtx, browser, headless)
+				return nil
+			}
 		}
 	}
 	if err := probeCtx.Err(); err != nil {
@@ -59,40 +66,34 @@ func (t *BrowserChromeTool) ensureBrowser(probeCtx, connectionCtx context.Contex
 
 	logging.Info("No debuggable Chrome instance found on port %s, launching agent Chrome...", t.debugPort)
 
-	// Prepare launch layout:
-	// - persistent profile in default Chrome directory (switchable in regular Chrome)
-	// - separate debug user-data-dir to allow remote debugging.
-	if err := PrepareAgentChromeLaunchLayout(t.userDataDir, t.profileDir, t.profileDirectory); err != nil {
+	userDataDir := t.userDataDir
+	if binary.isolated {
+		userDataDir = t.headlessUserDataDir
+		if err := os.MkdirAll(userDataDir, 0o755); err != nil {
+			return fmt.Errorf("failed to create headless user data directory: %w", err)
+		}
+	} else if err := PrepareAgentChromeLaunchLayout(t.userDataDir, t.profileDir, t.profileDirectory); err != nil {
 		return err
 	}
-
-	// Launch Chrome with dedicated debug user-data-dir and explicit profile directory.
-	chromePath := "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-
-	logging.Info("Launching Chrome with user-data-dir: %s", t.userDataDir)
-	logging.Info("Using Chrome profile directory: %s (path: %s)", t.profileDirectory, t.profileDir)
-	headless := t.headlessEnabled()
-	logging.Info("Headless mode: %v", headless)
-
-	args := t.launchArgs(headless)
-	if headless {
-		logging.Info("Running in headless mode")
+	if headless && !binary.isolated {
+		logging.Warn("No chrome-headless-shell, Chrome for Testing or Chromium found; headless agent runs on Google Chrome and holds com.google.Chrome in LaunchServices until idle shutdown. Install one with `npx @puppeteer/browsers install chrome-headless-shell@stable` or set CHROME_HEADLESS_PATH")
 	}
 
-	cmd := exec.Command(chromePath, args...)
+	logging.Info("Launching %s with user-data-dir: %s (headless: %v)", binary.path, userDataDir, headless)
+
+	cmd := exec.Command(binary.path, t.launchArgs(binary, headless)...)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("failed to launch Chrome: %w", err)
 	}
+	go func() { _ = cmd.Wait() }()
 
 	logging.Info("Chrome launched, PID: %d", cmd.Process.Pid)
 
-	// Wait for Chrome to start without making cancellation wait for a fixed sleep.
 	if err := waitForBrowserChromeRetry(probeCtx, browserChromeLaunchWait); err != nil {
 		_ = cmd.Process.Kill()
 		return err
 	}
 
-	// Connect to Chrome
 	resolvedURL, resolveErr = resolveChromeWebSocketURL(probeCtx, t.debugPort)
 	if resolveErr != nil {
 		_ = cmd.Process.Kill()
@@ -107,8 +108,44 @@ func (t *BrowserChromeTool) ensureBrowser(probeCtx, connectionCtx context.Contex
 	}
 
 	logging.Info("Connected to Chrome successfully")
-	t.browser = browser
+	if headless {
+		t.launchedProcess = cmd.Process
+	}
+	t.attachBrowser(probeCtx, browser, headless)
 	return nil
+}
+
+func (t *BrowserChromeTool) attachBrowser(ctx context.Context, browser *rod.Browser, headless bool) {
+	t.browser = browser
+	t.headlessConnected = headless && isHeadlessBrowser(ctx, browser)
+}
+
+func isHeadlessBrowser(ctx context.Context, browser *rod.Browser) bool {
+	version, err := browser.Context(ctx).Version()
+	return err == nil && strings.Contains(version.UserAgent, "HeadlessChrome")
+}
+
+// retireLaunchServicesHeadless closes a headless agent instance running from the Google Chrome
+// bundle when an isolated binary is available, so it stops holding com.google.Chrome.
+func (t *BrowserChromeTool) retireLaunchServicesHeadless(ctx context.Context, browser *rod.Browser, binary browserChromeBinary) bool {
+	if !binary.isolated || !isHeadlessBrowser(ctx, browser) {
+		return false
+	}
+	if debugPortOwnerExecutable(ctx, t.debugPort) != googleChromeExecutable {
+		return false
+	}
+	logging.Info("Closing headless Google Chrome on port %s; relaunching with %s", t.debugPort, binary.path)
+	_ = proto.BrowserClose{}.Call(browser.Context(ctx))
+	deadline := time.Now().Add(browserChromeLaunchWait)
+	for time.Now().Before(deadline) {
+		if _, err := resolveChromeWebSocketURL(ctx, t.debugPort); err != nil {
+			return true
+		}
+		if waitForBrowserChromeRetry(ctx, browserChromeSetupRetryDelay) != nil {
+			return true
+		}
+	}
+	return true
 }
 
 // ensureBrowserAndPage ensures both browser connection and a persistent page exist
@@ -276,19 +313,67 @@ func waitForBrowserChromeRetry(ctx context.Context, delay time.Duration) error {
 	}
 }
 
-func (t *BrowserChromeTool) launchArgs(headless bool) []string {
+func (t *BrowserChromeTool) launchArgs(binary browserChromeBinary, headless bool) []string {
+	userDataDir := t.userDataDir
+	if binary.isolated {
+		userDataDir = t.headlessUserDataDir
+	}
 	args := []string{
-		"--user-data-dir=" + t.userDataDir,
-		"--profile-directory=" + t.profileDirectory,
+		"--user-data-dir=" + userDataDir,
 		"--remote-debugging-port=" + t.debugPort,
 		"--remote-debugging-address=127.0.0.1",
 		"--no-first-run",
 		"--no-default-browser-check",
-		"--new-window",
 	}
-	if headless {
-		// Keep the agent viewport stable; preview clients only scale encoded frames.
-		args = append(args, "--headless=new", "--window-size=1280,800")
+	if !binary.isolated {
+		args = append(args, "--profile-directory="+t.profileDirectory)
 	}
-	return args
+	if !headless {
+		return append(args, "--new-window")
+	}
+	if binary.isolated {
+		args = append(args, "--use-mock-keychain")
+	}
+	if !binary.headlessShell {
+		args = append(args, "--headless=new")
+	}
+	// Keep the agent viewport stable; preview clients only scale encoded frames.
+	return append(args, "--window-size=1280,800")
+}
+
+func (t *BrowserChromeTool) scheduleIdleShutdown() {
+	if t.idleTimer != nil {
+		t.idleTimer.Stop()
+		t.idleTimer = nil
+	}
+	if t.idleShutdown <= 0 || (t.launchedProcess == nil && !t.headlessConnected) {
+		return
+	}
+	t.idleTimer = time.AfterFunc(t.idleShutdown, t.shutdownIdleBrowser)
+}
+
+// shutdownIdleBrowser stops an idle headless agent browser so no orphan outlives its use.
+func (t *BrowserChromeTool) shutdownIdleBrowser() {
+	select {
+	case t.operationGate <- struct{}{}:
+	default:
+		return
+	}
+	defer func() { <-t.operationGate }()
+
+	if t.browser != nil && t.headlessConnected {
+		ctx, cancel := context.WithTimeout(context.Background(), browserChromeSetupAttemptTimeout)
+		_ = proto.BrowserClose{}.Call(t.browser.Context(ctx))
+		cancel()
+	}
+	if t.launchedProcess != nil {
+		_ = t.launchedProcess.Signal(syscall.SIGTERM)
+	}
+	logging.Info("Stopped idle headless agent Chrome after %s", t.idleShutdown)
+	t.launchedProcess = nil
+	t.headlessConnected = false
+	t.idleTimer = nil
+	t.pageTargetID = ""
+	clear(t.sessionTargets)
+	t.dropBrowserConnection()
 }

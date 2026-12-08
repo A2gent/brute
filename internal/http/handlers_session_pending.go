@@ -199,6 +199,7 @@ func (s *Server) startPendingRunLocked(sessionID string, msg *session.PendingMes
 		return false
 	}
 	sess.AddUserMessageWithImages(msg.Content, msg.Images)
+	s.assignSessionProviderIfUnset(sess)
 	sess.SetStatus(session.StatusRunning)
 	if err := s.sessionManager.Save(sess); err != nil {
 		s.pendingDrainMu.Unlock()

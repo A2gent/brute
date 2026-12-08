@@ -441,16 +441,23 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	providerType := config.NormalizeProviderRef(req.Provider)
-	if providerType == "" {
-		providerType = s.defaultSessionProviderRef()
+	providerType := ""
+	model := ""
+	if sess.Status == session.StatusQueued {
+		delete(sess.Metadata, "provider")
+		delete(sess.Metadata, "model")
+	} else {
+		providerType = config.NormalizeProviderRef(req.Provider)
+		if providerType == "" {
+			providerType = s.defaultSessionProviderRef()
+		}
+		model = s.resolveCreateSessionModel(providerType, req.Model)
+		sess.Metadata["provider"] = providerType
+		sess.Metadata["model"] = model
 	}
-	model := s.resolveCreateSessionModel(providerType, req.Model)
 	if req.LinkType != "" {
 		sess.Metadata["link_type"] = req.LinkType
 	}
-	sess.Metadata["provider"] = providerType
-	sess.Metadata["model"] = model
 	if err := s.sessionManager.Save(sess); err != nil {
 		logging.Warn("Failed to persist session provider metadata: %v", err)
 	}
@@ -600,6 +607,7 @@ func (s *Server) handleStartSession(w http.ResponseWriter, r *http.Request) {
 		delete(sess.Metadata, sessionAwaitsAdmissionKey)
 	}
 
+	s.assignSessionProviderIfUnset(sess)
 	sess.SetStatus(session.StatusRunning)
 	if err := s.sessionManager.Save(sess); err != nil {
 		s.errorResponse(w, http.StatusInternalServerError, "Failed to start session: "+err.Error())

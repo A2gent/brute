@@ -192,3 +192,44 @@ func TestAutoRunModeRemoteTargetsQueue(t *testing.T) {
 		}
 	}
 }
+
+func TestAutoRunModeQueuedDefersLLMUntilRunNowOverride(t *testing.T) {
+	s, _, _ := runModeTestServer(t, 200, `{"answers":{"run_mode":{"type":"choice","choice":"modifies_project","confidence":0.95}}}`)
+	s.toolManager = tools.NewManager(s.config.WorkDir)
+	s.config.ActiveProvider = string(config.ProviderGoogle)
+	s.config.Providers[string(config.ProviderGoogle)] = config.Provider{Name: string(config.ProviderGoogle), Model: "gemini-4-neon-high"}
+	s.config.Providers[string(config.ProviderCursor)] = config.Provider{Name: string(config.ProviderCursor), Model: "composer-2.5"}
+
+	body, _ := json.Marshal(CreateSessionRequest{
+		Task:        "edit code",
+		QueueMode:   "auto",
+		QueuePaused: true,
+		Provider:    string(config.ProviderGoogle),
+		Model:       "gemini-4-neon-high",
+	})
+	w := httptest.NewRecorder()
+	s.handleCreateSession(w, httptest.NewRequest("POST", "/sessions", bytes.NewReader(body)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	var created CreateSessionResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if created.Status != string(session.StatusQueued) || created.Provider != "" || created.Model != "" {
+		t.Fatalf("auto-queued session should defer provider/model, got %+v", created)
+	}
+
+	s.config.ActiveProvider = string(config.ProviderCursor)
+	overrideRec := runModeOverrideRequest(s, created.ID, "now")
+	if overrideRec.Code != http.StatusOK {
+		t.Fatalf("override status=%d body=%s", overrideRec.Code, overrideRec.Body.String())
+	}
+	var started SessionResponse
+	if err := json.Unmarshal(overrideRec.Body.Bytes(), &started); err != nil {
+		t.Fatal(err)
+	}
+	if started.Status != string(session.StatusRunning) || started.Provider != string(config.ProviderCursor) || started.Model != "composer-2.5" {
+		t.Fatalf("overridden session should assign current active LLM, got status=%q provider=%q model=%q", started.Status, started.Provider, started.Model)
+	}
+}

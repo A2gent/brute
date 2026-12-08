@@ -139,6 +139,10 @@ func (s *Server) createProviderTransition(w http.ResponseWriter, r *http.Request
 		s.errorResponse(w, 404, "Session not found")
 		return
 	}
+	if sess.Status == session.StatusQueued {
+		s.errorResponse(w, 409, "Cannot switch provider on a queued session before it starts")
+		return
+	}
 	req.ID = strings.TrimSpace(req.ID)
 	req.Provider = config.NormalizeProviderRef(req.Provider)
 	if req.ID == "" || len(req.ID) > 128 || req.Provider == "" {

@@ -373,6 +373,7 @@ func (s *Server) runSerialQueuedSession(ctx context.Context, sessionID string) b
 		delete(sess.Metadata, session.RunModeReadOnlyKey)
 		// The agent consumes the request marker to send a transient grant prompt.
 	}
+	s.assignSessionProviderIfUnset(sess)
 	sess.SetStatus(session.StatusRunning)
 	if err := s.sessionManager.Save(sess); err != nil {
 		logging.Warn("Serial session queue failed to mark session %s running: %v", sess.ID, err)

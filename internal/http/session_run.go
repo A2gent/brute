@@ -67,6 +67,11 @@ func (s *Server) runSessionWithoutStreaming(ctx context.Context, sess *session.S
 		return result, err
 	}
 
+	if s.assignSessionProviderIfUnset(sess) {
+		if err := s.sessionManager.Save(sess); err != nil {
+			logging.Warn("Failed to persist session provider metadata: %v", err)
+		}
+	}
 	providerType := s.resolveSessionProviderType(sess)
 	model := s.resolveSessionModel(sess, providerType)
 	result.ProviderType = providerType

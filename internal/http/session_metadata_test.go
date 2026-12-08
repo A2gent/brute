@@ -117,7 +117,7 @@ func TestCreateSessionRespectsActiveProviderWhenAutomaticRouterIsConfigured(t *t
 		},
 	}
 
-	body, err := json.Marshal(CreateSessionRequest{AgentID: "build", Queued: true})
+	body, err := json.Marshal(CreateSessionRequest{AgentID: "build"})
 	if err != nil {
 		t.Fatalf("failed to encode request: %v", err)
 	}

@@ -101,7 +101,38 @@ func (s *Server) resolveSessionProviderType(sess *session.Session) config.Provid
 			}
 		}
 	}
-	return config.ProviderType(config.NormalizeProviderRef(s.config.ActiveProvider))
+	return config.ProviderType(s.defaultSessionProviderRef())
+}
+
+func (s *Server) assignSessionProviderIfUnset(sess *session.Session) bool {
+	if sess == nil || s.hasDirectAgentTarget(sess) {
+		return false
+	}
+	if existing, _ := sessionProviderAndModel(sess); existing != "" {
+		return false
+	}
+	if sess.Metadata == nil {
+		sess.Metadata = make(map[string]interface{})
+	}
+	providerRef := ""
+	rawModel := ""
+	if subAgentID := strings.TrimSpace(sessionMetadataString(sess.Metadata, "sub_agent_id")); subAgentID != "" && s.store != nil {
+		if sa, err := s.store.GetSubAgent(subAgentID); err == nil && sa != nil {
+			if p := config.NormalizeProviderRef(sa.Provider); p != "" {
+				providerRef = p
+				rawModel = strings.TrimSpace(sa.Model)
+			}
+		}
+	}
+	if providerRef == "" {
+		providerRef = s.defaultSessionProviderRef()
+	}
+	if providerRef == "" {
+		return false
+	}
+	sess.Metadata["provider"] = providerRef
+	sess.Metadata["model"] = s.resolveCreateSessionModel(providerRef, rawModel)
+	return true
 }
 
 func (s *Server) resolveSessionModel(sess *session.Session, providerType config.ProviderType) string {

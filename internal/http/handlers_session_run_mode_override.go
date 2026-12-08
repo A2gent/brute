@@ -70,6 +70,7 @@ func (s *Server) handleOverrideSessionRunMode(w http.ResponseWriter, r *http.Req
 		delete(sess.Metadata, sessionQueuePausedKey)
 		delete(sess.Metadata, sessionQueueNameKey)
 		sess.Metadata["run_mode_override"] = "now"
+		s.assignSessionProviderIfUnset(sess)
 		sess.SetStatus(session.StatusRunning)
 	case sessionQueueModeSerial:
 		if sess.Status != session.StatusQueued && sess.Status != session.StatusRunning && sess.Status != session.StatusPaused {

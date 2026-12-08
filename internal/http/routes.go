@@ -478,6 +478,7 @@ func (s *Server) registerJobRoutes(r chi.Router) {
 		r.Put("/{jobID}", s.handleUpdateJob)
 		r.Delete("/{jobID}", s.handleDeleteJob)
 		r.Post("/{jobID}/run", s.handleRunJobNow)
+		r.Post("/{jobID}/inline-instructions", s.handleInlineJobInstructions)
 		r.Get("/{jobID}/executions", s.handleListJobExecutions)
 		r.Get("/{jobID}/sessions", s.handleListJobSessions)
 		// Event-triggered loops (hooks)

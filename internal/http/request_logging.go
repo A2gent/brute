@@ -5,7 +5,6 @@ import (
 	"io"
 	stdhttp "net/http"
 	"os"
-	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -54,7 +53,7 @@ func (s *Server) httpAccessLogMiddleware(next stdhttp.Handler) stdhttp.Handler {
 			return
 		}
 
-		requestID := atomic.AddUint64(&s.httpAccessLogSeq, 1)
+		requestID := s.httpAccessLogSeq.Add(1)
 		started := time.Now()
 		path := ""
 		if r.URL != nil {

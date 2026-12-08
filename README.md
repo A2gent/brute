@@ -21,8 +21,9 @@ brute
 
 Then configure your provider inside the agent (`/provider`) or in the web app Providers page.
 
-The installer builds from current source and installs:
-- `brute` (primary CLI)
+On Linux (x86_64, arm64, Raspberry Pi armv6/armv7) the installer downloads a prebuilt binary from the rolling `latest` release. Elsewhere it builds from current source, downloading Go into `~/.cache/brute/go` when Go 1.25+ is missing. Set `BRUTE_FROM_SOURCE=1` to force a source build (needs ~3 GB RAM, too much for most Raspberry Pis).
+
+It installs `brute` into `~/.local/bin`.
 
 Manual install from a local clone is also supported:
 
@@ -77,9 +78,6 @@ Then open the Ubuntu terminal and run:
 sudo apt update
 sudo apt install -y curl tar git build-essential
 
-# Install Go 1.24+ from https://go.dev/doc/install, then verify:
-go version
-
 curl -fsSL https://raw.githubusercontent.com/A2gent/brute/main/install-from-github.sh | bash
 
 # If the installer says ~/.local/bin is not on PATH:
@@ -98,7 +96,7 @@ Windows notes:
 
 ## 2. Prerequisites
 
-- Go 1.24+
+- Go 1.25+
 - `just` command runner ([install](https://github.com/casey/just#installation))
 - API key for at least one remote provider (unless you use local LM Studio)
 - macOS camera features: Xcode Command Line Tools (`xcode-select --install`)

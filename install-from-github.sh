@@ -22,6 +22,35 @@ cleanup() {
 }
 trap cleanup EXIT
 
+prebuilt_asset() {
+  [[ "$(uname -s)" == Linux ]] || return 1
+  case "$(uname -m)" in
+    x86_64 | amd64) echo brute-linux-amd64 ;;
+    aarch64 | arm64)
+      if [[ "$(getconf LONG_BIT 2>/dev/null)" == 32 ]]; then echo brute-linux-armv6; else echo brute-linux-arm64; fi
+      ;;
+    armv6l | armv7l | armv8l) echo brute-linux-armv6 ;;
+    *) return 1 ;;
+  esac
+}
+
+if [[ "$REF" == main && -z "${BRUTE_FROM_SOURCE:-}" ]] && ASSET="$(prebuilt_asset)"; then
+  echo "Downloading prebuilt ${ASSET} from ${REPO}..."
+  if curl -fsSL "https://github.com/${REPO}/releases/download/latest/${ASSET}" -o "$TMP_DIR/brute"; then
+    INSTALL_DIR="${AAGENT_INSTALL_DIR:-$HOME/.local/bin}"
+    PRIMARY_BIN="${AAGENT_PRIMARY_BIN:-brute}"
+    mkdir -p "$INSTALL_DIR"
+    install -m 0755 "$TMP_DIR/brute" "$INSTALL_DIR/$PRIMARY_BIN"
+    echo "Installed: $INSTALL_DIR/$PRIMARY_BIN"
+    case ":$PATH:" in
+      *":$INSTALL_DIR:"*) ;;
+      *) echo "Add to your shell profile: export PATH=\"$INSTALL_DIR:\$PATH\"" ;;
+    esac
+    exit 0
+  fi
+  echo "Prebuilt binary unavailable, building from source instead."
+fi
+
 echo "Downloading ${REPO}@${REF}..."
 curl -fsSL "$ARCHIVE_URL" -o "$TMP_DIR/brute.tar.gz"
 tar -xzf "$TMP_DIR/brute.tar.gz" -C "$TMP_DIR"

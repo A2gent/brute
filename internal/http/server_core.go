@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/A2gent/brute/internal/a2atunnel"
@@ -83,7 +84,7 @@ type Server struct {
 	httpAccessLogMu          sync.RWMutex
 	httpAccessLogWriter      io.Writer
 	httpAccessLogEnabled     bool
-	httpAccessLogSeq         uint64
+	httpAccessLogSeq         atomic.Uint64
 	dockerRuntime            *dockerRuntimeManager
 	hostRuntime              *hostRuntimeManager
 	dockerChildOwners        sync.Map

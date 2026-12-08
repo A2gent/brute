@@ -2,10 +2,54 @@
 
 set -euo pipefail
 
-if ! command -v go >/dev/null 2>&1; then
-  echo "error: Go is required but was not found in PATH." >&2
-  echo "Install Go 1.24+ and run this script again." >&2
-  exit 1
+MIN_GO_MINOR=25
+GO_CACHE_DIR="${AAGENT_GO_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/brute/go}"
+
+go_is_recent() {
+  local minor
+  minor="$("$1" env GOVERSION 2>/dev/null | sed -nE 's/^go1\.([0-9]+).*/\1/p')"
+  [[ -n "$minor" && "$minor" -ge "$MIN_GO_MINOR" ]]
+}
+
+go_platform() {
+  local os arch
+  case "$(uname -s)" in
+    Linux) os=linux ;;
+    Darwin) os=darwin ;;
+    *) return 1 ;;
+  esac
+  case "$(uname -m)" in
+    x86_64 | amd64) arch=amd64 ;;
+    aarch64 | arm64) arch=arm64 ;;
+    armv6l | armv7l | armv8l) arch=armv6l ;;
+    i386 | i686) arch=386 ;;
+    *) return 1 ;;
+  esac
+  if [[ "$os" == linux && "$arch" == arm64 && "$(getconf LONG_BIT 2>/dev/null)" == 32 ]]; then
+    arch=armv6l
+  fi
+  echo "$os-$arch"
+}
+
+download_go() {
+  local platform version
+  if ! platform="$(go_platform)"; then
+    echo "error: Go 1.$MIN_GO_MINOR+ is required and no prebuilt Go exists for $(uname -s)/$(uname -m)." >&2
+    exit 1
+  fi
+  version="$(curl -fsSL "https://go.dev/VERSION?m=text" | head -n 1)"
+  echo "Downloading $version for $platform into $GO_CACHE_DIR..."
+  rm -rf "$GO_CACHE_DIR"
+  mkdir -p "$GO_CACHE_DIR"
+  curl -fsSL "https://go.dev/dl/$version.$platform.tar.gz" | tar -xz -C "$GO_CACHE_DIR" --strip-components=1
+}
+
+GO_BIN="$(command -v go || true)"
+if [[ -z "$GO_BIN" ]] || ! go_is_recent "$GO_BIN"; then
+  GO_BIN="$GO_CACHE_DIR/bin/go"
+  if ! go_is_recent "$GO_BIN"; then
+    download_go
+  fi
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,7 +70,7 @@ cleanup() {
 trap cleanup EXIT
 
 echo "Building brute CLI..."
-go build -o "$TMP_BIN" ./cmd/aagent
+"$GO_BIN" build -o "$TMP_BIN" ./cmd/aagent
 
 mkdir -p "$INSTALL_DIR"
 install -m 0755 "$TMP_BIN" "$INSTALL_DIR/$PRIMARY_BIN"

@@ -410,6 +410,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		sess.Metadata["launch_target"] = "agent"
 	}
 
+	explicitProvider := config.NormalizeProviderRef(req.Provider)
 	subAgentID := strings.TrimSpace(req.SubAgentID)
 	if subAgentID != "" {
 		sa, saErr := s.store.GetSubAgent(subAgentID)
@@ -433,19 +434,29 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		}
 		sess.Metadata["sub_agent_id"] = sa.ID
 		sess.Metadata["sub_agent_name"] = sa.Name
-		if sa.Provider != "" {
-			req.Provider = sa.Provider
-		}
-		if sa.Model != "" && req.Model == "" {
-			req.Model = sa.Model
+		if sess.Status != session.StatusQueued {
+			if sa.Provider != "" {
+				req.Provider = sa.Provider
+			}
+			if sa.Model != "" && req.Model == "" {
+				req.Model = sa.Model
+			}
 		}
 	}
 
 	providerType := ""
 	model := ""
 	if sess.Status == session.StatusQueued {
-		delete(sess.Metadata, "provider")
-		delete(sess.Metadata, "model")
+		hasSubAgentTarget := strings.TrimSpace(sessionMetadataString(sess.Metadata, "sub_agent_id")) != ""
+		if explicitProvider != "" && !s.hasDirectAgentTarget(sess) && !hasSubAgentTarget && !req.AgentAutoRoute {
+			providerType = explicitProvider
+			model = s.resolveCreateSessionModel(providerType, req.Model)
+			sess.Metadata["provider"] = providerType
+			sess.Metadata["model"] = model
+		} else {
+			delete(sess.Metadata, "provider")
+			delete(sess.Metadata, "model")
+		}
 	} else {
 		providerType = config.NormalizeProviderRef(req.Provider)
 		if providerType == "" {
@@ -515,7 +526,9 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 			logging.Warn("Failed to persist task session metadata: %v", err)
 		}
 	}
-	_ = s.ensureSessionSystemPromptSnapshot(sess)
+	if sess.Status != session.StatusQueued {
+		_ = s.ensureSessionSystemPromptSnapshot(sess)
+	}
 	if req.Queued && sessionIsSerialQueuedAutoRun(sess) {
 		s.triggerSerialSessionQueueForSession(sess)
 	}
@@ -764,7 +777,7 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if includeMessages {
+	if includeMessages && sess.Status != session.StatusQueued {
 		if _, err := s.ensureDisplaySystemPromptSnapshot(sess); err != nil {
 			s.errorResponse(w, http.StatusInternalServerError, "Failed to load system prompt snapshot: "+err.Error())
 			return

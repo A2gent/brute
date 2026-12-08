@@ -118,6 +118,9 @@ func (s *Server) assignSessionProviderIfUnset(sess *session.Session) bool {
 	rawModel := ""
 	if subAgentID := strings.TrimSpace(sessionMetadataString(sess.Metadata, "sub_agent_id")); subAgentID != "" && s.store != nil {
 		if sa, err := s.store.GetSubAgent(subAgentID); err == nil && sa != nil {
+			if strings.TrimSpace(sa.Name) != "" {
+				sess.Metadata["sub_agent_name"] = sa.Name
+			}
 			if p := config.NormalizeProviderRef(sa.Provider); p != "" {
 				providerRef = p
 				rawModel = strings.TrimSpace(sa.Model)

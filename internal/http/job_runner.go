@@ -166,7 +166,6 @@ func (s *Server) prepareJobExecution(job *storage.RecurringJob, extraContext str
 	if err := s.sessionManager.Save(sess); err != nil {
 		logging.Warn("Failed to persist job session run config: %v", err)
 	}
-	_ = s.ensureSessionSystemPromptSnapshot(sess)
 
 	exec.SessionID = sess.ID
 	if err := s.saveJobExecution(exec); err != nil {
@@ -199,6 +198,9 @@ func (s *Server) prepareJobExecution(job *storage.RecurringJob, extraContext str
 	}
 	if err := s.sessionManager.Save(sess); err != nil {
 		logging.Warn("Failed to persist job session prompt: %v", err)
+	}
+	if sess.Status != session.StatusQueued {
+		_ = s.ensureSessionSystemPromptSnapshot(sess)
 	}
 	if job.QueueSerial || awaitsAdmission {
 		s.triggerSerialSessionQueueForSession(sess)

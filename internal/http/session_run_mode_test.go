@@ -193,7 +193,7 @@ func TestAutoRunModeRemoteTargetsQueue(t *testing.T) {
 	}
 }
 
-func TestAutoRunModeQueuedDefersLLMUntilRunNowOverride(t *testing.T) {
+func TestAutoRunModeQueuedDefersUnspecifiedLLMUntilRunNowOverride(t *testing.T) {
 	s, _, _ := runModeTestServer(t, 200, `{"answers":{"run_mode":{"type":"choice","choice":"modifies_project","confidence":0.95}}}`)
 	s.toolManager = tools.NewManager(s.config.WorkDir)
 	s.config.ActiveProvider = string(config.ProviderGoogle)
@@ -204,8 +204,6 @@ func TestAutoRunModeQueuedDefersLLMUntilRunNowOverride(t *testing.T) {
 		Task:        "edit code",
 		QueueMode:   "auto",
 		QueuePaused: true,
-		Provider:    string(config.ProviderGoogle),
-		Model:       "gemini-4-neon-high",
 	})
 	w := httptest.NewRecorder()
 	s.handleCreateSession(w, httptest.NewRequest("POST", "/sessions", bytes.NewReader(body)))
@@ -217,7 +215,7 @@ func TestAutoRunModeQueuedDefersLLMUntilRunNowOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 	if created.Status != string(session.StatusQueued) || created.Provider != "" || created.Model != "" {
-		t.Fatalf("auto-queued session should defer provider/model, got %+v", created)
+		t.Fatalf("auto-queued session without explicit LLM should defer provider/model, got %+v", created)
 	}
 
 	s.config.ActiveProvider = string(config.ProviderCursor)

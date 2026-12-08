@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -163,7 +164,7 @@ func TestStartQueuedSessionClearsQueuePause(t *testing.T) {
 	}
 }
 
-func TestQueuedSessionDefersLLMAssignmentUntilManualStart(t *testing.T) {
+func TestQueuedSessionWithoutExplicitLLMDefersAssignmentUntilManualStart(t *testing.T) {
 	server, _ := newUnifiedAgentsTestServer(t)
 	server.config.ActiveProvider = string(config.ProviderGoogle)
 	server.config.Providers[string(config.ProviderGoogle)] = config.Provider{
@@ -177,8 +178,6 @@ func TestQueuedSessionDefersLLMAssignmentUntilManualStart(t *testing.T) {
 
 	body, err := json.Marshal(CreateSessionRequest{
 		AgentID:     "build",
-		Provider:    string(config.ProviderGoogle),
-		Model:       "gemini-4-neon-high",
 		Queued:      true,
 		QueuePaused: true,
 	})
@@ -229,14 +228,72 @@ func TestQueuedSessionDefersLLMAssignmentUntilManualStart(t *testing.T) {
 	}
 }
 
-func TestQueuedSubAgentSessionAssignsSubAgentLLMOnStart(t *testing.T) {
+func TestQueuedSessionWithExplicitLLMRetainsSelectionOnStart(t *testing.T) {
+	server, _ := newUnifiedAgentsTestServer(t)
+	server.config.ActiveProvider = string(config.ProviderGoogle)
+	server.config.Providers[string(config.ProviderGoogle)] = config.Provider{
+		Name:  string(config.ProviderGoogle),
+		Model: "gemini-4-neon-high",
+	}
+	server.config.Providers[string(config.ProviderCursor)] = config.Provider{
+		Name:  string(config.ProviderCursor),
+		Model: "composer-2.5",
+	}
+
+	body, err := json.Marshal(CreateSessionRequest{
+		AgentID:     "build",
+		Provider:    string(config.ProviderGoogle),
+		Model:       "gemini-4-neon-high",
+		Queued:      true,
+		QueuePaused: true,
+	})
+	if err != nil {
+		t.Fatalf("encode request: %v", err)
+	}
+	createRec := httptest.NewRecorder()
+	server.handleCreateSession(createRec, httptest.NewRequest(http.MethodPost, "/sessions", bytes.NewReader(body)))
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create status = %d, body = %s", createRec.Code, createRec.Body.String())
+	}
+	var created CreateSessionResponse
+	if err := json.NewDecoder(createRec.Body).Decode(&created); err != nil {
+		t.Fatalf("decode create response: %v", err)
+	}
+	if created.Status != string(session.StatusQueued) {
+		t.Fatalf("status = %q, want queued", created.Status)
+	}
+	if created.Provider != string(config.ProviderGoogle) || created.Model != "gemini-4-neon-high" {
+		t.Fatalf("queued create response = %q/%q, want google/gemini-4-neon-high", created.Provider, created.Model)
+	}
+
+	server.config.ActiveProvider = string(config.ProviderCursor)
+
+	startRec := httptest.NewRecorder()
+	server.router.ServeHTTP(startRec, httptest.NewRequest(http.MethodPost, "/sessions/"+created.ID+"/start", nil))
+	if startRec.Code != http.StatusOK {
+		t.Fatalf("start status = %d, body = %s", startRec.Code, startRec.Body.String())
+	}
+	var started SessionResponse
+	if err := json.NewDecoder(startRec.Body).Decode(&started); err != nil {
+		t.Fatalf("decode start response: %v", err)
+	}
+	if started.Status != string(session.StatusRunning) {
+		t.Fatalf("started status = %q, want running", started.Status)
+	}
+	if started.Provider != string(config.ProviderGoogle) || started.Model != "gemini-4-neon-high" {
+		t.Fatalf("started provider/model = %q/%q, want google/gemini-4-neon-high", started.Provider, started.Model)
+	}
+}
+
+func TestQueuedSubAgentSessionUsesUpdatedAgentSettingsOnStart(t *testing.T) {
 	server, store := newUnifiedAgentsTestServer(t)
 	server.config.ActiveProvider = string(config.ProviderGoogle)
 	if err := store.SaveSubAgent(&storage.SubAgent{
-		ID:       "sub-1",
-		Name:     "Specialist",
-		Provider: string(config.ProviderCursor),
-		Model:    "composer-2.5",
+		ID:                "sub-1",
+		Name:              "Specialist",
+		Provider:          string(config.ProviderGoogle),
+		Model:             "gemini-4-neon-high",
+		InstructionBlocks: `[{"type":"text","value":"OLD_AGENT_INSTRUCTIONS","enabled":true}]`,
 	}); err != nil {
 		t.Fatalf("save sub-agent: %v", err)
 	}
@@ -259,6 +316,22 @@ func TestQueuedSubAgentSessionAssignsSubAgentLLMOnStart(t *testing.T) {
 		t.Fatalf("queued sub-agent session assigned provider/model = %q/%q, want empty", created.Provider, created.Model)
 	}
 
+	getRec := httptest.NewRecorder()
+	server.router.ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, "/sessions/"+created.ID, nil))
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("get queued session status = %d, body = %s", getRec.Code, getRec.Body.String())
+	}
+
+	if err := store.SaveSubAgent(&storage.SubAgent{
+		ID:                "sub-1",
+		Name:              "Updated Specialist",
+		Provider:          string(config.ProviderCursor),
+		Model:             "composer-2.5",
+		InstructionBlocks: `[{"type":"text","value":"NEW_AGENT_INSTRUCTIONS","enabled":true}]`,
+	}); err != nil {
+		t.Fatalf("update sub-agent: %v", err)
+	}
+
 	startRec := httptest.NewRecorder()
 	server.router.ServeHTTP(startRec, httptest.NewRequest(http.MethodPost, "/sessions/"+created.ID+"/start", nil))
 	if startRec.Code != http.StatusOK {
@@ -270,6 +343,79 @@ func TestQueuedSubAgentSessionAssignsSubAgentLLMOnStart(t *testing.T) {
 	}
 	if started.Provider != string(config.ProviderCursor) || started.Model != "composer-2.5" {
 		t.Fatalf("started provider/model = %q/%q, want cursor/composer-2.5", started.Provider, started.Model)
+	}
+	if started.Metadata["sub_agent_name"] != "Updated Specialist" {
+		t.Fatalf("started sub_agent_name = %v, want Updated Specialist", started.Metadata["sub_agent_name"])
+	}
+
+	reloaded, err := server.sessionManager.Get(created.ID)
+	if err != nil {
+		t.Fatalf("reload started session: %v", err)
+	}
+	prompt, err := server.buildSystemPromptForSession(reloaded)
+	if err != nil {
+		t.Fatalf("build system prompt: %v", err)
+	}
+	if !strings.Contains(prompt, "NEW_AGENT_INSTRUCTIONS") || strings.Contains(prompt, "OLD_AGENT_INSTRUCTIONS") {
+		t.Fatalf("started session prompt did not use updated sub-agent instructions: %q", prompt)
+	}
+}
+
+func TestQueuedUnifiedAgentSessionOmitsProviderEvenIfSent(t *testing.T) {
+	server, store := newUnifiedAgentsTestServer(t)
+	now := time.Now()
+	yaml := "agent:\n  id: reviewer\n  name: Reviewer\nruntime:\n  type: host\nllm:\n  provider: cursor\n  model: composer-2.5\n"
+	if err := store.SaveAgentDefinition(&storage.AgentDefinitionRecord{
+		ID:             "reviewer",
+		Name:           "Reviewer",
+		Runtime:        "host",
+		DefinitionYAML: yaml,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}); err != nil {
+		t.Fatalf("save unified agent: %v", err)
+	}
+
+	body, _ := json.Marshal(CreateSessionRequest{
+		AgentID:        "build",
+		UnifiedAgentID: "reviewer",
+		Provider:       string(config.ProviderGoogle),
+		Model:          "gemini-4-neon-high",
+		Queued:         true,
+		QueuePaused:    true,
+	})
+	createRec := httptest.NewRecorder()
+	server.handleCreateSession(createRec, httptest.NewRequest(http.MethodPost, "/sessions", bytes.NewReader(body)))
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create status = %d, body = %s", createRec.Code, createRec.Body.String())
+	}
+	var created CreateSessionResponse
+	if err := json.NewDecoder(createRec.Body).Decode(&created); err != nil {
+		t.Fatalf("decode create response: %v", err)
+	}
+	if created.Provider != "" || created.Model != "" {
+		t.Fatalf("queued unified agent session assigned provider/model = %q/%q, want empty", created.Provider, created.Model)
+	}
+
+	metaSubBody, _ := json.Marshal(CreateSessionRequest{
+		AgentID:     "build",
+		Provider:    string(config.ProviderGoogle),
+		Model:       "gemini-4-neon-high",
+		Queued:      true,
+		QueuePaused: true,
+		Metadata:    map[string]interface{}{"sub_agent_id": "sub-from-meta"},
+	})
+	metaRec := httptest.NewRecorder()
+	server.handleCreateSession(metaRec, httptest.NewRequest(http.MethodPost, "/sessions", bytes.NewReader(metaSubBody)))
+	if metaRec.Code != http.StatusCreated {
+		t.Fatalf("metadata sub-agent create status = %d, body = %s", metaRec.Code, metaRec.Body.String())
+	}
+	var metaCreated CreateSessionResponse
+	if err := json.NewDecoder(metaRec.Body).Decode(&metaCreated); err != nil {
+		t.Fatalf("decode metadata sub-agent create response: %v", err)
+	}
+	if metaCreated.Provider != "" || metaCreated.Model != "" {
+		t.Fatalf("queued metadata sub-agent session assigned provider/model = %q/%q, want empty", metaCreated.Provider, metaCreated.Model)
 	}
 }
 
@@ -373,8 +519,6 @@ func TestSerialQueueAssignsCurrentActiveLLMWhenSessionStarts(t *testing.T) {
 	createBody, _ := json.Marshal(CreateSessionRequest{
 		AgentID:     "build",
 		Task:        "run later",
-		Provider:    string(config.ProviderGoogle),
-		Model:       "gemini-4-neon-high",
 		Queued:      true,
 		QueueMode:   sessionQueueModeSerial,
 		QueuePaused: true,

@@ -429,6 +429,23 @@ func writeFileAtomic(path string, data []byte) {
 	}
 }
 
+const darwinDataVolume = "/System/Volumes/Data"
+
+func defaultDiskUsageRoot() string {
+	if runtime.GOOS == "darwin" {
+		if info, err := os.Stat(darwinDataVolume); err == nil && info.IsDir() {
+			return darwinDataVolume
+		}
+		return "/"
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		if vol := filepath.VolumeName(home); vol != "" {
+			return vol + string(filepath.Separator)
+		}
+	}
+	return "/"
+}
+
 func (s *Server) diskUsageDataPath() string {
 	if s.config == nil {
 		return ""
@@ -452,12 +469,7 @@ func (s *Server) handleDiskUsageScan(w http.ResponseWriter, r *http.Request) {
 	}
 	path := strings.TrimSpace(req.Path)
 	if path == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			s.errorResponse(w, http.StatusBadRequest, "cannot resolve home directory: "+err.Error())
-			return
-		}
-		path = home
+		path = defaultDiskUsageRoot()
 	}
 	if !filepath.IsAbs(path) {
 		s.errorResponse(w, http.StatusBadRequest, "path must be absolute")

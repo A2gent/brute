@@ -190,6 +190,19 @@ func TestDiskUsageCacheLoad(t *testing.T) {
 	}
 }
 
+func TestDefaultDiskUsageRootIsMainVolume(t *testing.T) {
+	root := defaultDiskUsageRoot()
+	if !filepath.IsAbs(root) {
+		t.Fatalf("root not absolute: %s", root)
+	}
+	if home, err := os.UserHomeDir(); err == nil && root == home {
+		t.Fatalf("default root must not be home dir: %s", root)
+	}
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		t.Fatalf("root is not a directory: %s", root)
+	}
+}
+
 func TestScanDiskUsageRejectsFile(t *testing.T) {
 	root := t.TempDir()
 	file := filepath.Join(root, "x")

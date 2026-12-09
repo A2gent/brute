@@ -123,7 +123,12 @@ func sqliteDSN(dbPath string) string {
 	values.Add("_pragma", "synchronous=NORMAL")
 	values.Add("_pragma", "journal_size_limit(67108864)")
 
-	u := url.URL{Scheme: "file", Path: filepath.ToSlash(dbPath)}
+	path := filepath.ToSlash(dbPath)
+	// Windows drive paths need a leading slash, otherwise "C:" is parsed as the URI host.
+	if filepath.VolumeName(dbPath) != "" && !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	u := url.URL{Scheme: "file", Path: path}
 	u.RawQuery = values.Encode()
 	return u.String()
 }

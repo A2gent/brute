@@ -183,7 +183,7 @@ func doOSVRequest(ctx context.Context, method, url string, body []byte, out any)
 }
 
 func buildSecurityVulnerability(id string, details *osvVulnDetails, dep ProjectSecurityDependency) ProjectSecurityVulnerability {
-	vuln := ProjectSecurityVulnerability{ID: id, Aliases: []string{}, Severity: "unknown", URL: "https://osv.dev/vulnerability/" + id}
+	vuln := ProjectSecurityVulnerability{ID: id, Aliases: []string{}, Severity: "low", URL: "https://osv.dev/vulnerability/" + id}
 	if details == nil {
 		return vuln
 	}
@@ -232,7 +232,7 @@ func osvSeverityLabel(details *osvVulnDetails) string {
 	case best > 0:
 		return "low"
 	}
-	return "unknown"
+	return "low"
 }
 
 func osvFixedVersion(details *osvVulnDetails, dep ProjectSecurityDependency) string {

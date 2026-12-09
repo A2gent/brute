@@ -50,7 +50,6 @@ type ProjectSecuritySummary struct {
 	High       int `json:"high"`
 	Medium     int `json:"medium"`
 	Low        int `json:"low"`
-	Unknown    int `json:"unknown"`
 }
 
 type ProjectSecurityScanResult struct {
@@ -272,7 +271,7 @@ func securityManifestsInDir(root, dir string, names []string) []securityParsedMa
 	return out
 }
 
-var securitySeverityRank = map[string]int{"critical": 5, "high": 4, "medium": 3, "low": 2, "unknown": 1}
+var securitySeverityRank = map[string]int{"critical": 5, "high": 4, "medium": 3, "low": 2}
 
 func maxSecuritySeverity(vulns []ProjectSecurityVulnerability) int {
 	best := 0
@@ -311,10 +310,8 @@ func summarizeSecurityDependencies(deps []ProjectSecurityDependency) ProjectSecu
 				summary.High++
 			case "medium":
 				summary.Medium++
-			case "low":
-				summary.Low++
 			default:
-				summary.Unknown++
+				summary.Low++
 			}
 		}
 	}

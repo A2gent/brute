@@ -37,6 +37,7 @@ type Model struct {
 	taskSummary    string
 	initialRunTask string
 	serverPort     int
+	lanIP          string
 	width          int
 	height         int
 	ready          bool
@@ -207,6 +208,7 @@ func New(
 		taskSummary:       initialTask,
 		initialRunTask:    strings.TrimSpace(initialTask),
 		serverPort:        serverPort,
+		lanIP:             lanIPv4(),
 		lastUserInputTime: time.Now(),
 		loadingFrames:     []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"},
 		loadingIndex:      0,

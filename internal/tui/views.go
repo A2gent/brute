@@ -117,7 +117,7 @@ func (m Model) View() string {
 	pathText := pathStyle.Render(cwd)
 	portText := ""
 	if m.serverPort > 0 {
-		portText = statsStyle.Render(fmt.Sprintf("API :%d", m.serverPort))
+		portText = statsStyle.Render(m.apiAddressText())
 	}
 	if m.devReloadStatus != "" {
 		devText := contextWarningStyle.Render(m.devReloadStatus)

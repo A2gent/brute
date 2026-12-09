@@ -14,6 +14,7 @@ import (
 
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/disk"
+	"github.com/shirou/gopsutil/v4/host"
 	"github.com/shirou/gopsutil/v4/mem"
 	"github.com/shirou/gopsutil/v4/net"
 )
@@ -58,6 +59,12 @@ type resourceDisk struct {
 	UsedPercent float64 `json:"used_percent"`
 }
 
+type resourceOS struct {
+	Name     string `json:"name"`
+	Platform string `json:"platform"`
+	Version  string `json:"version"`
+}
+
 type systemResources struct {
 	CapturedAt string          `json:"captured_at"`
 	CPU        resourceCPU     `json:"cpu"`
@@ -66,6 +73,7 @@ type systemResources struct {
 	Network    resourceNetwork `json:"network"`
 	DiskIO     resourceDiskIO  `json:"disk_io"`
 	Disk       resourceDisk    `json:"disk"`
+	OS         resourceOS      `json:"os"`
 }
 
 type counterSample struct {
@@ -89,6 +97,8 @@ type resourceSampler struct {
 	once     sync.Once
 	gpuOnce  sync.Once
 	gpuInfo  resourceGPU
+	osOnce   sync.Once
+	osInfo   resourceOS
 }
 
 var globalResourceSampler = &resourceSampler{}
@@ -181,8 +191,19 @@ func (rs *resourceSampler) sample() systemResources {
 		out.GPU.MemoryUsedBytes = out.Memory.UsedBytes
 	}
 
+	rs.osOnce.Do(func() { rs.osInfo = detectOS() })
+	out.OS = rs.osInfo
+
 	rs.snapshot = &out
 	return out
+}
+
+func detectOS() resourceOS {
+	info := resourceOS{Name: runtime.GOOS}
+	if platform, _, version, err := host.PlatformInformation(); err == nil {
+		info.Platform, info.Version = platform, version
+	}
+	return info
 }
 
 func detectGPU(totalMemory uint64) resourceGPU {

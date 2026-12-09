@@ -47,6 +47,7 @@ func TestHandleSystemResourcesShape(t *testing.T) {
 		"network": {"rx_bytes_per_sec", "tx_bytes_per_sec"},
 		"disk_io": {"read_bytes_per_sec", "write_bytes_per_sec"},
 		"disk":    {"path", "total_bytes", "free_bytes", "used_percent"},
+		"os":      {"name", "platform", "version"},
 	}
 	for section, keys := range want {
 		for _, k := range keys {

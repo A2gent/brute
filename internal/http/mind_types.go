@@ -86,6 +86,7 @@ type ProjectGitStatusResponse struct {
 	BranchChangesBaseBranch string                  `json:"branch_changes_base_branch,omitempty"`
 	RemoteURL               string                  `json:"remote_url,omitempty"`
 	Files                   []ProjectGitChangedFile `json:"files"`
+	NestedRepos             []ProjectGitNestedRepo  `json:"nested_repos,omitempty"`
 }
 
 type ProjectGitCommitRequest struct {

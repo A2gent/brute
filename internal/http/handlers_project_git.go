@@ -33,9 +33,10 @@ func (s *Server) handleProjectGitStatus(w http.ResponseWriter, r *http.Request) 
 
 	if !projectHasGitMetadata(targetRepoRoot) {
 		s.jsonResponse(w, http.StatusOK, ProjectGitStatusResponse{
-			RootFolder: targetRepoRoot,
-			HasGit:     false,
-			Files:      []ProjectGitChangedFile{},
+			RootFolder:  targetRepoRoot,
+			HasGit:      false,
+			Files:       []ProjectGitChangedFile{},
+			NestedRepos: findNestedGitRepos(targetRepoRoot),
 		})
 		return
 	}

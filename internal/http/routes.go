@@ -411,6 +411,8 @@ func (s *Server) registerProjectRoutes(r chi.Router) {
 		r.Post("/tests/run", s.handleProjectTestsRun)
 		r.Post("/tests/run/stream", s.handleProjectTestsRunStream)
 		r.Post("/tests/coverage", s.handleProjectTestsCoverage)
+		r.Get("/security", s.handleProjectSecurityGet)
+		r.Post("/security/scan", s.handleProjectSecurityScan)
 		r.Post("/git/stage", s.handleProjectGitStageFile)
 		r.Post("/git/stage-all", s.handleProjectGitStageAllFiles)
 		r.Post("/git/unstage", s.handleProjectGitUnstageFile)

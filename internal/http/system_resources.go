@@ -22,8 +22,9 @@ import (
 const resourceSampleInterval = time.Second
 
 type resourceCPU struct {
-	UsagePercent float64 `json:"usage_percent"`
-	Cores        int     `json:"cores"`
+	UsagePercent   float64   `json:"usage_percent"`
+	PerCorePercent []float64 `json:"per_core_percent"`
+	Cores          int       `json:"cores"`
 }
 
 type resourceMemory struct {
@@ -144,10 +145,13 @@ func (rs *resourceSampler) latest(diskPath string) systemResources {
 
 func (rs *resourceSampler) sample() systemResources {
 	now := time.Now()
-	out := systemResources{CapturedAt: now.UTC().Format(time.RFC3339), CPU: resourceCPU{Cores: runtime.NumCPU()}}
+	out := systemResources{CapturedAt: now.UTC().Format(time.RFC3339), CPU: resourceCPU{Cores: runtime.NumCPU(), PerCorePercent: []float64{}}}
 
 	if pct, err := cpu.Percent(0, false); err == nil && len(pct) > 0 {
 		out.CPU.UsagePercent = pct[0]
+	}
+	if perCore, err := cpu.Percent(0, true); err == nil && perCore != nil {
+		out.CPU.PerCorePercent = perCore
 	}
 	if vm, err := mem.VirtualMemory(); err == nil {
 		out.Memory = resourceMemory{TotalBytes: vm.Total, UsedBytes: vm.Used, AvailableBytes: vm.Available, UsedPercent: vm.UsedPercent}

@@ -41,13 +41,16 @@ func TestHandleSystemResourcesShape(t *testing.T) {
 	raw, _ := json.Marshal(top)
 	_ = json.Unmarshal(raw, &body)
 	want := map[string][]string{
-		"cpu":     {"usage_percent", "cores"},
+		"cpu":     {"usage_percent", "per_core_percent", "cores"},
 		"memory":  {"total_bytes", "used_bytes", "available_bytes", "used_percent"},
 		"gpu":     {"available", "name", "source", "memory_total_bytes", "memory_used_bytes", "utilization_percent"},
 		"network": {"rx_bytes_per_sec", "tx_bytes_per_sec"},
 		"disk_io": {"read_bytes_per_sec", "write_bytes_per_sec"},
 		"disk":    {"path", "total_bytes", "free_bytes", "used_percent"},
 		"os":      {"name", "platform", "version"},
+	}
+	if _, ok := body["cpu"]["per_core_percent"].([]any); !ok {
+		t.Errorf("cpu.per_core_percent must be an array, got %#v", body["cpu"]["per_core_percent"])
 	}
 	for section, keys := range want {
 		for _, k := range keys {

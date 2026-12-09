@@ -107,6 +107,8 @@ func (s *Server) registerSystemRoutes(r chi.Router) {
 		r.Get("/reload-readiness", s.handleReloadReadiness)
 		r.Get("/version", s.handleSystemVersion)
 		r.Get("/resources", s.handleSystemResources)
+		r.Get("/disk-usage", s.handleDiskUsage)
+		r.Post("/disk-usage/scan", s.handleDiskUsageScan)
 		r.Post("/update", s.handleSystemUpdate)
 	})
 }

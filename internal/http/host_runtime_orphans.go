@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/A2gent/brute/internal/logging"
@@ -91,13 +90,13 @@ func reapHostAgentPIDFile(dataDir string) bool {
 		return false
 	}
 	logging.Info("Host runtime: killing orphaned agent pid %d (port %d) from %s", rec.PID, rec.Port, dataDir)
-	_ = syscall.Kill(-rec.PID, syscall.SIGTERM)
+	terminateProcessGroup(rec.PID, false)
 	deadline := time.Now().Add(hostRuntimeStopTimeout)
-	for syscall.Kill(rec.PID, 0) == nil && time.Now().Before(deadline) {
+	for processAlive(rec.PID) && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 	}
-	if syscall.Kill(rec.PID, 0) == nil {
-		_ = syscall.Kill(-rec.PID, syscall.SIGKILL)
+	if processAlive(rec.PID) {
+		terminateProcessGroup(rec.PID, true)
 	}
 	_ = os.Remove(path)
 	return true

@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -189,7 +188,7 @@ func TestParentAgentToolsWarmRuntimeBootstrap(t *testing.T) {
 			if bootstrap == "current" {
 				cmd.Env = append(cmd.Env, want)
 			}
-			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			detachProcessGroup(cmd)
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}

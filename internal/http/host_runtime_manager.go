@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/A2gent/brute/internal/agentdef"
@@ -179,11 +178,11 @@ func (p *hostAgentProc) stop() {
 		return
 	}
 	// Signal the whole group: host tools started by the agent (godot, etc.) die with it.
-	_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGTERM)
+	terminateProcessGroup(p.cmd.Process.Pid, false)
 	select {
 	case <-p.done:
 	case <-time.After(hostRuntimeStopTimeout):
-		_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+		terminateProcessGroup(p.cmd.Process.Pid, true)
 		<-p.done
 	}
 }
@@ -336,7 +335,7 @@ func (m *hostRuntimeManager) spawn(ctx context.Context, def *agentdef.Definition
 	cmd.Dir = workDir
 	cmd.Env = mergedEnviron(env)
 	cmd.Stdout, cmd.Stderr = logFile, logFile
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	detachProcessGroup(cmd)
 	logging.Info("Host runtime: starting agent %s (def=%s project=%s port=%d dir=%s)", name, def.Agent.ID, workspace.ProjectID, port, workDir)
 	if err := cmd.Start(); err != nil {
 		logFile.Close()

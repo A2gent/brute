@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -114,7 +113,7 @@ func (s *Server) handleBrowserChromeLaunch(w http.ResponseWriter, r *http.Reques
 	logging.Info("Launching Chrome with user-data-dir: %s", debugUserDataDir)
 
 	cmd := exec.Command(chromePath, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	detachProcessGroup(cmd)
 
 	if err := cmd.Start(); err != nil {
 		http.Error(w, fmt.Sprintf(`{"error": "failed to launch Chrome: %s"}`, err.Error()), http.StatusInternalServerError)

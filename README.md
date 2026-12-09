@@ -19,6 +19,12 @@ curl -fsSL https://raw.githubusercontent.com/A2gent/brute/main/install-from-gith
 brute
 ```
 
+On Windows run in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/A2gent/brute/main/install.ps1 | iex; brute
+```
+
 Then configure your provider inside the agent (`/provider`) or in the web app Providers page.
 
 On Linux (x86_64, arm64, Raspberry Pi armv6/armv7) the installer downloads a prebuilt binary from the rolling `latest` release. Elsewhere it builds from current source, downloading Go into `~/.cache/brute/go` when Go 1.25+ is missing. Set `BRUTE_FROM_SOURCE=1` to force a source build (needs ~3 GB RAM, too much for most Raspberry Pis).

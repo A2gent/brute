@@ -19,11 +19,13 @@ curl -fsSL https://raw.githubusercontent.com/A2gent/brute/main/install-from-gith
 brute
 ```
 
-On Windows run in PowerShell:
+On Windows 10/11 run in Command Prompt (cmd) or PowerShell:
 
-```powershell
-irm https://raw.githubusercontent.com/A2gent/brute/main/install.ps1 | iex; brute
+```bat
+powershell -c "irm https://raw.githubusercontent.com/A2gent/brute/main/install.ps1 | iex; brute"
 ```
+
+It installs `brute.exe` into `%LOCALAPPDATA%\Programs\brute`, adds it to the user PATH and starts it. In new terminal windows just run `brute`.
 
 Then configure your provider inside the agent (`/provider`) or in the web app Providers page.
 
@@ -70,7 +72,7 @@ Dockerized data is persisted on the host at `$HOME/.a2gent-data` and mounted int
 
 ### Windows
 
-The GitHub installer is a Bash installer. On Windows, use WSL2 (Ubuntu) or run the Docker image from a Docker Desktop setup with WSL integration enabled. Native PowerShell/CMD installation is not currently supported.
+Native install is described above. Alternatively use WSL2 (Ubuntu) or the Docker image from a Docker Desktop setup with WSL integration enabled - this gives a Linux environment for tools that expect Bash.
 
 From PowerShell, install WSL once:
 

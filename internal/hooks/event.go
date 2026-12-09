@@ -121,6 +121,7 @@ func parseGitHub(raw string, p map[string]any) Event {
 		ev.Type = TypePush
 		ev.Branch = strings.TrimPrefix(str(p, "ref"), "refs/heads/")
 		ev.Title, ev.URL = str(p, "head_commit", "message"), str(p, "compare")
+		ev.Commit = str(p, "after")
 	case "pull_request":
 		ev.Branch, ev.Title, ev.URL = str(p, "pull_request", "head", "ref"), str(p, "pull_request", "title"), str(p, "pull_request", "html_url")
 		switch {

@@ -223,7 +223,9 @@ func (s *Server) handleWebhookInboundInternalEvent(payload json.RawMessage) ([]b
 	results := []hookDispatchResult{}
 	for _, job := range jobsList {
 		if endpointID != "" && job.WebhookEndpointID == endpointID {
-			results = append(results, s.dispatchHookEvent(job, headers, body))
+			res := s.dispatchHookEvent(job, headers, body)
+			logging.Info("Webhook for hook %q: %s %s", job.Name, res.Status, res.Reason)
+			results = append(results, res)
 		}
 	}
 	if len(results) == 0 {

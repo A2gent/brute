@@ -33,6 +33,16 @@ func TestParseEvent_BitbucketCommitStatusFailed(t *testing.T) {
 	}
 }
 
+func TestParseEvent_GitHubPushCarriesCommit(t *testing.T) {
+	h := http.Header{}
+	h.Set("X-GitHub-Event", "push")
+	body := []byte(`{"ref":"refs/heads/main","after":"abc123","head_commit":{"message":"fix"},"repository":{"full_name":"acme/app"}}`)
+	ev := ParseEvent(h, body)
+	if ev.Type != TypePush || ev.Branch != "main" || ev.Commit != "abc123" {
+		t.Fatalf("unexpected event %+v", ev)
+	}
+}
+
 func TestParseEvent_GenericFallback(t *testing.T) {
 	ev := ParseEvent(http.Header{}, []byte(`{"event":"deploy_failed","branch":"prod"}`))
 	if ev.Source != SourceGeneric || ev.Type != "deploy_failed" || ev.Branch != "prod" {

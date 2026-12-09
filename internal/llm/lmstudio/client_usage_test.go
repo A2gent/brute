@@ -97,3 +97,12 @@ func TestNewClientSharedTransport(t *testing.T) {
 		t.Error("client must use shared transport with response header timeout")
 	}
 }
+
+func TestStreamIdleTimeoutLocalOnly(t *testing.T) {
+	if got := NewClient("", "m", "").streamIdleTimeout(); got != localStreamIdleTimeout {
+		t.Fatalf("local LM Studio idle = %s", got)
+	}
+	if got := NewClient("k", "m", "https://openrouter.ai/api/v1").streamIdleTimeout(); got != 0 {
+		t.Fatalf("cloud provider must keep default idle, got %s", got)
+	}
+}

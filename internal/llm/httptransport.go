@@ -51,9 +51,12 @@ func SharedHTTPTransport(headerTimeout time.Duration) *http.Transport {
 	return t
 }
 
-func streamIdleTimeout() time.Duration {
+func streamIdleTimeout(fallback time.Duration) time.Duration {
 	if d, err := time.ParseDuration(os.Getenv("AAGENT_LLM_STREAM_IDLE_TIMEOUT")); err == nil && d > 0 {
 		return d
+	}
+	if fallback > 0 {
+		return fallback
 	}
 	return defaultStreamIdleTimeout
 }
@@ -61,7 +64,13 @@ func streamIdleTimeout() time.Duration {
 // DoStream sends req without the client's total Timeout (which would cut healthy long streams)
 // and instead fails the body read when no complete line arrives within the idle window.
 func DoStream(client *http.Client, req *http.Request) (*http.Response, error) {
-	idle := streamIdleTimeout()
+	return DoStreamIdle(client, req, 0)
+}
+
+// DoStreamIdle is DoStream with a provider-specific idle window (0 = default);
+// AAGENT_LLM_STREAM_IDLE_TIMEOUT still overrides it.
+func DoStreamIdle(client *http.Client, req *http.Request, idle time.Duration) (*http.Response, error) {
+	idle = streamIdleTimeout(idle)
 	ctx, cancel := context.WithCancel(req.Context())
 	streaming := *client
 	streaming.Timeout = 0

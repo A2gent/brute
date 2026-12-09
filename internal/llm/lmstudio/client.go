@@ -18,6 +18,8 @@ import (
 const (
 	defaultBaseURL   = "http://localhost:1234/v1"
 	defaultMaxTokens = 100000
+
+	localStreamIdleTimeout = 10 * time.Minute
 )
 
 // Client implements the LLM client for LM Studio (OpenAI-compatible API)
@@ -70,6 +72,15 @@ func (c *Client) providerName() string {
 		return "SubQ"
 	}
 	return "LM Studio"
+}
+
+// streamIdleTimeout gives local servers more silence: they emit nothing while
+// processing a long prompt, which on local hardware can take several minutes.
+func (c *Client) streamIdleTimeout() time.Duration {
+	if c.providerName() == "LM Studio" {
+		return localStreamIdleTimeout
+	}
+	return 0
 }
 
 func (c *Client) errorName() string {

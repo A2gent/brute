@@ -94,7 +94,7 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 	}
 
 	mergeRequestHeaders(httpReq.Header, headers)
-	resp, err := llm.DoStream(c.httpClient, httpReq)
+	resp, err := llm.DoStreamIdle(c.httpClient, httpReq, c.streamIdleTimeout())
 	if err != nil {
 		return nil, fmt.Errorf("request failed: %w", err)
 	}

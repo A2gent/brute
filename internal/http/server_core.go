@@ -255,7 +255,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.refreshAnthropicContextWindows(ctx)
 	go s.refreshOpenRouterContextWindows(ctx)
 	go s.runProviderUsageSampler(ctx)
-	go s.runSessionLogRetention(ctx)
+	go s.runDataRetention(ctx)
 
 	server := &http.Server{
 		Addr:    addr,

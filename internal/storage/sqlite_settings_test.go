@@ -124,3 +124,9 @@ func TestAgentPromptTemplatesAreManagedSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestDataRetentionDaysIsManagedSetting(t *testing.T) {
+	if !isManagedAppSettingKey("AAGENT_DATA_RETENTION_DAYS") {
+		t.Fatal("AAGENT_DATA_RETENTION_DAYS must be stored as an app setting, not custom env")
+	}
+}

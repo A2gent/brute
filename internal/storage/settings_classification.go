@@ -39,6 +39,7 @@ func isManagedAppSettingKey(key string) bool {
 		"AAGENT_SESSIONS_FOLDER":                              {},
 		"AAGENT_SESSIONS_RETENTION_MAX_MB":                    {},
 		"AAGENT_SESSIONS_RETENTION_MAX_DAYS":                  {},
+		"AAGENT_DATA_RETENTION_DAYS":                          {},
 		"AAGENT_SESSIONS_RETENTION_MAX_FILES":                 {},
 		"AAGENT_SKILLS_FOLDER":                                {},
 		"AAGENT_SESSION_SUMMARY_PROMPT_TEMPLATE":              {},

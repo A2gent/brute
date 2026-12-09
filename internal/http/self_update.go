@@ -32,14 +32,17 @@ const (
 )
 
 type selfUpdateState struct {
-	mu             sync.Mutex
-	updating       atomic.Bool
-	restartPending atomic.Bool
-	builtCommit    string
-	restartOnce    sync.Once
-	restartCh      chan struct{}
-	fetchMu        sync.Mutex
-	lastFetch      map[string]time.Time
+	mu               sync.Mutex
+	updating         atomic.Bool
+	restartPending   atomic.Bool
+	builtCommit      string
+	restartOnce      sync.Once
+	restartCh        chan struct{}
+	fetchMu          sync.Mutex
+	lastFetch        map[string]time.Time
+	releaseMu        sync.Mutex
+	releaseCommit    string
+	releaseCheckedAt time.Time
 }
 
 var processStartedAt = time.Now()
@@ -132,14 +135,16 @@ type gitRepoStatus struct {
 
 type systemVersionResponse struct {
 	gitRepoStatus
-	RunningCommit   string        `json:"running_commit,omitempty"`
-	RunningModified bool          `json:"running_modified,omitempty"`
-	StartedAt       string        `json:"started_at"`
-	PID             int           `json:"pid"`
-	RestartPending  bool          `json:"restart_pending"`
-	Updating        bool          `json:"updating"`
-	DevReload       bool          `json:"dev_reload"`
-	Caesar          gitRepoStatus `json:"caesar"`
+	InstallMode         string        `json:"install_mode,omitempty"`
+	LatestReleaseCommit string        `json:"latest_release_commit,omitempty"`
+	RunningCommit       string        `json:"running_commit,omitempty"`
+	RunningModified     bool          `json:"running_modified,omitempty"`
+	StartedAt           string        `json:"started_at"`
+	PID                 int           `json:"pid"`
+	RestartPending      bool          `json:"restart_pending"`
+	Updating            bool          `json:"updating"`
+	DevReload           bool          `json:"dev_reload"`
+	Caesar              gitRepoStatus `json:"caesar"`
 }
 
 type selfUpdateRequest struct {
@@ -305,16 +310,26 @@ func (s *Server) handleSystemVersion(w http.ResponseWriter, r *http.Request) {
 	go func() { defer wg.Done(); caesar = readGitStatus(r.Context(), caesarDir, fetchCaesar) }()
 	wg.Wait()
 	_, modified := captureRunningCommit()
+	installMode := bruteInstallMode(bruteDir)
+	var latestRelease string
+	if installMode == installModeRelease {
+		var err error
+		if latestRelease, err = s.selfUpdate.latestReleaseCommit(r.Context(), fetch); err != nil {
+			brute.Error = err.Error()
+		}
+	}
 	s.jsonResponse(w, http.StatusOK, systemVersionResponse{
-		gitRepoStatus:   brute,
-		RunningCommit:   shortCommit(runningCommit()),
-		RunningModified: modified,
-		StartedAt:       processStartedAt.UTC().Format(time.RFC3339Nano),
-		PID:             os.Getpid(),
-		RestartPending:  s.selfUpdate.restartPending.Load(),
-		Updating:        s.selfUpdate.updating.Load(),
-		DevReload:       devReloadActive(),
-		Caesar:          caesar,
+		gitRepoStatus:       brute,
+		InstallMode:         installMode,
+		LatestReleaseCommit: shortCommit(latestRelease),
+		RunningCommit:       shortCommit(runningCommit()),
+		RunningModified:     modified,
+		StartedAt:           processStartedAt.UTC().Format(time.RFC3339Nano),
+		PID:                 os.Getpid(),
+		RestartPending:      s.selfUpdate.restartPending.Load(),
+		Updating:            s.selfUpdate.updating.Load(),
+		DevReload:           devReloadActive(),
+		Caesar:              caesar,
 	})
 }
 
@@ -352,9 +367,13 @@ func (s *Server) handleSystemUpdate(w http.ResponseWriter, r *http.Request) {
 		result selfUpdateResponse
 		err    error
 	)
-	if req.Component == "brute" {
-		result, err = s.updateBrute(ctx, bruteDir, req.Restart == nil || *req.Restart)
-	} else {
+	restart := req.Restart == nil || *req.Restart
+	switch {
+	case req.Component == "brute" && bruteInstallMode(bruteDir) == installModeRelease:
+		result, err = s.updateBruteFromRelease(ctx, restart)
+	case req.Component == "brute":
+		result, err = s.updateBrute(ctx, bruteDir, restart)
+	default:
 		result, err = updateCaesar(ctx, caesarSourceDir(bruteDir))
 	}
 	if err != nil {
@@ -424,16 +443,20 @@ func (s *Server) updateBrute(ctx context.Context, dir string, restart bool) (sel
 	if err != nil {
 		return result, err
 	}
+	return s.finishBinaryUpdate(result, newCommit, restart), nil
+}
+
+func (s *Server) finishBinaryUpdate(result selfUpdateResponse, newCommit string, restart bool) selfUpdateResponse {
 	s.selfUpdate.builtCommit = newCommit
 	if !restart {
 		result.Status = "built"
-		return result, nil
+		return result
 	}
 	result.Status = "restart_scheduled"
 	if s.selfUpdate.restartPending.CompareAndSwap(false, true) {
 		go s.restartWhenIdle()
 	}
-	return result, nil
+	return result
 }
 
 func buildBruteBinary(ctx context.Context, dir string) (string, error) {

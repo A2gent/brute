@@ -82,12 +82,16 @@ func bashChildRunning(pid int) bool {
 	}
 	// Linux container PID 1 may delay reaping an orphan. A zombie is already
 	// terminated and cannot hold the pipes or keep serving requests.
-	if data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); err == nil {
-		if end := strings.LastIndex(string(data), ") "); end >= 0 && strings.HasPrefix(string(data)[end+2:], "Z ") {
-			return false
-		}
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return syscall.Kill(pid, 0) == nil
 	}
-	return true
+	end := strings.LastIndex(string(data), ") ")
+	if end < 0 {
+		return true
+	}
+	state := string(data)[end+2:]
+	return !strings.HasPrefix(state, "Z ") && !strings.HasPrefix(state, "X ")
 }
 
 func TestBashRedirectedBackgroundCommand(t *testing.T) {

@@ -672,25 +672,33 @@ func (s *Server) fallbackChainIsConfigured(chain []config.FallbackChainNode) boo
 }
 
 func (s *Server) fallbackNodesForProvider(providerRef config.ProviderType) ([]config.FallbackChainNode, error) {
+	raw, proxied, err := s.rawFallbackNodesForProvider(providerRef)
+	if err != nil || proxied {
+		return nil, err
+	}
+	return s.normalizeAndValidateFallbackChain(raw)
+}
+
+func (s *Server) rawFallbackNodesForProvider(providerRef config.ProviderType) ([]config.FallbackChainNode, bool, error) {
 	ref := config.NormalizeProviderRef(string(providerRef))
 	if ref == string(config.ProviderFallback) {
 		provider := s.config.Providers[string(config.ProviderFallback)]
 		if len(provider.FallbackChainNodes) > 0 {
-			return s.normalizeAndValidateFallbackChain(provider.FallbackChainNodes)
+			return provider.FallbackChainNodes, false, nil
 		}
-		return s.normalizeAndValidateFallbackChain(legacyProvidersToFallbackNodes(provider.FallbackChain, s.resolveModelForProvider))
+		return legacyProvidersToFallbackNodes(provider.FallbackChain, s.resolveModelForProvider), false, nil
 	}
 	if config.IsFallbackAggregateRef(ref) {
 		if s.parentProxyAvailable() && !s.useLocalHostLLM(ref) {
-			return nil, nil
+			return nil, true, nil
 		}
 		aggregate, _ := s.findFallbackAggregateByRef(ref)
 		if aggregate == nil {
-			return nil, fmt.Errorf("fallback aggregate not found: %s", ref)
+			return nil, false, fmt.Errorf("fallback aggregate not found: %s", ref)
 		}
-		return s.normalizeAndValidateFallbackChain(aggregate.Chain)
+		return aggregate.Chain, false, nil
 	}
-	return nil, fmt.Errorf("provider is not fallback aggregate: %s", ref)
+	return nil, false, fmt.Errorf("provider is not fallback aggregate: %s", ref)
 }
 
 func (s *Server) findFallbackAggregateByID(id string) *config.FallbackAggregate {

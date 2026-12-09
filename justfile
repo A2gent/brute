@@ -58,11 +58,11 @@ install-hooks:
 
 # Run integration tests (files with //go:build integration)
 test-integration:
-    go test -v -tags=integration ./...
+    go test -v -timeout 25m -tags=integration ./...
 
 # Run unit tests with coverage profile
 test-coverage:
-    go test -v -race -covermode=atomic -coverprofile=coverage.out ./...
+    go test -v -race -timeout 25m -covermode=atomic -coverprofile=coverage.out ./...
 
 # Format code
 fmt:

@@ -382,15 +382,18 @@ func (s *Server) validateProxyCLIConfinement(provider config.ProviderType, relay
 		return fmt.Errorf("provider %s does not support isolated child MCP relay", provider)
 	}
 	if config.IsFallbackAggregateRef(string(provider)) || provider == config.ProviderFallback {
+		raw, _, _ := s.rawFallbackNodesForProvider(provider)
+		for _, node := range raw {
+			if s.config.IsAntigravityRef(node.Provider) {
+				return fmt.Errorf("fallback provider %s does not support isolated child MCP relay: %s", node.Provider, antigravityIsolationHint)
+			}
+		}
 		chain, err := s.fallbackNodesForProvider(provider)
 		if err != nil {
 			return err
 		}
 		for _, node := range chain {
-			if s.config.IsAntigravityRef(node.Provider) {
-				return fmt.Errorf("fallback provider %s does not support isolated child MCP relay: %s", node.Provider, antigravityIsolationHint)
-			}
-			if (!relayed && (config.IsClaudeProviderRef(node.Provider) || node.Provider == string(config.ProviderCursor))) || node.Provider == string(config.ProviderKimiCLI) || s.config.IsAntigravityRef(node.Provider) {
+			if (!relayed && (config.IsClaudeProviderRef(node.Provider) || node.Provider == string(config.ProviderCursor))) || node.Provider == string(config.ProviderKimiCLI) {
 				return fmt.Errorf("fallback provider %s does not support isolated child MCP relay", node.Provider)
 			}
 		}

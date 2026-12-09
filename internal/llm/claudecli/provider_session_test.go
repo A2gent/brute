@@ -162,6 +162,7 @@ func writeFakeClaudeScript(t *testing.T, tmp, argsFile, resultJSON string) strin
 	script := "#!/bin/sh\n" +
 		": > \"$ARGS_FILE\"\n" +
 		"for arg in \"$@\"; do printf '%s\\n' \"$arg\" >> \"$ARGS_FILE\"; done\n" +
+		"read -r _ || true\n" +
 		"printf '%s\\n' '" + resultJSON + "'\n"
 	if err := os.WriteFile(fakeClaude, []byte(script), 0o755); err != nil {
 		t.Fatalf("failed to write fake claude: %v", err)

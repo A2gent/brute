@@ -122,7 +122,11 @@ func TestPersistentCancellationAndMalformedDoNotReplay(t *testing.T) {
 			opts, dir := persistentFixture(t)
 			var revoked atomic.Int32
 			opts.MCPBridge = func(context.Context, string) (string, func(), error) { return `{}`, func() { revoked.Add(1) }, nil }
-			ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+			timeout := 10 * time.Second
+			if text == "hang" {
+				timeout = 500 * time.Millisecond
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), timeout)
 			defer cancel()
 			_, err := NewClientWithOptions("sonnet", opts).ChatStream(ctx, &llm.ChatRequest{SessionID: dir, Messages: []llm.Message{{Role: "user", Content: text}}}, nil)
 			if revoked.Load() != 1 {

@@ -67,6 +67,7 @@ func (s *Server) setupRoutes() {
 	s.registerBrowserChromeRoutes(r)
 	s.registerBrowserActRoutes(r)
 	s.registerBrowserExtensionRoutes(r)
+	s.registerVNCRoutes(r)
 	s.registerSessionRoutes(r)
 	s.registerSessionTemplateRoutes(r)
 	s.registerProjectRoutes(r)
@@ -82,7 +83,7 @@ func (s *Server) setupRoutes() {
 func timeoutExceptEventStreams(next http.Handler) http.Handler {
 	timeout := middleware.Timeout(serverRequestTimeout())
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && (strings.HasSuffix(r.URL.Path, "/events") || r.URL.Path == "/browser-chrome/preview/frames" || r.URL.Path == "/browser-extension/ws") {
+		if r.Method == http.MethodGet && (strings.HasSuffix(r.URL.Path, "/events") || r.URL.Path == "/browser-chrome/preview/frames" || r.URL.Path == "/browser-extension/ws" || r.URL.Path == "/vnc/ws") {
 			next.ServeHTTP(w, r)
 			return
 		}

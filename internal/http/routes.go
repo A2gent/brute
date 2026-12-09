@@ -111,6 +111,8 @@ func (s *Server) registerSystemRoutes(r chi.Router) {
 		r.Get("/disk-usage", s.handleDiskUsage)
 		r.Post("/disk-usage/scan", s.handleDiskUsageScan)
 		r.Post("/update", s.handleSystemUpdate)
+		r.Get("/autostart", s.handleGetAutostart)
+		r.Put("/autostart", s.handleUpdateAutostart)
 	})
 }
 

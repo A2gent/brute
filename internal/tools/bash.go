@@ -102,8 +102,11 @@ func (t *BashTool) Execute(ctx context.Context, params json.RawMessage) (*Result
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	// Execute command
-	cmd := exec.CommandContext(ctx, "bash", "-c", p.Command)
+	bash, err := BashPath()
+	if err != nil {
+		return &Result{Success: false, Error: err.Error()}, nil
+	}
+	cmd := exec.CommandContext(ctx, bash, "-c", p.Command)
 	cmd.Dir = workDir
 	if len(t.env) > 0 {
 		cmd.Env = append(os.Environ(), t.env...)
@@ -118,7 +121,7 @@ func (t *BashTool) Execute(ctx context.Context, params json.RawMessage) (*Result
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
-	err := cmd.Run()
+	err = cmd.Run()
 	if err != nil {
 		// Bash may have exited before cancellation, leaving children holding its
 		// pipes open. Clean up the group when the bounded pipe wait returns too.

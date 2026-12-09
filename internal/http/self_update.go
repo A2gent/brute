@@ -3,8 +3,10 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"mime"
 	"net/http"
 	"os"
@@ -472,10 +474,33 @@ func buildBruteBinary(ctx context.Context, dir string) (string, error) {
 	if err != nil {
 		return output, err
 	}
-	if err := os.Rename(tmp, exe); err != nil {
-		return output, fmt.Errorf("replace %s: %w", exe, err)
+	return output, replaceExecutable(tmp, exe)
+}
+
+// replaceExecutable swaps in a new binary. Windows refuses to overwrite a
+// running exe but allows renaming it, so the old one is moved to .old first.
+// A .old that cannot be removed is still the running image (an earlier update
+// awaits restart), so exe itself is not in use and can be overwritten directly.
+func replaceExecutable(tmp, exe string) error {
+	old := exe + ".old"
+	if releaseGOOS == "windows" {
+		if err := os.Remove(old); err == nil || errors.Is(err, fs.ErrNotExist) {
+			if err := os.Rename(exe, old); err != nil {
+				return fmt.Errorf("move aside %s: %w", exe, err)
+			}
+			if err := os.Rename(tmp, exe); err != nil {
+				if rbErr := os.Rename(old, exe); rbErr != nil {
+					return fmt.Errorf("replace %s: %w; restore failed, previous binary is %s", exe, err, old)
+				}
+				return fmt.Errorf("replace %s: %w", exe, err)
+			}
+			return nil
+		}
 	}
-	return output, nil
+	if err := os.Rename(tmp, exe); err != nil {
+		return fmt.Errorf("replace %s: %w", exe, err)
+	}
+	return nil
 }
 
 func (s *Server) activeWork() (runs, workers int) {

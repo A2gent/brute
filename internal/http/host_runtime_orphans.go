@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -30,16 +29,21 @@ func (r hostAgentPIDRecord) command() string {
 
 // inspectHostProcess reports a live process's parent pid and command line.
 // A variable so tests can fake an orphan without actually being reparented.
-var inspectHostProcess = func(pid int) (ppid int, command string, ok bool) {
-	out, err := exec.Command("ps", "-o", "ppid=,command=", "-p", strconv.Itoa(pid)).Output()
-	if err != nil {
-		return 0, "", false
-	}
-	fields := strings.SplitN(strings.TrimSpace(string(out)), " ", 2)
+var inspectHostProcess = inspectHostProcessOS
+
+// normalizeCommandLine drops quoting and repeated spaces, which Windows adds
+// around paths and arguments depending on how a process was launched.
+func normalizeCommandLine(command string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(command, `"`, "")), " ")
+}
+
+// parseInspectOutput parses "<ppid> <command line>".
+func parseInspectOutput(out string) (ppid int, command string, ok bool) {
+	fields := strings.SplitN(strings.TrimSpace(out), " ", 2)
 	if len(fields) != 2 {
 		return 0, "", false
 	}
-	ppid, err = strconv.Atoi(fields[0])
+	ppid, err := strconv.Atoi(fields[0])
 	if err != nil {
 		return 0, "", false
 	}
@@ -85,7 +89,7 @@ func reapHostAgentPIDFile(dataDir string) bool {
 	if alive && ppid != 1 {
 		return false // a live parent owns it
 	}
-	if !alive || command != rec.command() {
+	if !alive || normalizeCommandLine(command) != normalizeCommandLine(rec.command()) {
 		_ = os.Remove(path)
 		return false
 	}

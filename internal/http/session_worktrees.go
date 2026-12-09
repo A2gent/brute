@@ -17,6 +17,7 @@ import (
 	"github.com/A2gent/brute/internal/logging"
 	"github.com/A2gent/brute/internal/session"
 	"github.com/A2gent/brute/internal/storage"
+	"github.com/A2gent/brute/internal/tools"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -363,7 +364,11 @@ func worktreeEnv(wt *storage.SessionWorktree, mainRoot string) []string {
 }
 
 func runWorktreeHook(sessionID string, dir string, command string, env []string) error {
-	cmd := exec.Command("bash", "-c", command)
+	bash, err := tools.BashPath()
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(bash, "-c", command)
 	cmd.Dir = dir
 	cmd.Env = append(scrubInheritedGitEnv(os.Environ()), env...)
 	output, err := runLogged(sessionID, command, cmd)

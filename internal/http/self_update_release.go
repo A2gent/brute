@@ -34,19 +34,28 @@ func releaseRepo() string {
 }
 
 // Mirrors prebuilt_asset in install-from-github.sh.
+// Mirrors install.ps1 for windows.
 func releaseAssetName() string {
-	if releaseGOOS != "linux" {
-		return ""
-	}
-	switch releaseGOARCH {
-	case "amd64":
+	switch releaseGOOS + "/" + releaseGOARCH {
+	case "linux/amd64":
 		return "brute-linux-amd64"
-	case "arm64":
+	case "linux/arm64":
 		return "brute-linux-arm64"
-	case "arm":
+	case "linux/arm":
 		return "brute-linux-armv6"
+	case "windows/amd64":
+		return "brute-windows-amd64.exe"
+	case "windows/arm64":
+		return "brute-windows-arm64.exe"
 	}
 	return ""
+}
+
+func releaseBinaryMagic() []byte {
+	if releaseGOOS == "windows" {
+		return []byte("MZ")
+	}
+	return []byte("\x7fELF")
 }
 
 func bruteInstallMode(bruteDir string) string {
@@ -128,18 +137,15 @@ func downloadReleaseBinary(ctx context.Context, asset string) error {
 	if err != nil {
 		return err
 	}
-	if !bytes.HasPrefix(data, []byte("\x7fELF")) {
-		return fmt.Errorf("downloaded %s is not an ELF binary", asset)
+	if !bytes.HasPrefix(data, releaseBinaryMagic()) {
+		return fmt.Errorf("downloaded %s is not a %s executable", asset, releaseGOOS)
 	}
 	tmp := exe + ".update"
 	defer os.Remove(tmp)
 	if err := os.WriteFile(tmp, data, 0o755); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, exe); err != nil {
-		return fmt.Errorf("replace %s: %w", exe, err)
-	}
-	return nil
+	return replaceExecutable(tmp, exe)
 }
 
 func (s *Server) updateBruteFromRelease(ctx context.Context, restart bool) (selfUpdateResponse, error) {

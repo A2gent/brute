@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -24,7 +25,17 @@ func WatchHostParent(ctx context.Context, onGone func()) {
 	if err != nil || parentPID <= 1 {
 		return
 	}
-	go watchHostParent(ctx, parentPID, os.Getppid, hostParentPollInterval, onGone)
+	getppid := os.Getppid
+	if runtime.GOOS == "windows" {
+		// Windows keeps reporting the original parent pid after it dies.
+		getppid = func() int {
+			if processAlive(parentPID) {
+				return parentPID
+			}
+			return 0
+		}
+	}
+	go watchHostParent(ctx, parentPID, getppid, hostParentPollInterval, onGone)
 }
 
 func watchHostParent(ctx context.Context, parentPID int, getppid func() int, interval time.Duration, onGone func()) {

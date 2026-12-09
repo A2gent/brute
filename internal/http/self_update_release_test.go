@@ -14,7 +14,7 @@ func stubReleaseServer(t *testing.T, sha string, binary []byte) {
 		switch r.URL.Path {
 		case "/repos/A2gent/brute/git/ref/tags/latest":
 			_, _ = w.Write([]byte(`{"object":{"sha":"` + sha + `","type":"commit"}}`))
-		case "/A2gent/brute/releases/download/latest/brute-linux-arm64":
+		case "/A2gent/brute/releases/download/latest/" + releaseAssetName():
 			_, _ = w.Write(binary)
 		default:
 			http.NotFound(w, r)
@@ -81,6 +81,40 @@ func TestUpdateBruteFromReleaseRejectsNonELF(t *testing.T) {
 
 	if _, err := (&Server{}).updateBruteFromRelease(context.Background(), true); err == nil {
 		t.Fatal("expected error for non-ELF download")
+	}
+	if data, _ := os.ReadFile(exe); string(data) != "old" {
+		t.Fatalf("binary must stay untouched, got %q", data)
+	}
+}
+
+func TestUpdateBruteFromReleaseWindowsExe(t *testing.T) {
+	stubReleaseServer(t, "bbbbbbbbbb", []byte("MZnew"))
+	releaseGOOS, releaseGOARCH = "windows", "amd64"
+	stubRunningCommit(t, "aaaaaaa")
+	exe := stubExecutable(t)
+
+	if releaseAssetName() != "brute-windows-amd64.exe" {
+		t.Fatalf("asset: got %q", releaseAssetName())
+	}
+	if _, err := (&Server{}).updateBruteFromRelease(context.Background(), false); err != nil {
+		t.Fatalf("update failed: %v", err)
+	}
+	if data, _ := os.ReadFile(exe); string(data) != "MZnew" {
+		t.Fatalf("binary not replaced, got %q", data)
+	}
+	if data, _ := os.ReadFile(exe + ".old"); string(data) != "old" {
+		t.Fatalf("previous binary must be kept as .old, got %q", data)
+	}
+}
+
+func TestUpdateBruteFromReleaseWindowsRejectsELF(t *testing.T) {
+	stubReleaseServer(t, "bbbbbbbbbb", []byte("\x7fELFnew"))
+	releaseGOOS, releaseGOARCH = "windows", "amd64"
+	stubRunningCommit(t, "aaaaaaa")
+	exe := stubExecutable(t)
+
+	if _, err := (&Server{}).updateBruteFromRelease(context.Background(), false); err == nil {
+		t.Fatal("expected error for ELF download on windows")
 	}
 	if data, _ := os.ReadFile(exe); string(data) != "old" {
 		t.Fatalf("binary must stay untouched, got %q", data)

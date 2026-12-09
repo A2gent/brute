@@ -90,6 +90,9 @@ func (t *WaitUntilTool) Execute(ctx context.Context, params json.RawMessage) (*R
 	if strings.TrimSpace(p.Command) == "" {
 		return &Result{Success: false, Error: "command is required"}, nil
 	}
+	if _, err := BashPath(); err != nil {
+		return &Result{Success: false, Error: err.Error()}, nil
+	}
 	interval := defaultWaitUntilInterval
 	if p.IntervalSeconds > 0 {
 		interval = time.Duration(p.IntervalSeconds) * time.Second
@@ -147,7 +150,11 @@ func (t *WaitUntilTool) Execute(ctx context.Context, params json.RawMessage) (*R
 func runWaitCheck(ctx context.Context, workDir, command string) (string, int) {
 	checkCtx, cancel := context.WithTimeout(ctx, maxWaitUntilCheckTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(checkCtx, "bash", "-c", command)
+	bash, err := BashPath()
+	if err != nil {
+		return err.Error(), -1
+	}
+	cmd := exec.CommandContext(checkCtx, bash, "-c", command)
 	cmd.Dir = workDir
 	cmd.Env = os.Environ()
 	configureBashProcess(cmd)

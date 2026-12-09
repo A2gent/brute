@@ -13,7 +13,6 @@ import (
 
 // System project IDs - must match frontend constants in Sidebar.tsx
 const (
-	SystemProjectKBID    = "system-kb"
 	SystemProjectAgentID = "system-agent"
 	SystemProjectSoulID  = "system-soul"
 )
@@ -334,7 +333,7 @@ func (s *SQLiteStore) seedBuiltInSubAgents() error {
 }
 
 // seedSystemProjects creates the system projects if they don't exist.
-// These are required for the Knowledge Base and Agent session lists in the sidebar.
+// Only Body and Soul are built in; a Knowledge Base project is optional and created by the user or on demand.
 func (s *SQLiteStore) seedSystemProjects() error {
 	var bodyFolder *string
 	if strings.TrimSpace(s.dataPath) != "" {
@@ -347,7 +346,6 @@ func (s *SQLiteStore) seedSystemProjects() error {
 		name   string
 		folder *string
 	}{
-		{SystemProjectKBID, "Knowledge Base", nil},
 		{SystemProjectAgentID, "Body", bodyFolder},
 		{SystemProjectSoulID, "Soul", &s.dataPath},
 	}

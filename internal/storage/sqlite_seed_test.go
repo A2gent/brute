@@ -42,3 +42,19 @@ func TestSeedRepinsDockerBodyFolder(t *testing.T) {
 		t.Fatalf("body folder not repinned: %v", p.Folder)
 	}
 }
+
+func TestSeedDoesNotCreateKnowledgeBaseProject(t *testing.T) {
+	store, err := NewSQLiteStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := store.GetProject("system-kb"); err == nil {
+		t.Fatal("fresh store must not contain system-kb")
+	}
+	for _, id := range []string{SystemProjectAgentID, SystemProjectSoulID} {
+		if _, err := store.GetProject(id); err != nil {
+			t.Fatalf("expected %s: %v", id, err)
+		}
+	}
+}

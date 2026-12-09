@@ -3,6 +3,8 @@ package http
 import (
 	"container/heap"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -316,15 +318,41 @@ type diskUsageManager struct {
 	state    diskUsageState
 	loaded   bool
 	progress *scanProgress
+	opts     *diskScanOptions
 }
 
-var globalDiskUsage = &diskUsageManager{}
+var (
+	globalDiskUsage = &diskUsageManager{}
+	pathDiskUsageMu sync.Mutex
+	pathDiskUsage   = map[string]*diskUsageManager{}
+)
 
-func diskUsageCachePath(dataPath string) string {
+// Folder scans (e.g. a project) keep their own state so they never replace the whole-device scan.
+func diskUsageManagerFor(path string) *diskUsageManager {
+	if path == "" {
+		return globalDiskUsage
+	}
+	pathDiskUsageMu.Lock()
+	defer pathDiskUsageMu.Unlock()
+	m, ok := pathDiskUsage[path]
+	if !ok {
+		opts := defaultDiskScanOptions()
+		opts.minKeepSize = 64 << 10
+		m = &diskUsageManager{opts: &opts}
+		pathDiskUsage[path] = m
+	}
+	return m
+}
+
+func diskUsageCachePath(dataPath, path string) string {
 	if strings.TrimSpace(dataPath) == "" {
 		return ""
 	}
-	return filepath.Join(dataPath, diskUsageCacheFile)
+	if path == "" {
+		return filepath.Join(dataPath, diskUsageCacheFile)
+	}
+	sum := sha256.Sum256([]byte(path))
+	return filepath.Join(dataPath, "disk_usage_cache_"+hex.EncodeToString(sum[:8])+".json")
 }
 
 func (m *diskUsageManager) ensureLoadedLocked(cachePath string) {
@@ -389,7 +417,11 @@ func (m *diskUsageManager) start(root, cachePath string) diskUsageState {
 func (m *diskUsageManager) run(root, cachePath string, progress *scanProgress, started time.Time) {
 	ctx, cancel := context.WithTimeout(context.Background(), diskUsageScanTimeout)
 	defer cancel()
-	node, largest, err := scanDiskUsage(ctx, root, progress)
+	opts := defaultDiskScanOptions()
+	if m.opts != nil {
+		opts = *m.opts
+	}
+	node, largest, err := scanDiskUsageWithOptions(ctx, root, progress, opts)
 	finished := time.Now()
 
 	m.mu.Lock()
@@ -454,7 +486,15 @@ func (s *Server) diskUsageDataPath() string {
 }
 
 func (s *Server) handleDiskUsage(w http.ResponseWriter, r *http.Request) {
-	s.jsonResponse(w, http.StatusOK, globalDiskUsage.snapshot(diskUsageCachePath(s.diskUsageDataPath())))
+	path := strings.TrimSpace(r.URL.Query().Get("path"))
+	if path != "" {
+		if !filepath.IsAbs(path) {
+			s.errorResponse(w, http.StatusBadRequest, "path must be absolute")
+			return
+		}
+		path = filepath.Clean(path)
+	}
+	s.jsonResponse(w, http.StatusOK, diskUsageManagerFor(path).snapshot(diskUsageCachePath(s.diskUsageDataPath(), path)))
 }
 
 func (s *Server) handleDiskUsageScan(w http.ResponseWriter, r *http.Request) {
@@ -469,7 +509,9 @@ func (s *Server) handleDiskUsageScan(w http.ResponseWriter, r *http.Request) {
 	}
 	path := strings.TrimSpace(req.Path)
 	if path == "" {
-		path = defaultDiskUsageRoot()
+		root := defaultDiskUsageRoot()
+		s.jsonResponse(w, http.StatusAccepted, globalDiskUsage.start(root, diskUsageCachePath(s.diskUsageDataPath(), "")))
+		return
 	}
 	if !filepath.IsAbs(path) {
 		s.errorResponse(w, http.StatusBadRequest, "path must be absolute")
@@ -480,5 +522,5 @@ func (s *Server) handleDiskUsageScan(w http.ResponseWriter, r *http.Request) {
 		s.errorResponse(w, http.StatusBadRequest, "path must be an existing directory")
 		return
 	}
-	s.jsonResponse(w, http.StatusAccepted, globalDiskUsage.start(path, diskUsageCachePath(s.diskUsageDataPath())))
+	s.jsonResponse(w, http.StatusAccepted, diskUsageManagerFor(path).start(path, diskUsageCachePath(s.diskUsageDataPath(), path)))
 }

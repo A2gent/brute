@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -233,9 +234,9 @@ func decodeDiskUsageState(t *testing.T, rec *httptest.ResponseRecorder) diskUsag
 }
 
 func TestDiskUsageHandlerFlow(t *testing.T) {
-	prev := globalDiskUsage
-	globalDiskUsage = &diskUsageManager{}
-	t.Cleanup(func() { globalDiskUsage = prev })
+	prev, prevByPath := globalDiskUsage, pathDiskUsage
+	globalDiskUsage, pathDiskUsage = &diskUsageManager{}, map[string]*diskUsageManager{}
+	t.Cleanup(func() { globalDiskUsage, pathDiskUsage = prev, prevByPath })
 
 	dataDir := t.TempDir()
 	s := &Server{config: &config.Config{DataPath: dataDir}}
@@ -267,11 +268,12 @@ func TestDiskUsageHandlerFlow(t *testing.T) {
 		t.Fatalf("scan state %+v", st)
 	}
 
+	pathURL := "/system/disk-usage?path=" + url.QueryEscape(root)
 	var st diskUsageState
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		rec = httptest.NewRecorder()
-		s.handleDiskUsage(rec, httptest.NewRequest(http.MethodGet, "/system/disk-usage", nil))
+		s.handleDiskUsage(rec, httptest.NewRequest(http.MethodGet, pathURL, nil))
 		st = decodeDiskUsageState(t, rec)
 		if st.Status != diskUsageStatusRunning {
 			break
@@ -282,16 +284,22 @@ func TestDiskUsageHandlerFlow(t *testing.T) {
 		t.Fatalf("final state %+v", st)
 	}
 
-	cacheFile := filepath.Join(dataDir, diskUsageCacheFile)
+	rec = httptest.NewRecorder()
+	s.handleDiskUsage(rec, httptest.NewRequest(http.MethodGet, "/system/disk-usage", nil))
+	if device := decodeDiskUsageState(t, rec); device.Status != diskUsageStatusIdle || device.Root != nil {
+		t.Fatalf("folder scan leaked into device scan: %+v", device)
+	}
+
+	cacheFile := diskUsageCachePath(dataDir, root)
 	for _, err := os.Stat(cacheFile); err != nil; _, err = os.Stat(cacheFile) {
 		if time.Now().After(deadline) {
 			t.Fatalf("cache not written: %v", err)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	globalDiskUsage = &diskUsageManager{}
+	pathDiskUsage = map[string]*diskUsageManager{}
 	rec = httptest.NewRecorder()
-	s.handleDiskUsage(rec, httptest.NewRequest(http.MethodGet, "/system/disk-usage", nil))
+	s.handleDiskUsage(rec, httptest.NewRequest(http.MethodGet, pathURL, nil))
 	if cached := decodeDiskUsageState(t, rec); cached.Status != diskUsageStatusDone || cached.Root == nil || cached.Path != root {
 		t.Fatalf("cached state %+v", cached)
 	}

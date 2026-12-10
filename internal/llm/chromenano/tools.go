@@ -90,7 +90,7 @@ func toolInstructions(tools []llm.ToolDefinition) string {
 	b.WriteString("You can call tools. To call one, reply only with:\n")
 	b.WriteString("<tool_call name=\"TOOL\"><arg name=\"ARG\">VALUE</arg></tool_call>\n")
 	b.WriteString("You may emit several tool_call blocks. Call a tool only if the task needs it. ")
-	b.WriteString("When no tool is needed or you are done, reply with <final>ANSWER</final>.\nTools:\n")
+	b.WriteString("When no tool is needed or you are done, write your reply to the user as plain text without any tags.\nTools:\n")
 	for _, tool := range tools {
 		b.WriteString("- ")
 		b.WriteString(tool.Name)

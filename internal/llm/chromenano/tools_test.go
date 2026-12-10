@@ -78,10 +78,13 @@ func TestParseToolReply(t *testing.T) {
 
 func TestToolInstructionsAreCompact(t *testing.T) {
 	got := toolInstructions(testTools)
-	for _, want := range []string{"- bash(command:string, timeout?:integer): Run a shell command.", "- read(path?:string): Read a file", "<final>"} {
+	for _, want := range []string{"- bash(command:string, timeout?:integer): Run a shell command.", "- read(path?:string): Read a file", "plain text"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in %q", want, got)
 		}
+	}
+	if strings.Contains(got, "<final>") {
+		t.Fatalf("placeholder tag is copied verbatim by Nano: %q", got)
 	}
 }
 

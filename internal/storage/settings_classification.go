@@ -49,6 +49,7 @@ func isManagedAppSettingKey(key string) bool {
 		"A2GENT_AGENT_BASE_SYSTEM_PROMPT":                     {},
 		"A2GENT_GLOBAL_SYSTEM_PROMPT":                         {},
 		"A2GENT_AGENT_INSTRUCTION_BLOCKS":                     {},
+		"A2GENT_AGENT_DEVICES_JSON":                           {},
 		"A2GENT_DISABLED_TOOLS":                               {},
 		"A2GENT_DISABLE_TOOLS_BY_DEFAULT":                     {},
 		"A2GENT_DISABLE_TOOLS_BY_DEFAULT_APPLIED":             {},

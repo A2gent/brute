@@ -131,6 +131,8 @@ func (s *Server) registerSettingsRoutes(r chi.Router) {
 	// App settings (tokens/secrets/runtime options)
 	r.Get("/settings", s.handleGetSettings)
 	r.Put("/settings", s.handleUpdateSettings)
+	r.Get("/agent-devices", s.handleGetAgentDevices)
+	r.Put("/agent-devices", s.handlePutAgentDevices)
 	r.Post("/settings/instruction-estimate", s.handleEstimateInstructionPrompt)
 	r.Get("/concurrency", s.handleGetConcurrency)
 	r.Put("/concurrency", s.handleUpdateConcurrency)

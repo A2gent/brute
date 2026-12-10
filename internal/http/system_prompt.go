@@ -492,6 +492,15 @@ func (s *Server) composeSystemPromptSnapshotWithSettings(sess *session.Session, 
 			EstimatedTokens: subAgentsTokens,
 		})
 	}
+	if devicesSection, devicesTokens := s.resolveAgentDevicesSection(); devicesSection != "" {
+		appendSections = append(appendSections, devicesSection)
+		resolvedBlocks = append(resolvedBlocks, systemPromptBlockSnapshot{
+			Type:            "agent_devices",
+			Enabled:         true,
+			ResolvedContent: devicesSection,
+			EstimatedTokens: devicesTokens,
+		})
+	}
 	externalAgentsSection, externalAgentsTokens := s.resolveExternalAgentsSection(settings)
 	if externalAgentsSection != "" {
 		appendSections = append(appendSections, externalAgentsSection)

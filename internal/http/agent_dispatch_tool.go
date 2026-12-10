@@ -39,6 +39,7 @@ type delegateToAgentTool struct {
 type delegateToAgentParams struct {
 	AgentID string `json:"agent_id"`
 	Task    string `json:"task"`
+	Device  string `json:"device,omitempty"`
 }
 
 func newDelegateToAgentTool(server *Server) *delegateToAgentTool {
@@ -80,6 +81,10 @@ func (t *delegateToAgentTool) Schema() map[string]interface{} {
 				"type":        "string",
 				"description": "Self-contained task with relevant context, file paths and expected output. The child does not inherit the parent conversation.",
 			},
+			"device": map[string]interface{}{
+				"type":        "string",
+				"description": "Optional name or URL of another user device (see list_agents) to run the agent there. Use agent_id=main for that device's main agent.",
+			},
 		},
 		"required": []string{"agent_id", "task"},
 	}
@@ -102,12 +107,20 @@ func (t *delegateToAgentTool) Execute(ctx context.Context, params json.RawMessag
 	if task == "" {
 		return &tools.Result{Success: false, Error: "task is required"}, nil
 	}
-	if delegationAsync(ctx) {
-		return t.server.startDelegationJob(ctx, agentID, func(jobCtx context.Context) (*tools.Result, error) {
-			return t.dispatch(jobCtx, agentID, task)
-		})
+	run := func(runCtx context.Context) (*tools.Result, error) { return t.dispatch(runCtx, agentID, task) }
+	if deviceRef := strings.TrimSpace(p.Device); deviceRef != "" {
+		device, err := t.server.findRemoteAgentDevice(deviceRef)
+		if err != nil {
+			return &tools.Result{Success: false, Error: err.Error()}, nil
+		}
+		run = func(runCtx context.Context) (*tools.Result, error) {
+			return t.server.runRemoteDeviceDelegation(runCtx, device, agentID, task)
+		}
 	}
-	return t.dispatch(ctx, agentID, task)
+	if delegationAsync(ctx) {
+		return t.server.startDelegationJob(ctx, agentID, run)
+	}
+	return run(ctx)
 }
 
 func (t *delegateToAgentTool) dispatch(ctx context.Context, agentID, task string) (*tools.Result, error) {

@@ -205,7 +205,7 @@ func (s *Server) makeA2AAgentFactory() a2atunnel.AgentRunnerBuilder {
 
 		providerType := s.resolveSessionProviderType(sess)
 		model := s.resolveSessionModel(sess, providerType)
-		target, err := s.resolveExecutionTarget(ctx, providerType, model, userPrompt, sess)
+		target, err := s.resolveAgentExecutionTarget(ctx, providerType, model, userPrompt, sess)
 		if err != nil {
 			return nil, err
 		}
@@ -585,7 +585,7 @@ func (s *Server) resumeSessionAfterExternalToolResult(sessionID string) {
 
 		providerType := s.resolveSessionProviderType(sess)
 		model := s.resolveSessionModel(sess, providerType)
-		target, err := s.resolveExecutionTarget(runCtx, providerType, model, "External callback completed.", sess)
+		target, err := s.resolveAgentExecutionTarget(runCtx, providerType, model, "External callback completed.", sess)
 		if err != nil {
 			sess.AddAssistantMessage(fmt.Sprintf("Unable to resume request: %s", err.Error()), nil)
 			sess.SetStatus(session.StatusFailed)

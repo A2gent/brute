@@ -83,6 +83,9 @@ func (s *Server) normalizeAndValidateRouterRules(raw []config.RouterRule) ([]con
 		if config.IsClassifierProvider(rule.Provider) {
 			return nil, fmt.Errorf("routing rule %q cannot target classifier provider %s", rule.Match, rule.Provider)
 		}
+		if config.IsHelperOnlyProvider(rule.Provider) {
+			return nil, fmt.Errorf("routing rule %q cannot target helper-only provider %s", rule.Match, rule.Provider)
+		}
 
 		def := config.GetProviderDefinitionForRef(rule.Provider)
 		if def == nil {

@@ -62,7 +62,7 @@ func transitionContextFits(sess *session.Session, window int) bool {
 
 func (s *Server) resolveTransitionTarget(sess *session.Session, endpoint session.ProviderEndpoint) (llm.Client, int, error) {
 	ref := config.NormalizeProviderRef(endpoint.Provider)
-	if ref == string(config.ProviderFallback) || ref == string(config.ProviderAutoRouter) || config.IsFallbackAggregateRef(ref) || config.IsClassifierProvider(ref) {
+	if ref == string(config.ProviderFallback) || ref == string(config.ProviderAutoRouter) || config.IsFallbackAggregateRef(ref) || config.IsAgentIncapableProvider(ref) {
 		return nil, 0, fmt.Errorf("transition requires a concrete chat provider")
 	}
 	if err := s.validateProviderRefForExecution(ref); err != nil {

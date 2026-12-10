@@ -115,6 +115,10 @@ func (s *Server) handleListProviders(w http.ResponseWriter, r *http.Request) {
 			configured = s.providerConfiguredForUse(def.Type)
 			hasAPIKey = hasAPIKey || strings.TrimSpace(s.apiKeyFromEnv(def.Type)) != ""
 		}
+		if def.Type == config.ProviderChromeNano {
+			baseURL = ""
+			configured = s.providerConfiguredForUse(def.Type)
+		}
 
 		if def.RequiresKey {
 
@@ -147,6 +151,9 @@ func (s *Server) handleListProviders(w http.ResponseWriter, r *http.Request) {
 		})
 		if def.Type == config.ProviderGoogle {
 			s.decorateGoogleProviderResponse(&resp[len(resp)-1])
+		}
+		if def.Type == config.ProviderChromeNano {
+			s.decorateChromeNanoProviderResponse(&resp[len(resp)-1])
 		}
 	}
 
@@ -393,6 +400,10 @@ func (s *Server) handleSetActiveProvider(w http.ResponseWriter, r *http.Request)
 	}
 	if config.IsClassifierProvider(string(providerType)) {
 		s.errorResponse(w, http.StatusBadRequest, "Jev is a routing classifier and cannot be the active coding provider. Select it as the Automatic Router's router provider instead.")
+		return
+	}
+	if config.IsHelperOnlyProvider(string(providerType)) {
+		s.errorResponse(w, http.StatusBadRequest, helperOnlyProviderError(string(providerType)).Error())
 		return
 	}
 

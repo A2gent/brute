@@ -20,6 +20,7 @@ const (
 	chromeExtensionDefaultToolWait  = 45 * time.Second
 	chromeExtensionMaxToolWait      = 120 * time.Second
 	chromeExtensionMinCommandWaitMS = 1000
+	chromeExtensionEventBuffer      = 256
 )
 
 type chromeExtensionBridge struct {
@@ -40,6 +41,8 @@ type chromeExtensionPageState struct {
 	PageID           string
 	ClientID         string
 	ExtensionVersion string
+	Kind             string
+	Nano             *chromeNanoState
 	Page             chromeExtensionPageSnapshot
 	RegisteredAt     time.Time
 	LastSeenAt       time.Time
@@ -56,6 +59,7 @@ type chromeExtensionCommandState struct {
 	CreatedAt time.Time
 	ExpiresAt time.Time
 	ResultCh  chan chromeExtensionCommandResult
+	Events    chan json.RawMessage
 }
 
 type chromeExtensionCommandResult struct {
@@ -72,6 +76,8 @@ type chromeExtensionRegisterRequest struct {
 	ClientID         string                      `json:"client_id,omitempty"`
 	ExtensionVersion string                      `json:"extension_version,omitempty"`
 	Page             chromeExtensionPageSnapshot `json:"page,omitempty"`
+	Kind             string                      `json:"kind,omitempty"`
+	Nano             *chromeNanoState            `json:"nano,omitempty"`
 }
 
 type chromeExtensionResultRequest struct {
@@ -105,6 +111,9 @@ func (b *chromeExtensionBridge) listPages() []map[string]interface{} {
 
 	pages := make([]map[string]interface{}, 0, len(b.pages))
 	for _, page := range b.pages {
+		if page.Kind != "" {
+			continue
+		}
 		pages = append(pages, page.toResponse(now))
 	}
 	sort.Slice(pages, func(i, j int) bool {
@@ -116,6 +125,10 @@ func (b *chromeExtensionBridge) listPages() []map[string]interface{} {
 }
 
 func (b *chromeExtensionBridge) enqueue(pageID, action string, params map[string]interface{}, timeout time.Duration) (*chromeExtensionCommandState, error) {
+	return b.enqueueWithEvents(pageID, action, params, timeout, false)
+}
+
+func (b *chromeExtensionBridge) enqueueWithEvents(pageID, action string, params map[string]interface{}, timeout time.Duration, withEvents bool) (*chromeExtensionCommandState, error) {
 	now := time.Now().UTC()
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -132,6 +145,9 @@ func (b *chromeExtensionBridge) enqueue(pageID, action string, params map[string
 	if !ok || !page.activeAt() {
 		return nil, fmt.Errorf("Chrome extension page is not active: %s", pageID)
 	}
+	if (page.Kind == chromeNanoPageKind) != strings.HasPrefix(action, chromeNanoActionPrefix) {
+		return nil, fmt.Errorf("action %s is not supported by Chrome extension page %s", action, pageID)
+	}
 
 	command := &chromeExtensionCommandState{
 		ID:        uuid.NewString(),
@@ -141,6 +157,9 @@ func (b *chromeExtensionBridge) enqueue(pageID, action string, params map[string
 		CreatedAt: now,
 		ExpiresAt: now.Add(timeout),
 		ResultCh:  make(chan chromeExtensionCommandResult, 1),
+	}
+	if withEvents {
+		command.Events = make(chan json.RawMessage, chromeExtensionEventBuffer)
 	}
 	b.commands[command.ID] = command
 	page.Queue = append(page.Queue, command.ID)
@@ -197,6 +216,19 @@ func (b *chromeExtensionBridge) complete(commandID string, req chromeExtensionRe
 	return nil
 }
 
+func (b *chromeExtensionBridge) emitEvent(commandID string, event json.RawMessage) {
+	b.mu.Lock()
+	command, ok := b.commands[strings.TrimSpace(commandID)]
+	b.mu.Unlock()
+	if !ok || command.Events == nil || len(event) == 0 {
+		return
+	}
+	select {
+	case command.Events <- event:
+	default:
+	}
+}
+
 func (b *chromeExtensionBridge) cancel(commandID string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -246,7 +278,7 @@ func (b *chromeExtensionBridge) cleanupLocked(now time.Time) {
 func (b *chromeExtensionBridge) defaultPageIDLocked() string {
 	var best *chromeExtensionPageState
 	for _, page := range b.pages {
-		if !page.activeAt() {
+		if !page.activeAt() || page.Kind != "" {
 			continue
 		}
 		if best == nil {

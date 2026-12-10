@@ -13,6 +13,7 @@ import (
 	"github.com/A2gent/brute/internal/llm"
 	"github.com/A2gent/brute/internal/llm/anthropic"
 	"github.com/A2gent/brute/internal/llm/antigravitycli"
+	"github.com/A2gent/brute/internal/llm/chromenano"
 	"github.com/A2gent/brute/internal/llm/claudecli"
 	"github.com/A2gent/brute/internal/llm/cursorcli"
 	"github.com/A2gent/brute/internal/llm/fallback"
@@ -384,6 +385,9 @@ func (s *Server) createBaseLLMClient(providerType config.ProviderType, model str
 	if s.config.IsAntigravityRef(string(providerType)) {
 		return s.newAntigravityClient(modelName, s.resolveSessionWorkDir(nil)), nil
 	}
+	if providerType == config.ProviderChromeNano {
+		return chromenano.NewClient(chromeNanoTransport{bridge: s.chromeExtensionBridge}, modelName), nil
+	}
 
 	apiKey := strings.TrimSpace(provider.APIKey)
 	oauthBacked := false
@@ -652,6 +656,9 @@ func (s *Server) normalizeAndValidateFallbackChain(raw []config.FallbackChainNod
 		if config.IsClassifierProvider(node.Provider) {
 			return nil, fmt.Errorf("fallback chain cannot include classifier provider %s", node.Provider)
 		}
+		if config.IsHelperOnlyProvider(node.Provider) {
+			return nil, fmt.Errorf("fallback chain cannot include helper-only provider %s", node.Provider)
+		}
 		def := config.GetProviderDefinitionForRef(node.Provider)
 		if def == nil {
 			return nil, fmt.Errorf("unsupported provider in fallback chain: %s", node.Provider)
@@ -799,6 +806,9 @@ func (s *Server) providerConfiguredForUse(providerType config.ProviderType) bool
 	}
 	if s.parentProxyAvailable() {
 		return true
+	}
+	if providerType == config.ProviderChromeNano {
+		return s.chromeNanoReady()
 	}
 	if providerType == config.ProviderKimiCLI {
 		return kimicli.IsAvailable()

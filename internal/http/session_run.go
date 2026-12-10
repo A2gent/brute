@@ -76,7 +76,7 @@ func (s *Server) runSessionWithoutStreaming(ctx context.Context, sess *session.S
 	model := s.resolveSessionModel(sess, providerType)
 	result.ProviderType = providerType
 	routingPrompt := messageForRouting(userMessage, len(lastUserMessageImages(sess)))
-	target, err := s.resolveExecutionTarget(ctx, providerType, model, routingPrompt, sess)
+	target, err := s.resolveAgentExecutionTarget(ctx, providerType, model, routingPrompt, sess)
 	if err != nil {
 		return result, &sessionProviderConfigError{err: err}
 	}

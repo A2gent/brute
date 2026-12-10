@@ -156,6 +156,7 @@ const (
 	ProviderMeta        ProviderType = "meta"
 	ProviderSubQ        ProviderType = "subq"
 	ProviderJev         ProviderType = "jev"
+	ProviderChromeNano  ProviderType = "chrome_nano"
 	ProviderFallback    ProviderType = "fallback_chain"
 	ProviderAutoRouter  ProviderType = "automatic_router"
 )
@@ -310,6 +311,14 @@ func SupportedProviders() []ProviderDefinition {
 			DefaultModel:  "jev-1.14.0",
 			ContextWindow: 64000,
 		},
+		{
+			Type:          ProviderChromeNano,
+			DisplayName:   "Chrome built-in AI (Gemini Nano)",
+			DefaultURL:    "",
+			RequiresKey:   false,
+			DefaultModel:  "gemini-nano",
+			ContextWindow: 6144,
+		},
 	}
 }
 
@@ -330,6 +339,14 @@ func TestableProviders() []ProviderDefinition {
 // IsClassifierProvider reports whether ref is a System One classifier (not a coding LLM).
 func IsClassifierProvider(ref string) bool {
 	return ProviderType(NormalizeProviderRef(ref)) == ProviderJev
+}
+
+func IsHelperOnlyProvider(ref string) bool {
+	return ProviderType(NormalizeProviderRef(ref)) == ProviderChromeNano
+}
+
+func IsAgentIncapableProvider(ref string) bool {
+	return IsClassifierProvider(ref) || IsHelperOnlyProvider(ref)
 }
 
 // GetProviderDefinition returns the definition for a provider type

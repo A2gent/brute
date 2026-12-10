@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
@@ -36,11 +37,18 @@ func (c *chromeExtensionWSConn) wakeUp() {
 	}
 }
 
-// chromeExtensionWSMessage is the client->server frame: register, unregister or ping.
-// Command results still go through POST /commands/{id}/result.
+// chromeExtensionWSMessage is the client->server frame: register, unregister, ping,
+// event (streaming progress of a command) or result. Tab commands may still post
+// results to POST /commands/{id}/result; streaming commands send them over the
+// socket so they arrive after their events.
 type chromeExtensionWSMessage struct {
 	Type string `json:"type"`
 	chromeExtensionRegisterRequest
+	CommandID string          `json:"command_id,omitempty"`
+	Event     json.RawMessage `json:"event,omitempty"`
+	OK        bool            `json:"ok,omitempty"`
+	Result    json.RawMessage `json:"result,omitempty"`
+	Error     string          `json:"error,omitempty"`
 }
 
 // chromeExtensionWSCommand is the server->client frame delivering one command.
@@ -61,6 +69,10 @@ func (b *chromeExtensionBridge) attachWS(conn *chromeExtensionWSConn, req chrome
 	b.cleanupLocked(now)
 	page := b.upsertPageLocked(pageID, req.ClientID, req.ExtensionVersion, req.Page, now)
 	page.WS = conn
+	page.Kind = strings.TrimSpace(req.Kind)
+	if page.Kind == chromeNanoPageKind {
+		page.Nano = req.Nano.normalized()
+	}
 	// Deliver commands that were queued before the page (re)attached.
 	if len(page.Queue) > 0 {
 		conn.wakeUp()
@@ -207,6 +219,14 @@ func (s *Server) handleChromeExtensionWS(w http.ResponseWriter, r *http.Request)
 			if pageID := strings.TrimSpace(msg.PageID); pageID != "" {
 				bridge.detachWS(conn, pageID)
 			}
+		case "event":
+			bridge.touchWS(conn)
+			bridge.emitEvent(msg.CommandID, msg.Event)
+		case "result":
+			bridge.touchWS(conn)
+			_ = bridge.complete(msg.CommandID, chromeExtensionResultRequest{
+				PageID: msg.PageID, ClientID: msg.ClientID, OK: msg.OK, Result: msg.Result, Error: msg.Error,
+			})
 		default:
 			bridge.touchWS(conn)
 		}

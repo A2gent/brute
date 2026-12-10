@@ -602,6 +602,8 @@ type ProviderConfigResponse struct {
 	AuthMode                  string                     `json:"auth_mode,omitempty"`
 	AntigravityInstalled      bool                       `json:"antigravity_installed,omitempty"`
 	AntigravityInstallCommand string                     `json:"antigravity_install_command,omitempty"`
+	HelperOnly                bool                       `json:"helper_only,omitempty"`
+	ChromeNano                *ChromeNanoStatusResponse  `json:"chrome_nano,omitempty"`
 }
 
 type ProviderUsageResponse struct {

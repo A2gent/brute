@@ -176,6 +176,8 @@ func (s *Server) registerProviderRoutes(r chi.Router) {
 		r.Get("/jev/models", s.handleListJevModels)
 		r.Get("/anthropic/models", s.handleListAnthropicModels)
 		r.Get("/cursor/models", s.handleListCursorModels)
+		r.Get("/chrome_nano/status", s.handleChromeNanoStatus)
+		r.Post("/chrome_nano/download", s.handleChromeNanoDownload)
 		r.Get("/{providerType}/health", s.handleProviderHealth)
 		r.Post("/claude-instances", s.handleCreateClaudeInstance)
 		r.Post("/{providerType}/usage/enable", s.handleEnableClaudeUsage)

@@ -53,6 +53,7 @@ var sessionCatalogMetadataKeys = map[string]struct{}{
 	"session_action_source_key": {},
 	"session_action_card_key":   {}, "session_action_prompt_hash": {}, "title": {}, "severity": {},
 	"files": {}, "continuation_reason": {}, "from_provider": {}, "from_model": {},
+	"selection_fork": {},
 }
 
 type sessionCatalogChange struct {

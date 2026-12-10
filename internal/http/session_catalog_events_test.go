@@ -194,3 +194,36 @@ func TestSessionCatalogEventsRouteIsNotTreatedAsSessionID(t *testing.T) {
 		t.Fatal("handler did not stop after request cancellation")
 	}
 }
+
+func TestSessionCatalogRowKeepsSelectionForkMetadata(t *testing.T) {
+	server, _ := newUnifiedAgentsTestServer(t)
+	events, unsubscribe := server.SubscribeSessionCatalogEvents("")
+	defer unsubscribe()
+
+	fork := map[string]interface{}{"message_id": "msg-1", "text": "selected part"}
+	body, err := json.Marshal(CreateSessionRequest{AgentID: "build", Task: "explain", Metadata: map[string]interface{}{"selection_fork": fork}})
+	if err != nil {
+		t.Fatalf("failed to encode request: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	server.handleCreateSession(rec, httptest.NewRequest(stdhttp.MethodPost, "/sessions", bytes.NewReader(body)))
+	if rec.Code != stdhttp.StatusCreated {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	deadline := time.After(time.Second)
+	for {
+		select {
+		case event := <-events:
+			if event.Session == nil || event.Session.Metadata == nil {
+				continue
+			}
+			got, ok := event.Session.Metadata["selection_fork"].(map[string]interface{})
+			if ok && got["message_id"] == "msg-1" && got["text"] == "selected part" {
+				return
+			}
+		case <-deadline:
+			t.Fatal("no catalog event carried selection_fork metadata")
+		}
+	}
+}

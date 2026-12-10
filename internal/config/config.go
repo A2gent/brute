@@ -232,7 +232,7 @@ func SupportedProviders() []ProviderDefinition {
 		},
 		{
 			Type:          ProviderLMStudio,
-			DisplayName:   "LM Studio (Local)",
+			DisplayName:   "LM Studio",
 			DefaultURL:    "http://localhost:1234/v1",
 			RequiresKey:   false,
 			DefaultModel:  "",

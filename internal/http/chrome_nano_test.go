@@ -341,6 +341,32 @@ func TestChromeNanoHint(t *testing.T) {
 	}
 }
 
+func TestChromeNanoStatusRefreshesStaleDownloading(t *testing.T) {
+	stubChromeNanoModelFile(t, chromenano.ModelFile{})
+	server, httpServer := newChromeNanoTestServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn := registerChromeNanoWSTestPage(t, ctx, server, httpServer, chromenano.AvailabilityDownloading)
+
+	go func() {
+		var frame chromeExtensionWSCommand
+		if err := wsjson.Read(ctx, conn, &frame); err != nil || frame.Command.Action != chromenano.ActionAvailability {
+			return
+		}
+		_ = wsjson.Write(ctx, conn, chromeExtensionWSMessage{Type: "register", chromeExtensionRegisterRequest: chromeExtensionRegisterRequest{
+			PageID: "nano-client-1", ClientID: "client-1", Kind: chromeNanoPageKind,
+			Nano: &chromeNanoState{Availability: chromenano.AvailabilityAvailable},
+		}})
+		_ = wsjson.Write(ctx, conn, chromeExtensionWSMessage{Type: "result", CommandID: frame.Command.ID, OK: true, Result: json.RawMessage(`{"availability":"available"}`)})
+	}()
+
+	rec := httptest.NewRecorder()
+	server.router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/providers/chrome_nano/status", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ready":true`) {
+		t.Fatalf("expected refreshed ready status, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestChromeNanoWithoutBridgeIsUnavailable(t *testing.T) {
 	t.Setenv("A2GENT_PARENT_PROXY_URL", "")
 	server := &Server{config: config.DefaultConfig()}

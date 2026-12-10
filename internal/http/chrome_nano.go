@@ -189,7 +189,17 @@ func (s *Server) decorateChromeNanoProviderResponse(resp *ProviderConfigResponse
 }
 
 func (s *Server) handleChromeNanoStatus(w http.ResponseWriter, r *http.Request) {
+	s.refreshChromeNanoDownloading(r.Context())
 	s.jsonResponse(w, http.StatusOK, s.chromeNanoStatus())
+}
+
+func (s *Server) refreshChromeNanoDownloading(ctx context.Context) {
+	if _, state, ok := s.chromeExtensionBridge.nanoPage(); !ok || state.Availability != chromenano.AvailabilityDownloading {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, chromeNanoControlWait)
+	defer cancel()
+	_, _ = chromeNanoTransport{bridge: s.chromeExtensionBridge}.Call(ctx, chromenano.ActionAvailability, map[string]any{}, nil)
 }
 
 func (s *Server) handleChromeNanoDownload(w http.ResponseWriter, r *http.Request) {

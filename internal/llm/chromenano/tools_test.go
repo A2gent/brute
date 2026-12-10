@@ -60,6 +60,30 @@ func TestParseToolReply(t *testing.T) {
 			},
 		},
 		{
+			name:  "fenced json call with arg key",
+			reply: "```tool_call\n{\n  \"name\": \"bash\",\n  \"arg\": {\n    \"command\": \"ls\",\n    \"timeout\": \"5\"\n  }\n}\n```",
+			calls: []llm.ToolCall{{ID: "nano_call_1", Name: "bash", Input: `{"command":"ls","timeout":5}`}},
+		},
+		{
+			name:    "fenced json call with text and arguments key",
+			reply:   "Looking.\n```json\n{\"name\":\"read\",\"arguments\":{\"path\":\"a.go\"}}\n```",
+			content: "Looking.",
+			calls:   []llm.ToolCall{{ID: "nano_call_1", Name: "read", Input: `{"path":"a.go"}`}},
+		},
+		{
+			name:  "bare json array of calls",
+			reply: `[{"name":"read","args":{"path":"a.go"}},{"name":"read","args":{"path":"b.go"}}]`,
+			calls: []llm.ToolCall{
+				{ID: "nano_call_1", Name: "read", Input: `{"path":"a.go"}`},
+				{ID: "nano_call_2", Name: "read", Input: `{"path":"b.go"}`},
+			},
+		},
+		{
+			name:    "fenced code that is not a call stays text",
+			reply:   "Example:\n```json\n{\"name\":\"x\"}\n```",
+			content: "Example:\n```json\n{\"name\":\"x\"}\n```",
+		},
+		{
 			name:    "text with call",
 			reply:   `Checking. <tool_call name="read"><arg name="path">a.go</arg></tool_call>`,
 			content: "Checking.",

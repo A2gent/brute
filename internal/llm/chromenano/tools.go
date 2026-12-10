@@ -20,6 +20,7 @@ var (
 	toolCallPattern = regexp.MustCompile(`(?s)<tool_call\s+name="([^"]+)"\s*>(.*?)</tool_call>`)
 	argPattern      = regexp.MustCompile(`(?s)<arg\s+name="([^"]+)"\s*>(.*?)</arg>`)
 	finalPattern    = regexp.MustCompile(`(?s)<final>(.*?)</final>`)
+	fencePattern    = regexp.MustCompile("(?s)```[A-Za-z_]*[ \t]*\n?(.*?)```")
 )
 
 func ParseToolReply(text string, tools []llm.ToolDefinition) (string, []llm.ToolCall) {
@@ -46,10 +47,87 @@ func ParseToolReply(text string, tools []llm.ToolDefinition) (string, []llm.Tool
 	if len(calls) > 0 {
 		return strings.TrimSpace(finalPattern.ReplaceAllString(toolCallPattern.ReplaceAllString(text, ""), "")), calls
 	}
+	if content, calls := parseJSONToolCalls(text, schemas); len(calls) > 0 {
+		return content, calls
+	}
 	if match := finalPattern.FindStringSubmatch(text); match != nil {
 		return strings.TrimSpace(match[1]), nil
 	}
 	return strings.TrimSpace(text), nil
+}
+
+// Nano sometimes ignores the XML format and answers with JSON, fenced
+// (```tool_call {"name":..,"arg":{..}}```) or bare, so accept that too.
+func parseJSONToolCalls(text string, schemas map[string]map[string]any) (string, []llm.ToolCall) {
+	var calls []llm.ToolCall
+	content := fencePattern.ReplaceAllStringFunc(text, func(block string) string {
+		found := decodeJSONToolCalls(fencePattern.FindStringSubmatch(block)[1], schemas, len(calls))
+		if len(found) == 0 {
+			return block
+		}
+		calls = append(calls, found...)
+		return ""
+	})
+	if len(calls) == 0 {
+		calls = decodeJSONToolCalls(text, schemas, 0)
+		if len(calls) > 0 {
+			content = ""
+		}
+	}
+	return strings.TrimSpace(content), calls
+}
+
+func decodeJSONToolCalls(raw string, schemas map[string]map[string]any, offset int) []llm.ToolCall {
+	raw = strings.TrimSpace(raw)
+	var items []jsonToolCall
+	if strings.HasPrefix(raw, "[") {
+		if json.Unmarshal([]byte(raw), &items) != nil {
+			return nil
+		}
+	} else {
+		var item jsonToolCall
+		if json.Unmarshal([]byte(raw), &item) != nil {
+			return nil
+		}
+		items = []jsonToolCall{item}
+	}
+	var calls []llm.ToolCall
+	for _, item := range items {
+		props, known := schemas[item.Name]
+		if !known {
+			continue
+		}
+		args := item.args()
+		for name, value := range args {
+			if s, ok := value.(string); ok {
+				args[name] = coerceArg(s, props[name])
+			}
+		}
+		input, err := json.Marshal(args)
+		if err != nil {
+			continue
+		}
+		calls = append(calls, llm.ToolCall{ID: fmt.Sprintf("nano_call_%d", offset+len(calls)+1), Name: item.Name, Input: string(input)})
+	}
+	return calls
+}
+
+type jsonToolCall struct {
+	Name       string         `json:"name"`
+	Arg        map[string]any `json:"arg"`
+	Args       map[string]any `json:"args"`
+	Arguments  map[string]any `json:"arguments"`
+	Parameters map[string]any `json:"parameters"`
+	Input      map[string]any `json:"input"`
+}
+
+func (c jsonToolCall) args() map[string]any {
+	for _, candidate := range []map[string]any{c.Arguments, c.Args, c.Arg, c.Parameters, c.Input} {
+		if candidate != nil {
+			return candidate
+		}
+	}
+	return map[string]any{}
 }
 
 func propertySchemas(schema map[string]any) map[string]any {

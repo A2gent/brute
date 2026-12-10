@@ -1,0 +1,244 @@
+package chromenano
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/A2gent/brute/internal/llm"
+)
+
+const (
+	outputReserveTokens = 800
+	maxToolDescription  = 100
+)
+
+var (
+	toolCallPattern = regexp.MustCompile(`(?s)<tool_call\s+name="([^"]+)"\s*>(.*?)</tool_call>`)
+	argPattern      = regexp.MustCompile(`(?s)<arg\s+name="([^"]+)"\s*>(.*?)</arg>`)
+	finalPattern    = regexp.MustCompile(`(?s)<final>(.*?)</final>`)
+)
+
+func ParseToolReply(text string, tools []llm.ToolDefinition) (string, []llm.ToolCall) {
+	schemas := make(map[string]map[string]any, len(tools))
+	for _, tool := range tools {
+		schemas[tool.Name] = propertySchemas(tool.InputSchema)
+	}
+	var calls []llm.ToolCall
+	for i, match := range toolCallPattern.FindAllStringSubmatch(text, -1) {
+		props, known := schemas[match[1]]
+		if !known {
+			continue
+		}
+		args := map[string]any{}
+		for _, arg := range argPattern.FindAllStringSubmatch(match[2], -1) {
+			args[arg[1]] = coerceArg(arg[2], props[arg[1]])
+		}
+		input, err := json.Marshal(args)
+		if err != nil {
+			continue
+		}
+		calls = append(calls, llm.ToolCall{ID: fmt.Sprintf("nano_call_%d", i+1), Name: match[1], Input: string(input)})
+	}
+	if len(calls) > 0 {
+		return strings.TrimSpace(finalPattern.ReplaceAllString(toolCallPattern.ReplaceAllString(text, ""), "")), calls
+	}
+	if match := finalPattern.FindStringSubmatch(text); match != nil {
+		return strings.TrimSpace(match[1]), nil
+	}
+	return strings.TrimSpace(text), nil
+}
+
+func propertySchemas(schema map[string]any) map[string]any {
+	props, _ := schema["properties"].(map[string]any)
+	if props == nil {
+		props = map[string]any{}
+	}
+	return props
+}
+
+func coerceArg(raw string, schema any) any {
+	value := strings.TrimSpace(raw)
+	prop, _ := schema.(map[string]any)
+	switch prop["type"] {
+	case "integer":
+		if n, err := strconv.ParseInt(value, 10, 64); err == nil {
+			return n
+		}
+	case "number":
+		if n, err := strconv.ParseFloat(value, 64); err == nil {
+			return n
+		}
+	case "boolean":
+		if b, err := strconv.ParseBool(value); err == nil {
+			return b
+		}
+	case "array", "object":
+		var parsed any
+		if json.Unmarshal([]byte(value), &parsed) == nil {
+			return parsed
+		}
+	}
+	return raw
+}
+
+func toolInstructions(tools []llm.ToolDefinition) string {
+	var b strings.Builder
+	b.WriteString("You can call tools. To call one, reply only with:\n")
+	b.WriteString("<tool_call name=\"TOOL\"><arg name=\"ARG\">VALUE</arg></tool_call>\n")
+	b.WriteString("You may emit several tool_call blocks. Call a tool only if the task needs it. ")
+	b.WriteString("When no tool is needed or you are done, reply with <final>ANSWER</final>.\nTools:\n")
+	for _, tool := range tools {
+		b.WriteString("- ")
+		b.WriteString(tool.Name)
+		b.WriteString("(")
+		b.WriteString(toolSignature(tool.InputSchema))
+		b.WriteString(")")
+		if desc := shortDescription(tool.Description); desc != "" {
+			b.WriteString(": ")
+			b.WriteString(desc)
+		}
+		b.WriteString("\n")
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func toolSignature(schema map[string]any) string {
+	props := propertySchemas(schema)
+	required := map[string]bool{}
+	switch list := schema["required"].(type) {
+	case []string:
+		for _, name := range list {
+			required[name] = true
+		}
+	case []any:
+		for _, item := range list {
+			if name, ok := item.(string); ok {
+				required[name] = true
+			}
+		}
+	}
+	names := make([]string, 0, len(props))
+	for name := range props {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	parts := make([]string, 0, len(names))
+	for _, name := range names {
+		kind := "string"
+		if prop, ok := props[name].(map[string]any); ok {
+			if t, ok := prop["type"].(string); ok {
+				kind = t
+			}
+		}
+		suffix := "?"
+		if required[name] {
+			suffix = ""
+		}
+		parts = append(parts, name+suffix+":"+kind)
+	}
+	return strings.Join(parts, ", ")
+}
+
+func shortDescription(text string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if i := strings.Index(text, ". "); i >= 0 {
+		text = text[:i+1]
+	}
+	if len(text) > maxToolDescription {
+		text = strings.TrimSpace(text[:maxToolDescription]) + "..."
+	}
+	return text
+}
+
+func renderToolHistory(msg llm.Message) (string, string) {
+	if msg.Role == "assistant" && len(msg.ToolCalls) > 0 {
+		var b strings.Builder
+		if text := strings.TrimSpace(msg.Content); text != "" {
+			b.WriteString(text)
+			b.WriteString("\n")
+		}
+		for _, call := range msg.ToolCalls {
+			b.WriteString(renderToolCall(call))
+		}
+		return "assistant", strings.TrimSpace(b.String())
+	}
+	if msg.Role == "tool" {
+		var parts []string
+		if text := strings.TrimSpace(msg.Content); text != "" {
+			parts = append(parts, text)
+		}
+		for _, result := range msg.ToolResults {
+			text := strings.TrimSpace(result.Content)
+			if text == "" {
+				continue
+			}
+			label := "Tool result"
+			if result.Name != "" {
+				label += " (" + result.Name + ")"
+			}
+			parts = append(parts, label+":\n"+text)
+		}
+		return "user", strings.Join(parts, "\n\n")
+	}
+	return "", ""
+}
+
+func renderToolCall(call llm.ToolCall) string {
+	var args map[string]any
+	_ = json.Unmarshal([]byte(call.Input), &args)
+	names := make([]string, 0, len(args))
+	for name := range args {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var b strings.Builder
+	b.WriteString(`<tool_call name="` + call.Name + `">`)
+	for _, name := range names {
+		value, ok := args[name].(string)
+		if !ok {
+			encoded, _ := json.Marshal(args[name])
+			value = string(encoded)
+		}
+		b.WriteString(`<arg name="` + name + `">` + value + `</arg>`)
+	}
+	b.WriteString("</tool_call>")
+	return b.String()
+}
+
+func fitToBudget(messages []PromptMessage, budget int) []PromptMessage {
+	total := func() int {
+		sum := 0
+		for _, m := range messages {
+			sum += approxTokens(m.Content)
+		}
+		return sum
+	}
+	for len(messages) > 2 && total() > budget {
+		messages = append(messages[:1:1], messages[2:]...)
+		for len(messages) > 2 && messages[1].Role != "user" {
+			messages = append(messages[:1:1], messages[2:]...)
+		}
+	}
+	if over := total() - budget; over > 0 && len(messages) > 0 {
+		first := &messages[0]
+		if first.Role == "system" && len(messages) > 1 {
+			cut := over * 4
+			if cut >= len(first.Content) {
+				cut = len(first.Content) / 2
+			}
+			first.Content = first.Content[:len(first.Content)-cut]
+		}
+	}
+	if over := total() - budget; over > 0 {
+		last := &messages[len(messages)-1]
+		cut := over * 4
+		if cut < len(last.Content) {
+			last.Content = last.Content[cut:]
+		}
+	}
+	return messages
+}

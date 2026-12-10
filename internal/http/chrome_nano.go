@@ -11,7 +11,6 @@ import (
 
 	"github.com/A2gent/brute/internal/config"
 	"github.com/A2gent/brute/internal/llm/chromenano"
-	"github.com/A2gent/brute/internal/session"
 )
 
 const (
@@ -229,15 +228,4 @@ func providerDisplayName(ref string) string {
 		return def.DisplayName
 	}
 	return ref
-}
-
-func (s *Server) resolveAgentExecutionTarget(ctx context.Context, providerType config.ProviderType, model string, userPrompt string, sess *session.Session) (*executionTarget, error) {
-	if config.IsHelperOnlyProvider(string(providerType)) {
-		return nil, helperOnlyProviderError(string(providerType))
-	}
-	target, err := s.resolveExecutionTarget(ctx, providerType, model, userPrompt, sess)
-	if err == nil && config.IsHelperOnlyProvider(string(target.ProviderType)) {
-		return nil, helperOnlyProviderError(string(target.ProviderType))
-	}
-	return target, err
 }

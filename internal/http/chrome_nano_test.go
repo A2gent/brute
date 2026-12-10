@@ -307,8 +307,9 @@ func TestChromeNanoIsRejectedForAgentUse(t *testing.T) {
 		t.Fatalf("expected helper-only rejection, got %d: %s", rec.Code, rec.Body.String())
 	}
 
-	if _, err := server.resolveAgentExecutionTarget(context.Background(), config.ProviderChromeNano, "", "hi", nil); err == nil || !strings.Contains(err.Error(), "helper-only") {
-		t.Fatalf("expected agent run rejection, got %v", err)
+	target, err := server.resolveExecutionTarget(context.Background(), config.ProviderChromeNano, "", "hi", nil)
+	if err != nil || target.ProviderType != config.ProviderChromeNano {
+		t.Fatalf("expected chrome_nano agent target, got %v, %v", target, err)
 	}
 
 	if _, err := server.normalizeAndValidateRouterRules([]config.RouterRule{{Match: "titles", Provider: "chrome_nano", Model: "gemini-nano"}}); err == nil || !strings.Contains(err.Error(), "helper-only") {

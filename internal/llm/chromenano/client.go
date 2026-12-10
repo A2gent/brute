@@ -3,7 +3,6 @@ package chromenano
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -24,8 +23,6 @@ const (
 	AvailabilityUnavailable  = "unavailable"
 	AvailabilityUnsupported  = "unsupported"
 )
-
-var ErrToolsUnsupported = errors.New("Chrome built-in AI (Gemini Nano) does not support tool calling; use it only for helper prompts such as routing, titles and summaries")
 
 type Transport interface {
 	Call(ctx context.Context, action string, params map[string]any, onEvent func(json.RawMessage)) (json.RawMessage, error)
@@ -68,10 +65,12 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 	if request == nil {
 		return nil, fmt.Errorf("chat request is required")
 	}
+	var messages []PromptMessage
 	if len(request.Tools) > 0 {
-		return nil, ErrToolsUnsupported
+		messages = buildToolPromptMessages(request)
+	} else {
+		messages = BuildPromptMessages(request)
 	}
-	messages := BuildPromptMessages(request)
 	if len(messages) == 0 || messages[len(messages)-1].Role != "user" {
 		return nil, fmt.Errorf("Gemini Nano prompt must end with a user message")
 	}
@@ -108,10 +107,19 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, fmt.Errorf("chrome built-in AI: invalid result: %w", err)
 	}
+	content, calls := result.Text, []llm.ToolCall(nil)
+	stopReason := "end_turn"
+	if len(request.Tools) > 0 {
+		content, calls = ParseToolReply(result.Text, request.Tools)
+		if len(calls) > 0 {
+			stopReason = "tool_use"
+		}
+	}
 	return &llm.ChatResponse{
 		Model:      c.model,
-		Content:    result.Text,
-		StopReason: "end_turn",
+		Content:    content,
+		ToolCalls:  calls,
+		StopReason: stopReason,
 		Usage: llm.TokenUsage{
 			InputTokens:  result.InputUsage,
 			OutputTokens: approxTokens(result.Text),
@@ -144,6 +152,34 @@ func BuildPromptMessages(request *llm.ChatRequest) []PromptMessage {
 		out = append([]PromptMessage{{Role: "system", Content: strings.Join(system, "\n\n")}}, out...)
 	}
 	return out
+}
+
+func buildToolPromptMessages(request *llm.ChatRequest) []PromptMessage {
+	system := []string{toolInstructions(request.Tools)}
+	if text := strings.TrimSpace(request.SystemPrompt); text != "" {
+		system = append([]string{text}, system...)
+	}
+	var out []PromptMessage
+	for _, msg := range request.Messages {
+		role, content := renderToolHistory(msg)
+		if role == "" {
+			role, content = promptRoleAndContent(msg)
+		}
+		if content == "" {
+			continue
+		}
+		if role == "system" {
+			system = append(system, content)
+			continue
+		}
+		if n := len(out); n > 0 && out[n-1].Role == role {
+			out[n-1].Content += "\n\n" + content
+			continue
+		}
+		out = append(out, PromptMessage{Role: role, Content: content})
+	}
+	out = append([]PromptMessage{{Role: "system", Content: strings.Join(system, "\n\n")}}, out...)
+	return fitToBudget(out, ContextWindow-outputReserveTokens)
 }
 
 func promptRoleAndContent(msg llm.Message) (string, string) {

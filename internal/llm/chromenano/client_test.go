@@ -75,15 +75,8 @@ func TestClientChatStreamForwardsDeltas(t *testing.T) {
 	}
 }
 
-func TestClientRejectsToolsAndBadTranscripts(t *testing.T) {
+func TestClientRejectsBadTranscripts(t *testing.T) {
 	client := NewClient(&fakeTransport{result: `{}`}, "")
-	_, err := client.Chat(context.Background(), &llm.ChatRequest{
-		Messages: []llm.Message{{Role: "user", Content: "hi"}},
-		Tools:    []llm.ToolDefinition{{Name: "bash"}},
-	})
-	if !errors.Is(err, ErrToolsUnsupported) {
-		t.Fatalf("expected ErrToolsUnsupported, got %v", err)
-	}
 	if _, err := client.Chat(context.Background(), &llm.ChatRequest{Messages: []llm.Message{{Role: "assistant", Content: "x"}}}); err == nil {
 		t.Fatal("expected error for transcript without trailing user message")
 	}

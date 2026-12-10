@@ -187,7 +187,7 @@ func (s *Server) resumeSessionAfterQuestionAnswer(leaseCtx context.Context, rele
 		providerType := s.resolveSessionProviderType(sess)
 		model := s.resolveSessionModel(sess, providerType)
 		routingPrompt := messageForRouting(userAnswer, 0)
-		target, err := s.resolveAgentExecutionTarget(runCtx, providerType, model, routingPrompt, sess)
+		target, err := s.resolveExecutionTarget(runCtx, providerType, model, routingPrompt, sess)
 		if err != nil {
 			sess.AddAssistantMessage(fmt.Sprintf("Unable to start request: %s", err.Error()), nil)
 			sess.SetStatus(session.StatusFailed)

@@ -118,6 +118,30 @@ func TestProjectGitBranchChangesTargetUsesLocalMaster(t *testing.T) {
 	}
 }
 
+func TestProjectGitBranchHasChangesComparesAgainstBase(t *testing.T) {
+	t.Parallel()
+
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git binary is not available")
+	}
+
+	repoRoot := t.TempDir()
+	initMindGitTestRepo(t, repoRoot)
+	runGitForMindTest(t, repoRoot, "checkout", "-b", "feature/review")
+
+	if projectGitBranchHasChanges(repoRoot, "refs/heads/master") {
+		t.Fatalf("expected feature branch without commits to have no branch changes")
+	}
+
+	writeGitTestFile(t, repoRoot, "feature.txt", "change\n")
+	runGitForMindTest(t, repoRoot, "add", "feature.txt")
+	runGitForMindTest(t, repoRoot, "-c", "commit.gpgsign=false", "commit", "-m", "feature")
+
+	if !projectGitBranchHasChanges(repoRoot, "refs/heads/master") {
+		t.Fatalf("expected committed feature change to be a branch change")
+	}
+}
+
 func TestProjectGitBranchChangesTargetFallsBackToOriginMaster(t *testing.T) {
 	t.Parallel()
 

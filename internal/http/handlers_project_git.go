@@ -47,13 +47,15 @@ func (s *Server) handleProjectGitStatus(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	currentBranch, baseBranch, branchChangesAvailable := projectGitBranchChangesAvailability(targetRepoRoot)
+	target := projectGitBranchChangesTarget(targetRepoRoot)
+	branchHasChanges := target.Available && projectGitBranchHasChanges(targetRepoRoot, target.BaseRef)
 	s.jsonResponse(w, http.StatusOK, ProjectGitStatusResponse{
 		RootFolder:              targetRepoRoot,
 		HasGit:                  true,
-		CurrentBranch:           currentBranch,
-		BranchChangesAvailable:  branchChangesAvailable,
-		BranchChangesBaseBranch: baseBranch,
+		CurrentBranch:           target.CurrentBranch,
+		BranchChangesAvailable:  target.Available,
+		BranchChangesBaseBranch: target.BaseBranch,
+		BranchHasChanges:        branchHasChanges,
 		RemoteURL:               projectGitRemoteURL(targetRepoRoot),
 		Files:                   parseGitPorcelain(porcelainOutput),
 	})

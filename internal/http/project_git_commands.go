@@ -17,9 +17,9 @@ type projectGitBranchChangesTargetInfo struct {
 	Available     bool
 }
 
-func projectGitBranchChangesAvailability(repoRoot string) (string, string, bool) {
-	target := projectGitBranchChangesTarget(repoRoot)
-	return target.CurrentBranch, target.BaseBranch, target.Available
+func projectGitBranchHasChanges(repoRoot string, baseRef string) bool {
+	output, err := runGitCommand(repoRoot, "diff", "--name-only", baseRef+"...HEAD")
+	return err == nil && strings.TrimSpace(output) != ""
 }
 
 func projectGitBranchChangesTargetForBase(repoRoot string, requestedBase string) (projectGitBranchChangesTargetInfo, error) {

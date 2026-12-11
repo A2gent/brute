@@ -279,6 +279,21 @@ func TestProviderUsageStatusForAnthropicReturnsUnavailableWhenCacheMissing(t *te
 	}
 }
 
+func TestProviderUsageStatusForSubQPointsToConsole(t *testing.T) {
+	server := newAnthropicUsageTestServer(t)
+
+	usage := server.providerUsageStatus(context.Background(), config.ProviderSubQ)
+	if usage.Status != providerUsageStatusUnavailable {
+		t.Fatalf("status = %q, want %q", usage.Status, providerUsageStatusUnavailable)
+	}
+	if usage.Refreshable || len(usage.UsageBars) != 0 {
+		t.Fatalf("expected a static answer without bars, got %+v", usage)
+	}
+	if !strings.Contains(usage.UsageLeftText, "console.subq.ai") {
+		t.Fatalf("expected console pointer, got %q", usage.UsageLeftText)
+	}
+}
+
 func TestProviderUsageStatusForAnthropicReturnsUnavailableWhenCacheIsStale(t *testing.T) {
 	server := newAnthropicUsageTestServer(t)
 	cachePath := filepath.Join(t.TempDir(), "stale-rate-limits.json")

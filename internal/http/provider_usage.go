@@ -115,6 +115,12 @@ func (s *Server) providerUsageStatusForProvider(ctx context.Context, providerTyp
 		return usage
 	case config.ProviderOpenRouter:
 		return s.openRouterUsageStatus(ctx)
+	case config.ProviderSubQ:
+		response.Source = "SubQ API"
+		response.Status = providerUsageStatusUnavailable
+		response.UsageLeftText = "Usage left unavailable — SubQ does not expose credit balance or spend through its API. Check the Overview page at console.subq.ai."
+		response.Refreshable = false
+		return response
 	default:
 		response.Status = providerUsageStatusUnsupported
 		response.Source = strings.TrimSpace(string(providerType))

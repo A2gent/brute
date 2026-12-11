@@ -36,6 +36,10 @@ func Synthesize(ctx context.Context, engine string, text string) ([]byte, error)
 }
 
 func SynthesizeWithLanguage(ctx context.Context, engine string, text string, language string) ([]byte, error) {
+	return SynthesizeWithVoice(ctx, engine, text, language, "")
+}
+
+func SynthesizeWithVoice(ctx context.Context, engine string, text string, language string, voice string) ([]byte, error) {
 	engine = normalizeEngineID(engine)
 	if engine == "" {
 		return nil, fmt.Errorf("%w: engine id is required", ErrUnknownEngine)
@@ -49,6 +53,20 @@ func SynthesizeWithLanguage(ctx context.Context, engine string, text string, lan
 	}
 
 	cfg := loadRuntimeConfig(ctx, "")
+	if voice = strings.TrimSpace(voice); voice != "" {
+		switch engine {
+		case EngineKokoro:
+			cfg.kokoroVoice = voice
+		case EngineQwen3TTS:
+			cfg.qwen3TTSVoice = voice
+		case EnginePhononTTS:
+			cfg.phononVoice = voice
+		case EngineKittenTTS:
+			cfg.kittenVoice = voice
+		case EngineVoxCPM2TTS:
+			cfg.voxcpm2Instruct = voice
+		}
+	}
 	switch engine {
 	case EngineKokoro:
 		return synthesizeMLX(ctx, cfg, EngineKokoro, text, language)

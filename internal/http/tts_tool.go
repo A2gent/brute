@@ -59,6 +59,25 @@ func (t *ttsTool) Schema() map[string]interface{} {
 	}
 }
 
+func ttsToolModel(engine, voice string) string {
+	engine = strings.TrimSpace(engine)
+	voice = strings.TrimSpace(voice)
+	if engine != "" {
+		if voice != "" && !strings.Contains(engine, ":") {
+			return engine + ":" + voice
+		}
+		return engine
+	}
+	if voice == "" {
+		return ""
+	}
+	configured, _, _ := strings.Cut(effectiveCompletionModel(""), ":")
+	if configured == "openrouter" || configured == "elevenlabs_tts" {
+		return effectiveCompletionModel("")
+	}
+	return configured + ":" + voice
+}
+
 func (t *ttsTool) Execute(ctx context.Context, params json.RawMessage) (*tools.Result, error) {
 	var p ttsToolParams
 	if err := json.Unmarshal(params, &p); err != nil {
@@ -73,19 +92,7 @@ func (t *ttsTool) Execute(ctx context.Context, params json.RawMessage) (*tools.R
 		autoPlay = *p.AutoPlayAudio
 	}
 
-	model := ""
-	if engine := strings.TrimSpace(p.Engine); engine != "" {
-		model = engine
-		if voice := strings.TrimSpace(p.Voice); voice != "" && !strings.Contains(engine, ":") {
-			model = engine + ":" + voice
-		}
-	} else if voice := strings.TrimSpace(p.Voice); voice != "" {
-		// Voice without engine applies to the engine from settings.
-		model = effectiveCompletionModel("")
-		if !strings.Contains(model, ":") {
-			model += ":" + voice
-		}
-	}
+	model := ttsToolModel(p.Engine, p.Voice)
 
 	result, synthErr := t.server.synthesizeSpeech(ctx, speechCompletionRequest{
 		Text:     text,

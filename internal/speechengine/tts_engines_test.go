@@ -2,7 +2,9 @@ package speechengine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -60,6 +62,40 @@ func TestNewTTSEnginesLanguageHandling(t *testing.T) {
 		audio, err := SynthesizeWithLanguage(context.Background(), engine, "hello", "en")
 		if err != nil || len(audio) < 12 || string(audio[:4]) != "RIFF" {
 			t.Errorf("%s: expected WAV payload, got len=%d err=%v", engine, len(audio), err)
+		}
+	}
+}
+
+func TestSynthesizeWithVoiceOverridesConfiguredVoice(t *testing.T) {
+	dir := t.TempDir()
+	helper := writeFakePythonHelper(t, dir)
+	argsFile := filepath.Join(dir, "args.json")
+	t.Setenv("AAGENT_SPEECH_PYTHON", writeFakePythonRunner(t, dir, helper))
+	t.Setenv("AAGENT_SPEECH_MLX_SCRIPT", helper)
+	t.Setenv("FAKE_SPEECH_ARGS_FILE", argsFile)
+	t.Setenv("AAGENT_SPEECH_KITTEN_TTS_VOICE", "Iris")
+	t.Setenv("AAGENT_SPEECH_VOXCPM2_TTS_INSTRUCT", "A whisper")
+
+	cases := []struct{ engine, voice, arg, want string }{
+		{EngineKittenTTS, "Martha", "voice", "Martha"},
+		{EngineKittenTTS, "", "voice", "Iris"},
+		{EnginePhononTTS, "Other", "voice", "Other"},
+		{EngineVoxCPM2TTS, "A deep narrator", "instruct", "A deep narrator"},
+		{EngineVoxCPM2TTS, "", "instruct", "A whisper"},
+		{EngineKokoro, "bf_emma", "voice", "bf_emma"},
+		{EngineQwen3TTS, "Ryan", "voice", "Ryan"},
+	}
+	for _, tc := range cases {
+		if _, err := SynthesizeWithVoice(context.Background(), tc.engine, "hello", "en", tc.voice); err != nil {
+			t.Fatalf("%s %q: %v", tc.engine, tc.voice, err)
+		}
+		raw, err := os.ReadFile(argsFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]interface{}
+		if err := json.Unmarshal(raw, &got); err != nil || got[tc.arg] != tc.want {
+			t.Errorf("%s %q: --%s = %v, want %q (err %v)", tc.engine, tc.voice, tc.arg, got[tc.arg], tc.want, err)
 		}
 	}
 }

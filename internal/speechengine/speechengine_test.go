@@ -34,7 +34,7 @@ func writeFakePythonHelper(t *testing.T, dir string) string {
 	t.Helper()
 	path := filepath.Join(dir, "fake-local-speech-mlx.py")
 	script := `#!/usr/bin/env python3
-import argparse, json, struct, sys, time
+import argparse, json, os, struct, sys, time
 
 parser = argparse.ArgumentParser()
 sub = parser.add_subparsers(dest="cmd", required=True)
@@ -66,6 +66,9 @@ for name in ("phonon-tts", "kitten-tts"):
     extra.add_argument("--language", default="")
 
 args = parser.parse_args()
+if os.environ.get("FAKE_SPEECH_ARGS_FILE"):
+    with open(os.environ["FAKE_SPEECH_ARGS_FILE"], "w") as fh:
+        json.dump(vars(args), fh)
 
 if args.cmd == "stt":
     if args.sleep:

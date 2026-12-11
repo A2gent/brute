@@ -21,6 +21,7 @@ type mlxTTSTool struct {
 type mlxTTSParams struct {
 	Text          string `json:"text"`
 	Language      string `json:"language,omitempty"`
+	Voice         string `json:"voice,omitempty"`
 	AutoPlayAudio *bool  `json:"auto_play_audio,omitempty"`
 }
 
@@ -87,6 +88,10 @@ func (t *mlxTTSTool) Schema() map[string]interface{} {
 				"type":        "string",
 				"description": "Optional language hint (for example: en, ru). Required for qwen3_tts when not inferable.",
 			},
+			"voice": map[string]interface{}{
+				"type":        "string",
+				"description": "Optional voice override (a voice description for voxcpm2_tts; silero_tts always uses its configured voice). Omit to use the configured voice.",
+			},
 			"auto_play_audio": map[string]interface{}{
 				"type":        "boolean",
 				"description": "Hint the webapp to auto-play the generated clip (default: true).",
@@ -115,7 +120,7 @@ func (t *mlxTTSTool) Execute(ctx context.Context, params json.RawMessage) (*tool
 		autoPlay = *p.AutoPlayAudio
 	}
 
-	audio, err := speechengine.SynthesizeWithLanguage(ctx, t.engine, text, strings.TrimSpace(p.Language))
+	audio, err := speechengine.SynthesizeWithVoice(ctx, t.engine, text, strings.TrimSpace(p.Language), strings.TrimSpace(p.Voice))
 	if err != nil {
 		return &tools.Result{Success: false, Error: err.Error()}, nil
 	}

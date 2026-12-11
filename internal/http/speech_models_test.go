@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/A2gent/brute/internal/speechcache"
@@ -58,5 +59,52 @@ func TestParseSpeechModel(t *testing.T) {
 	}
 	if _, _, err := parseSpeechModel("nope"); err == nil {
 		t.Fatal("expected invalid model error")
+	}
+	if _, _, err := parseSpeechModel("nope:voice"); err == nil || !strings.Contains(err.Error(), "unsupported speech engine") {
+		t.Fatalf("expected unsupported engine error, got %v", err)
+	}
+	for id, want := range map[string]string{
+		"kitten_tts:Martha":                 "kitten_tts|Martha",
+		"phonon_tts:Easton":                 "phonon_tts|Easton",
+		"voxcpm2_tts:A deep, slow narrator": "voxcpm2_tts|A deep, slow narrator",
+		"silero_tts:baya":                   "silero_tts|baya",
+		"qwen3_tts:Ryan":                    "qwen3_tts|Ryan",
+		"kokoro:af_heart":                   "kokoro_tts|af_heart",
+		"kokoro_tts:af_heart":               "kokoro_tts|af_heart",
+	} {
+		engine, voice, err := parseSpeechModel(id)
+		if err != nil || engine+"|"+voice != want {
+			t.Errorf("parseSpeechModel(%q) = %q %q %v, want %s", id, engine, voice, err, want)
+		}
+	}
+}
+
+func TestCompletionPayloadCarriesVoiceToLocalEngines(t *testing.T) {
+	payload, err := completionSpeechPayload(speechCompletionRequest{Text: "hi", Model: "kitten_tts:Martha"}, "kitten_tts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]interface{}
+	if err := json.Unmarshal(payload, &got); err != nil || got["voice"] != "Martha" {
+		t.Fatalf("payload %s, err %v", payload, err)
+	}
+}
+
+func TestTTSToolModelAppliesVoiceToConfiguredEngine(t *testing.T) {
+	cases := []struct{ configured, engine, voice, want string }{
+		{"kitten_tts", "", "", ""},
+		{"kitten_tts", "", "Iris", "kitten_tts:Iris"},
+		{"kitten_tts:Martha", "", "Iris", "kitten_tts:Iris"},
+		{"openrouter:openai/tts", "", "Iris", "openrouter:openai/tts"},
+		{"elevenlabs_tts:eleven_turbo_v2_5", "", "Iris", "elevenlabs_tts:eleven_turbo_v2_5"},
+		{"kitten_tts", "phonon_tts", "", "phonon_tts"},
+		{"kitten_tts", "phonon_tts", "Easton", "phonon_tts:Easton"},
+		{"kitten_tts", "edge_tts:ru-RU-DmitryNeural", "Iris", "edge_tts:ru-RU-DmitryNeural"},
+	}
+	for _, tc := range cases {
+		t.Setenv("AAGENT_TTS_ENGINE", tc.configured)
+		if got := ttsToolModel(tc.engine, tc.voice); got != tc.want {
+			t.Errorf("configured %q engine %q voice %q: got %q, want %q", tc.configured, tc.engine, tc.voice, got, tc.want)
+		}
 	}
 }

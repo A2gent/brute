@@ -73,10 +73,16 @@ func parseSpeechModel(id string) (string, string, error) {
 	if !ok || engine == "" || voice == "" {
 		return "", "", fmt.Errorf("model must be auto or engine:voice")
 	}
+	if engine == "kokoro" {
+		engine = "kokoro_tts"
+	}
 	switch engine {
-	case "edge_tts", "piper_tts", "macos_say_tts", "elevenlabs_tts", "openrouter", "silero_tts":
+	case "edge_tts", "piper_tts", "macos_say_tts", "elevenlabs_tts", "openrouter":
 		return engine, voice, nil
 	default:
+		if managedLocalSpeechEngines[engine] {
+			return engine, voice, nil
+		}
 		return "", "", fmt.Errorf("unsupported speech engine %q", engine)
 	}
 }

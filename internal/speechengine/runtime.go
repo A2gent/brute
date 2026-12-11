@@ -326,7 +326,7 @@ func inspectEngines(p *platformEnv, mlxProbe mlxProbeResult, deps []DependencySt
 		mlxEngineStatus(p, EngineMoonshine, "Moonshine", "stt", cfg.moonshineModel, ComponentMLX, mlxProbe.ready),
 		mlxEngineStatus(p, EngineKokoro, "Kokoro v1.0", "tts", cfg.kokoroModel, ComponentMLX, mlxProbe.ready),
 		mlxEngineStatus(p, EngineQwen3TTS, "Qwen3 TTS", "tts", cfg.qwen3TTSModel, ComponentMLX, mlxProbe.ready),
-		sileroEngineStatus(cfg.sileroTTSModel),
+		sileroEngineStatus(cfg.silero.model),
 		mlxEngineStatus(p, EngineVoxCPM2TTS, "VoxCPM2", "tts", cfg.voxcpm2Model, ComponentMLX, mlxProbe.ready),
 		cpuTTSEngineStatus(p, EnginePhononTTS, "Phonon 31M", cfg.phononModel, "ptts", mlxProbe),
 		cpuTTSEngineStatus(p, EngineKittenTTS, "Kitten TTS 2 Mini", cfg.kittenModel, "kittenml", mlxProbe),

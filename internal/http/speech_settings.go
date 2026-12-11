@@ -3,6 +3,8 @@ package http
 import (
 	"os"
 	"strings"
+
+	"github.com/A2gent/brute/internal/speechengine"
 )
 
 var speechSettingKeys = []string{
@@ -13,8 +15,6 @@ var speechSettingKeys = []string{
 	"AAGENT_SPEECH_QWEN3_TTS_STYLE_GENDER", "AAGENT_SPEECH_QWEN3_TTS_STYLE_PITCH",
 	"AAGENT_SPEECH_QWEN3_TTS_STYLE_EMOTION", "AAGENT_SPEECH_QWEN3_TTS_STYLE_SPEED",
 	"AAGENT_SPEECH_QWEN3_TTS_STYLE_EXTRA",
-	"AAGENT_SPEECH_SILERO_TTS_MODEL", "AAGENT_SPEECH_SILERO_TTS_VOICE", "AAGENT_SPEECH_SILERO_TTS_LANGUAGE",
-	"AAGENT_SPEECH_SILERO_TTS_SAMPLE_RATE", "AAGENT_SPEECH_SILERO_TTS_PUT_ACCENT", "AAGENT_SPEECH_SILERO_TTS_PUT_YO",
 	"AAGENT_SPEECH_PHONON_TTS_MODEL", "AAGENT_SPEECH_PHONON_TTS_VOICE",
 	"AAGENT_SPEECH_KITTEN_TTS_MODEL", "AAGENT_SPEECH_KITTEN_TTS_VOICE",
 	"AAGENT_SPEECH_VOXCPM2_TTS_MODEL", "AAGENT_SPEECH_VOXCPM2_TTS_INSTRUCT",
@@ -24,7 +24,9 @@ var speechSettingKeys = []string{
 // Speech runtimes and tools share env-based configuration. Sync only speech keys
 // so saving app settings updates live inference without exporting unrelated data.
 // Explicit shell/container overrides continue to win over saved settings.
+// Silero is configured in-process from saved settings only, so it never reads env.
 func syncSpeechSettings(previous, next map[string]string) {
+	speechengine.ConfigureSilero(next)
 	for _, key := range speechSettingKeys {
 		current := strings.TrimSpace(os.Getenv(key))
 		if current != "" && current != strings.TrimSpace(previous[key]) {

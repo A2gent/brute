@@ -15,7 +15,7 @@ func synthesizeSilero(ctx context.Context, cfg runtimeConfig, text, language str
 	lang := strings.ToLower(strings.TrimSpace(language))
 	lang, _, _ = strings.Cut(lang, "-")
 	if lang == "" {
-		lang = strings.ToLower(cfg.sileroTTSLanguage)
+		lang = strings.ToLower(cfg.silero.language)
 	}
 	if lang == "" {
 		lang = defaultSileroTTSLang
@@ -23,9 +23,9 @@ func synthesizeSilero(ctx context.Context, cfg runtimeConfig, text, language str
 	if lang != "ru" {
 		return nil, fmt.Errorf("%w: initial Silero TTS setup supports Russian only", ErrUnsupportedLanguage)
 	}
-	sampleRate, err := strconv.Atoi(cfg.sileroTTSSampleRate)
+	sampleRate, err := strconv.Atoi(cfg.silero.sampleRate)
 	if err != nil || (sampleRate != 8000 && sampleRate != 16000 && sampleRate != 24000 && sampleRate != 48000) {
-		return nil, fmt.Errorf("invalid Silero sample rate %q", cfg.sileroTTSSampleRate)
+		return nil, fmt.Errorf("invalid Silero sample rate %q", cfg.silero.sampleRate)
 	}
 	scriptPath, cleanup, err := resolveMLXScriptForRun(cfg)
 	if err != nil {
@@ -45,13 +45,13 @@ func synthesizeSilero(ctx context.Context, cfg runtimeConfig, text, language str
 	text = normalizeRussianText(text)
 	args := []string{
 		scriptPath, "silero-tts", "--text", text, "--output", outputPath,
-		"--model", cfg.sileroTTSModel, "--voice", cfg.sileroTTSVoice,
+		"--model", cfg.silero.model, "--voice", cfg.silero.voice,
 		"--language", lang, "--sample-rate", strconv.Itoa(sampleRate),
 	}
-	if !strings.EqualFold(cfg.sileroTTSPutAccent, "true") {
+	if !cfg.silero.putAccent {
 		args = append(args, "--no-put-accent")
 	}
-	if !strings.EqualFold(cfg.sileroTTSPutYo, "true") {
+	if !cfg.silero.putYo {
 		args = append(args, "--no-put-yo")
 	}
 	if _, err := runExternal(ctx, cfg.pythonPath, args...); err != nil {

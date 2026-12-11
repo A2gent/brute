@@ -47,12 +47,7 @@ type runtimeConfig struct {
 	qwen3TTSStyleEmotion string
 	qwen3TTSStyleSpeed   string
 	qwen3TTSStyleExtra   string
-	sileroTTSModel       string
-	sileroTTSVoice       string
-	sileroTTSLanguage    string
-	sileroTTSSampleRate  string
-	sileroTTSPutAccent   string
-	sileroTTSPutYo       string
+	silero               sileroSettings
 	phononModel          string
 	phononVoice          string
 	kittenModel          string
@@ -85,12 +80,7 @@ func loadRuntimeConfig(ctx context.Context, profile string) runtimeConfig {
 		qwen3TTSStyleEmotion: strings.TrimSpace(os.Getenv("AAGENT_SPEECH_QWEN3_TTS_STYLE_EMOTION")),
 		qwen3TTSStyleSpeed:   strings.TrimSpace(os.Getenv("AAGENT_SPEECH_QWEN3_TTS_STYLE_SPEED")),
 		qwen3TTSStyleExtra:   strings.TrimSpace(os.Getenv("AAGENT_SPEECH_QWEN3_TTS_STYLE_EXTRA")),
-		sileroTTSModel:       envOrDefault("AAGENT_SPEECH_SILERO_TTS_MODEL", defaultSileroTTSModel),
-		sileroTTSVoice:       envOrDefault("AAGENT_SPEECH_SILERO_TTS_VOICE", defaultSileroTTSVoice),
-		sileroTTSLanguage:    envOrDefault("AAGENT_SPEECH_SILERO_TTS_LANGUAGE", defaultSileroTTSLang),
-		sileroTTSSampleRate:  envOrDefault("AAGENT_SPEECH_SILERO_TTS_SAMPLE_RATE", "48000"),
-		sileroTTSPutAccent:   envOrDefault("AAGENT_SPEECH_SILERO_TTS_PUT_ACCENT", "true"),
-		sileroTTSPutYo:       envOrDefault("AAGENT_SPEECH_SILERO_TTS_PUT_YO", "true"),
+		silero:               currentSileroSettings(),
 		phononModel:          envOrDefault("AAGENT_SPEECH_PHONON_TTS_MODEL", defaultPhononTTSModel),
 		phononVoice:          envOrDefault("AAGENT_SPEECH_PHONON_TTS_VOICE", defaultPhononTTSVoice),
 		kittenModel:          envOrDefault("AAGENT_SPEECH_KITTEN_TTS_MODEL", defaultKittenTTSModel),
@@ -118,7 +108,7 @@ func loadRuntimeConfigModels(profile string) runtimeConfig {
 		qwen3TTSStyleEmotion: strings.TrimSpace(os.Getenv("AAGENT_SPEECH_QWEN3_TTS_STYLE_EMOTION")),
 		qwen3TTSStyleSpeed:   strings.TrimSpace(os.Getenv("AAGENT_SPEECH_QWEN3_TTS_STYLE_SPEED")),
 		qwen3TTSStyleExtra:   strings.TrimSpace(os.Getenv("AAGENT_SPEECH_QWEN3_TTS_STYLE_EXTRA")),
-		sileroTTSModel:       envOrDefault("AAGENT_SPEECH_SILERO_TTS_MODEL", defaultSileroTTSModel),
+		silero:               currentSileroSettings(),
 		phononModel:          envOrDefault("AAGENT_SPEECH_PHONON_TTS_MODEL", defaultPhononTTSModel),
 		phononVoice:          envOrDefault("AAGENT_SPEECH_PHONON_TTS_VOICE", defaultPhononTTSVoice),
 		kittenModel:          envOrDefault("AAGENT_SPEECH_KITTEN_TTS_MODEL", defaultKittenTTSModel),

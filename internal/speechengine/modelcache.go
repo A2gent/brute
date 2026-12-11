@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -79,7 +80,118 @@ func cacheSize(root string) int64 {
 	for _, size := range incomplete {
 		total += size
 	}
+	for _, target := range sharedBlobTargets(root) {
+		if info, err := os.Lstat(target); err == nil && info.Mode().IsRegular() {
+			total += info.Size()
+		}
+	}
 	return total
+}
+
+const sharedBlobsMarker = ".huggingface-shared-blobs"
+
+var (
+	sharedBlobHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	hubRepoDir     = regexp.MustCompile(`^(models|datasets|spaces)--.+`)
+)
+
+func sharedBlobStore(repoRoot string) string {
+	return filepath.Join(filepath.Dir(repoRoot), "blobs")
+}
+
+func sharedBlobTarget(link, store string) string {
+	info, err := os.Lstat(link)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return ""
+	}
+	dest, err := os.Readlink(link)
+	if err != nil {
+		return ""
+	}
+	if !filepath.IsAbs(dest) {
+		dest = filepath.Join(filepath.Dir(link), dest)
+	}
+	dest = filepath.Clean(dest)
+	rel, err := filepath.Rel(store, dest)
+	if err != nil {
+		return ""
+	}
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	if len(parts) != 2 || !sharedBlobHash.MatchString(parts[1]) || parts[0] != parts[1][:2] {
+		return ""
+	}
+	return dest
+}
+
+func sharedBlobTargets(repoRoot string) []string {
+	if !hubRepoDir.MatchString(filepath.Base(repoRoot)) {
+		return nil
+	}
+	store := sharedBlobStore(repoRoot)
+	entries, err := os.ReadDir(filepath.Join(repoRoot, "blobs"))
+	if err != nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var targets []string
+	for _, entry := range entries {
+		target := sharedBlobTarget(filepath.Join(repoRoot, "blobs", entry.Name()), store)
+		if target != "" && !seen[target] {
+			seen[target] = true
+			targets = append(targets, target)
+		}
+	}
+	return targets
+}
+
+func removeOrphanedSharedBlobs(cache string, candidates []string) error {
+	if len(candidates) == 0 {
+		return nil
+	}
+	store := filepath.Join(cache, "blobs")
+	if marker, err := os.Lstat(filepath.Join(store, sharedBlobsMarker)); err != nil || !marker.Mode().IsRegular() {
+		return nil
+	}
+	repos, err := os.ReadDir(cache)
+	if err != nil {
+		return err
+	}
+	referenced := map[string]bool{}
+	for _, repo := range repos {
+		if !repo.IsDir() || !hubRepoDir.MatchString(repo.Name()) {
+			continue
+		}
+		blobs := filepath.Join(cache, repo.Name(), "blobs")
+		entries, err := os.ReadDir(blobs)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			if target := sharedBlobTarget(filepath.Join(blobs, entry.Name()), store); target != "" {
+				referenced[target] = true
+			}
+		}
+	}
+	var firstErr error
+	for _, target := range candidates {
+		if referenced[target] {
+			continue
+		}
+		if info, err := os.Lstat(target); err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if err := os.Remove(target); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		_ = os.Remove(target + ".refs")
+	}
+	return firstErr
 }
 
 // ModelCacheInfo reports where an engine's model lives and how much disk it uses.
@@ -108,7 +220,11 @@ func DeleteModelCache(engine, model string) (string, error) {
 	if !strings.HasPrefix(base, "models--") && !strings.HasPrefix(base, "openai_whisper-") {
 		return dir, fmt.Errorf("refusing to delete unexpected path %q", dir)
 	}
+	shared := sharedBlobTargets(dir)
 	if err := os.RemoveAll(dir); err != nil {
+		return dir, err
+	}
+	if err := removeOrphanedSharedBlobs(filepath.Dir(dir), shared); err != nil {
 		return dir, err
 	}
 	return dir, nil

@@ -34,6 +34,7 @@ func (s *Server) settingsResponseWithJev(settings, customEnv map[string]string) 
 		response.Settings[jevAdmissionSettingKey] = strconv.FormatBool(s.jevAutomationEnabled(jevAdmissionSettingKey, s.config.Tools.JevAdmission.Enabled))
 		response.Settings[jevToolsetsSettingKey] = strconv.FormatBool(s.jevAutomationEnabled(jevToolsetsSettingKey, s.config.Tools.JevToolsets.Enabled))
 		response.Settings[jevScreenshotsSettingKey] = strconv.FormatBool(s.jevAutomationEnabled(jevScreenshotsSettingKey, s.config.Tools.JevScreenshots.Enabled))
+		response.Settings[maxStepsSettingKey] = strconv.Itoa(s.effectiveMaxSteps())
 	}
 	return response
 }

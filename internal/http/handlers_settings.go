@@ -62,6 +62,17 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	maxSteps := 0
+	if raw, ok := req.Settings[maxStepsSettingKey]; ok {
+		parsed, err := parseMaxStepsSetting(raw)
+		if err != nil {
+			s.errorResponse(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		maxSteps = parsed
+		delete(req.Settings, maxStepsSettingKey)
+	}
+
 	previousSettings, err := s.store.GetSettings()
 	if err != nil {
 		s.errorResponse(w, http.StatusInternalServerError, "Failed to load existing settings: "+err.Error())
@@ -98,6 +109,13 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	if err := s.saveSettingsWithSessionSummaryPrompt(req.Settings, nextCustomEnv); err != nil {
 		s.errorResponse(w, http.StatusInternalServerError, "Failed to save settings: "+err.Error())
 		return
+	}
+
+	if maxSteps > 0 {
+		if err := s.saveMaxSteps(maxSteps); err != nil {
+			s.errorResponse(w, http.StatusInternalServerError, "Failed to save max steps: "+err.Error())
+			return
+		}
 	}
 
 	syncCustomEnvToEnv(oldCustomEnv, nextCustomEnv)

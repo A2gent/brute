@@ -95,3 +95,43 @@ func TestMultiTurnResultWithoutPerTurnUsageHasUnknownContext(t *testing.T) {
 		})
 	}
 }
+
+func TestStreamEmitsCumulativeUsageBeforeResult(t *testing.T) {
+	var emitted []llm.TokenUsage
+	p := newStreamProcessor(func(ev llm.StreamEvent) error {
+		if ev.Type == llm.StreamEventUsage {
+			emitted = append(emitted, ev.Usage)
+		}
+		return nil
+	})
+	lines := []string{
+		`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","usage":{"input_tokens":20,"cache_creation_input_tokens":1000,"output_tokens":1}}}}`,
+		`{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":30}}}`,
+		`{"type":"assistant","message":{"id":"m1","role":"assistant","usage":{"input_tokens":20,"cache_creation_input_tokens":1000,"output_tokens":1}}}`,
+		`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m2","usage":{"input_tokens":10,"cache_read_input_tokens":1000,"cache_creation_input_tokens":200,"output_tokens":1}}}}`,
+		`{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":40}}}`,
+	}
+	for _, line := range lines {
+		var event cliStreamEnvelope
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.handleEnvelope(event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []llm.TokenUsage{
+		{InputTokens: 1020, OutputTokens: 1, ContextTokens: 1020},
+		{InputTokens: 1020, OutputTokens: 30, ContextTokens: 1020},
+		{InputTokens: 2230, CachedInputTokens: 1000, OutputTokens: 31, ContextTokens: 1210},
+		{InputTokens: 2230, CachedInputTokens: 1000, OutputTokens: 70, ContextTokens: 1210},
+	}
+	if len(emitted) != len(want) {
+		t.Fatalf("emitted = %+v, want %+v", emitted, want)
+	}
+	for i := range want {
+		if emitted[i] != want[i] {
+			t.Fatalf("emitted[%d] = %+v, want %+v", i, emitted[i], want[i])
+		}
+	}
+}

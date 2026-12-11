@@ -336,17 +336,33 @@ func TestSessionToResponseIncludesRuntimeMessageMetadata(t *testing.T) {
 	}
 }
 
-func TestSessionInputOutputTokensIncludesProvisionalOutput(t *testing.T) {
-	sess := &session.Session{Metadata: map[string]interface{}{
-		"total_input_tokens":        float64(10),
-		"total_output_tokens":       float64(5),
-		"provisional_output_tokens": float64(3),
+func TestSessionTokensIncludeProvisionalUsage(t *testing.T) {
+	sess := &session.Session{ID: "s1", Metadata: map[string]interface{}{
+		"total_input_tokens":              float64(10),
+		"total_output_tokens":             float64(5),
+		"total_cached_input_tokens":       float64(4),
+		"billed_input_tokens":             float64(20),
+		"provisional_input_tokens":        float64(7),
+		"provisional_output_tokens":       float64(3),
+		"provisional_cached_input_tokens": float64(2),
+		"provisional_billed_input_tokens": float64(30),
 	}}
 	input, output := sessionInputOutputTokens(sess)
-	if input != 10 || output != 8 {
-		t.Fatalf("got input=%d output=%d, want 10 and 8", input, output)
+	if input != 17 || output != 8 {
+		t.Fatalf("got input=%d output=%d, want 17 and 8", input, output)
 	}
-	if total := sessionTotalTokens(sess); total != 18 {
-		t.Fatalf("total = %d, want 18", total)
+	if total := sessionTotalTokens(sess); total != 25 {
+		t.Fatalf("total = %d, want 25", total)
+	}
+	item := (&Server{}).sessionListItem(sess)
+	if item.TotalTokens != 25 || item.CachedInputTokens != 6 || item.BilledInputTokens != 50 {
+		t.Fatalf("row with in-flight usage = total %d cached %d billed %d", item.TotalTokens, item.CachedInputTokens, item.BilledInputTokens)
+	}
+	for _, key := range []string{"provisional_input_tokens", "provisional_output_tokens", "provisional_cached_input_tokens", "provisional_billed_input_tokens"} {
+		delete(sess.Metadata, key)
+	}
+	item = (&Server{}).sessionListItem(sess)
+	if item.TotalTokens != 15 || item.CachedInputTokens != 4 || item.BilledInputTokens != 20 {
+		t.Fatalf("row after completion = total %d cached %d billed %d", item.TotalTokens, item.CachedInputTokens, item.BilledInputTokens)
 	}
 }

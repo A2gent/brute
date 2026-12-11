@@ -597,6 +597,9 @@ func (a *Agent) callLLM(ctx context.Context, sess *session.Session, request *llm
 		if ev.Type == llm.StreamEventContentDelta {
 			provisional.add(ev.ContentDelta)
 		}
+		if ev.Type == llm.StreamEventUsage {
+			provisional.observeUsage(ev.Usage)
+		}
 		if onEvent == nil {
 			return nil
 		}

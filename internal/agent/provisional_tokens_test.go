@@ -96,3 +96,57 @@ func TestProvisionalOutputTokensPersistsThrottled(t *testing.T) {
 		t.Fatal("provisional persisted after clear")
 	}
 }
+
+func TestCallLLMProvisionalUsageMatchesPersistedTotalsAndIsCleared(t *testing.T) {
+	sm, sess := newProvisionalTestSession(t)
+	metadataSetFloat(sess, metadataCurrentContextTokens, 1000)
+	final := llm.TokenUsage{InputTokens: 2600, CachedInputTokens: 900, OutputTokens: 70, ContextTokens: 1400}
+	mock := &mockStreamingLLM{
+		streamEvents: []llm.StreamEvent{
+			{Type: llm.StreamEventUsage, Usage: llm.TokenUsage{InputTokens: 1200, OutputTokens: 30, ContextTokens: 1200}},
+			{Type: llm.StreamEventUsage, Usage: final},
+			{Type: llm.StreamEventContentDelta, ContentDelta: "x"},
+		},
+		response: &llm.ChatResponse{Content: "x", Usage: final},
+	}
+	ag := New(Config{}, mock, nil, sm)
+
+	live := map[string]interface{}{}
+	persistedInput := 0.0
+	if _, _, err := ag.callLLM(context.Background(), sess, &llm.ChatRequest{}, 1, func(Event) {
+		for key, value := range sess.Metadata {
+			live[key] = value
+		}
+		persisted, err := sm.Get(sess.ID)
+		if err != nil {
+			t.Fatalf("get: %v", err)
+		}
+		persistedInput = metadataFloat(persisted.Metadata, metadataProvisionalInputTokens)
+	}); err != nil {
+		t.Fatalf("callLLM: %v", err)
+	}
+	if persistedInput != 200 {
+		t.Fatalf("persisted provisional input during stream = %v, want 200 (second usage throttled)", persistedInput)
+	}
+	if after, err := sm.Get(sess.ID); err != nil || metadataFloat(after.Metadata, metadataProvisionalInputTokens) != 0 {
+		t.Fatalf("provisional input persisted after completion: %v", err)
+	}
+	for key, want := range map[string]float64{
+		metadataProvisionalInputTokens:  400,
+		metadataProvisionalOutputTokens: 70,
+		metadataProvisionalCachedTokens: 900,
+		metadataProvisionalBilledTokens: 2600,
+	} {
+		if got := metadataFloat(live, key); got != want {
+			t.Fatalf("%s during stream = %v, want %v", key, got, want)
+		}
+		if _, ok := sess.Metadata[key]; ok {
+			t.Fatalf("%s left after completion", key)
+		}
+	}
+
+	ag.addTokenUsageMetadata(sess, final)
+	if in, out := metadataFloat(sess.Metadata, metadataTotalInputTokens), metadataFloat(sess.Metadata, metadataTotalOutputTokens); in != 400 || out != 70 {
+		t.Fatalf("persisted totals = %v/%v, want 400/70 (same as provisional)", in, out)
+	}
+}

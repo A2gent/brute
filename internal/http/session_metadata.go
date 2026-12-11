@@ -460,7 +460,7 @@ func sessionTotalTokens(sess *session.Session) int {
 	if sess == nil || sess.Metadata == nil {
 		return 0
 	}
-	input := metadataNumber(sess.Metadata, "total_input_tokens")
+	input := metadataNumber(sess.Metadata, "total_input_tokens") + metadataNumber(sess.Metadata, "provisional_input_tokens")
 	output := metadataNumber(sess.Metadata, "total_output_tokens") + metadataNumber(sess.Metadata, "provisional_output_tokens")
 	total := int(input + output)
 	if total < 0 {
@@ -473,7 +473,7 @@ func sessionInputOutputTokens(sess *session.Session) (int, int) {
 	if sess == nil || sess.Metadata == nil {
 		return 0, 0
 	}
-	input := int(metadataNumber(sess.Metadata, "total_input_tokens"))
+	input := int(metadataNumber(sess.Metadata, "total_input_tokens") + metadataNumber(sess.Metadata, "provisional_input_tokens"))
 	output := int(metadataNumber(sess.Metadata, "total_output_tokens") + metadataNumber(sess.Metadata, "provisional_output_tokens"))
 	if input < 0 {
 		input = 0
@@ -488,7 +488,7 @@ func storageSessionTotalTokens(sess *storage.Session) int {
 	if sess == nil || sess.Metadata == nil {
 		return 0
 	}
-	input := metadataNumber(sess.Metadata, "total_input_tokens")
+	input := metadataNumber(sess.Metadata, "total_input_tokens") + metadataNumber(sess.Metadata, "provisional_input_tokens")
 	output := metadataNumber(sess.Metadata, "total_output_tokens") + metadataNumber(sess.Metadata, "provisional_output_tokens")
 	total := int(input + output)
 	if total < 0 {

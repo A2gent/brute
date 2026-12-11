@@ -21,6 +21,7 @@ type streamProcessor struct {
 	onEvent               func(llm.StreamEvent) error
 	content               strings.Builder
 	usage                 llm.TokenUsage
+	live                  liveUsage
 	stopReason            string
 	providerSessionCursor string
 	finalResult           cliResult
@@ -101,15 +102,24 @@ func (p *streamProcessor) handleSystem(event cliStreamEnvelope) error {
 
 func (p *streamProcessor) handleStreamEvent(event cliStreamEnvelope) error {
 	stream := event.Event
+	if stream.Type == "message_start" {
+		p.live.startMessage(stream.Message.ID)
+	}
 	if stream.Message.Usage != nil {
 		usage := usageFromRaw(stream.Message.Usage)
 		p.usage = mergeUsage(p.usage, usage)
+		p.live.observe(usage)
 		if usage.InputTokens > 0 {
 			p.usage.ContextTokens = usage.InputTokens
 		}
 	}
 	if stream.Usage != nil {
-		p.usage = mergeUsage(p.usage, usageFromRaw(stream.Usage))
+		usage := usageFromRaw(stream.Usage)
+		p.usage = mergeUsage(p.usage, usage)
+		p.live.observe(usage)
+	}
+	if err := p.emitLiveUsage(); err != nil {
+		return err
 	}
 	if stream.Delta.StopReason != "" {
 		p.stopReason = stream.Delta.StopReason
@@ -235,8 +245,15 @@ func (p *streamProcessor) handleAssistant(event cliStreamEnvelope) error {
 	if message.Usage != nil {
 		usage := usageFromRaw(message.Usage)
 		p.usage = mergeUsage(p.usage, usage)
+		if message.ID == "" || message.ID != p.live.messageID {
+			p.live.startMessage(message.ID)
+		}
+		p.live.observe(usage)
 		if usage.InputTokens > 0 {
 			p.usage.ContextTokens = usage.InputTokens
+		}
+		if err := p.emitLiveUsage(); err != nil {
+			return err
 		}
 	}
 	if message.StopReason != "" {

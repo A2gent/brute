@@ -70,6 +70,9 @@ const (
 	metadataTotalInputTokens        = "total_input_tokens"
 	metadataTotalOutputTokens       = "total_output_tokens"
 	metadataProvisionalOutputTokens = "provisional_output_tokens"
+	metadataProvisionalInputTokens  = "provisional_input_tokens"
+	metadataProvisionalCachedTokens = "provisional_cached_input_tokens"
+	metadataProvisionalBilledTokens = "provisional_billed_input_tokens"
 	metadataTotalCachedTokens       = "total_cached_input_tokens"
 	metadataTotalReasoningTokens    = "total_reasoning_tokens"
 	// Billed totals sum the raw per-request input as charged by the provider,

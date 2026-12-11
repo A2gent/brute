@@ -1,5 +1,7 @@
 package http
 
+import "github.com/A2gent/brute/internal/session"
+
 // isLiveTurnEvent reports whether an event carries in-flight turn content that is
 // not persisted until the turn ends (streamed text and native runtime tool events).
 func isLiveTurnEvent(event ChatStreamEvent) bool {
@@ -112,9 +114,13 @@ func (s *Server) publishSessionEvent(sessionID string, event ChatStreamEvent) {
 	s.publishSessionCatalogNotifications(sessionID, event)
 
 	s.sessionEventsMu.Lock()
-	defer s.sessionEventsMu.Unlock()
 	s.bufferLiveTurnEvent(sessionID, event)
+	toolCallsChanged := s.trackLiveToolCalls(sessionID, event)
 	for _, sub := range s.sessionEventSubs[sessionID] {
 		sub.enqueue(event)
+	}
+	s.sessionEventsMu.Unlock()
+	if toolCallsChanged && s.sessionManager != nil {
+		s.scheduleCatalogUpdate(session.Change{Kind: session.ChangeUpdated, ID: sessionID})
 	}
 }

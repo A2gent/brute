@@ -335,3 +335,18 @@ func TestSessionToResponseIncludesRuntimeMessageMetadata(t *testing.T) {
 		t.Fatalf("runtime_cost = %#v", md["runtime_cost"])
 	}
 }
+
+func TestSessionInputOutputTokensIncludesProvisionalOutput(t *testing.T) {
+	sess := &session.Session{Metadata: map[string]interface{}{
+		"total_input_tokens":        float64(10),
+		"total_output_tokens":       float64(5),
+		"provisional_output_tokens": float64(3),
+	}}
+	input, output := sessionInputOutputTokens(sess)
+	if input != 10 || output != 8 {
+		t.Fatalf("got input=%d output=%d, want 10 and 8", input, output)
+	}
+	if total := sessionTotalTokens(sess); total != 18 {
+		t.Fatalf("total = %d, want 18", total)
+	}
+}

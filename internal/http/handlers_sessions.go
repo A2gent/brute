@@ -186,6 +186,7 @@ func (s *Server) sessionListItem(sess *session.Session) SessionListItem {
 		BilledInputTokens:  int(metadataNumber(sess.Metadata, "billed_input_tokens")),
 		RunDurationSeconds: sessionRunDurationSeconds(sess.CreatedAt, sess.UpdatedAt, string(sess.Status)),
 		TaskProgress:       sess.TaskProgress,
+		ToolCallCount:      s.sessionToolCallCount(sess),
 		PromptCache:        sessionPromptCache(sess, s.config),
 		CreatedAt:          sess.CreatedAt,
 		UpdatedAt:          sess.UpdatedAt,

@@ -21,6 +21,7 @@ const directAgentChildCallTimeout = 10 * time.Second
 // the parent while the run was active were overwritten by the final Save.
 func (s *Server) runDirectAgentTurn(ctx context.Context, sess *session.Session, task string, onEvent func(ChatStreamEvent)) (ChatResponse, error) {
 	var question *session.QuestionData
+	defer s.beginDirectAgentToolCalls(sess.ID)()
 	resp, err := s.runDirectAgentSession(ctx, sess, task, func(event ChatStreamEvent) {
 		// The child's input_required event carries the child transcript; the
 		// parent publishes its own once the mirrored question is saved.

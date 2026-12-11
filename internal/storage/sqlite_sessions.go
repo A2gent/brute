@@ -232,6 +232,14 @@ func (s *SQLiteStore) GetSessionPageForDisplay(id string, limit int, before stri
 	return row, hasMore, nil
 }
 
+const sessionToolCallCountSQL = `CASE WHEN sessions.status IN ('running', 'waiting_external') THEN (
+	SELECT COALESCE(SUM(
+		CASE WHEN json_valid(messages.tool_calls) THEN json_array_length(messages.tool_calls) ELSE 0 END +
+		CASE WHEN instr(messages.metadata, '"runtime_tools"') > 0 AND json_valid(messages.metadata) AND json_type(messages.metadata, '$.runtime_tools') = 'object'
+			THEN (SELECT COUNT(*) FROM json_each(messages.metadata, '$.runtime_tools')) ELSE 0 END
+	), 0) FROM messages WHERE messages.session_id = sessions.id
+) ELSE 0 END`
+
 // Metadata is authoritative; filter legacy imports without reading stale projections.
 const displaySessionMetadataSQL = "CASE WHEN json_valid(metadata) THEN json_remove(metadata, '$.context_compression_store', '$.system_prompt_snapshot') ELSE metadata END"
 
@@ -246,9 +254,9 @@ func (s *SQLiteStore) getSession(id, metadataSQL string, includeMessages bool, l
 	var taskProgress sql.NullString
 
 	err := s.sessionReader().QueryRow(`
-		SELECT id, agent_id, parent_id, job_id, project_id, title, summary, status, `+metadataSQL+`, task_progress, created_at, updated_at
+		SELECT id, agent_id, parent_id, job_id, project_id, title, summary, status, `+metadataSQL+`, task_progress, `+sessionToolCallCountSQL+`, created_at, updated_at
 		FROM sessions WHERE id = ?
-	`, id).Scan(&sess.ID, &sess.AgentID, &parentID, &jobID, &projectID, &title, &summary, &sess.Status, &metadata, &taskProgress, &sess.CreatedAt, &sess.UpdatedAt)
+	`, id).Scan(&sess.ID, &sess.AgentID, &parentID, &jobID, &projectID, &title, &summary, &sess.Status, &metadata, &taskProgress, &sess.ToolCallCount, &sess.CreatedAt, &sess.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return nil, fmt.Errorf("session not found: %s", id)
 	}
@@ -423,7 +431,7 @@ func (s *SQLiteStore) listSessionRows(metadataSQL, projectID, relatedTo string) 
 		args = append(args, relatedTo, relatedTo)
 	}
 	rows, err := s.sessionReader().Query(`
-		SELECT id, agent_id, parent_id, job_id, project_id, title, summary, status, `+metadataSQL+`, task_progress, created_at, updated_at
+		SELECT id, agent_id, parent_id, job_id, project_id, title, summary, status, `+metadataSQL+`, task_progress, `+sessionToolCallCountSQL+`, created_at, updated_at
 		FROM sessions`+where+`
 		ORDER BY created_at DESC
 	`, args...)
@@ -441,7 +449,7 @@ func (s *SQLiteStore) listSessionRows(metadataSQL, projectID, relatedTo string) 
 		var metadata sql.NullString
 		var taskProgress sql.NullString
 
-		err := rows.Scan(&sess.ID, &sess.AgentID, &parentID, &jobID, &projectID, &title, &summary, &sess.Status, &metadata, &taskProgress, &sess.CreatedAt, &sess.UpdatedAt)
+		err := rows.Scan(&sess.ID, &sess.AgentID, &parentID, &jobID, &projectID, &title, &summary, &sess.Status, &metadata, &taskProgress, &sess.ToolCallCount, &sess.CreatedAt, &sess.UpdatedAt)
 		if err != nil {
 			return nil, err
 		}

@@ -67,10 +67,11 @@ const (
 )
 
 const (
-	metadataTotalInputTokens     = "total_input_tokens"
-	metadataTotalOutputTokens    = "total_output_tokens"
-	metadataTotalCachedTokens    = "total_cached_input_tokens"
-	metadataTotalReasoningTokens = "total_reasoning_tokens"
+	metadataTotalInputTokens        = "total_input_tokens"
+	metadataTotalOutputTokens       = "total_output_tokens"
+	metadataProvisionalOutputTokens = "provisional_output_tokens"
+	metadataTotalCachedTokens       = "total_cached_input_tokens"
+	metadataTotalReasoningTokens    = "total_reasoning_tokens"
 	// Billed totals sum the raw per-request input as charged by the provider,
 	// unlike total_input_tokens which only tracks context-growth deltas.
 	metadataBilledInputTokens              = "billed_input_tokens"

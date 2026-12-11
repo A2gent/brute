@@ -103,6 +103,7 @@ type SessionResponse struct {
 	ModelContextWindow     int                          `json:"model_context_window"`
 	RunDurationSeconds     int64                        `json:"run_duration_seconds"`
 	TaskProgress           string                       `json:"task_progress,omitempty"`
+	ToolCallCount          int                          `json:"tool_call_count,omitempty"`
 	ProviderFailures       []ProviderFailurePayload     `json:"provider_failures,omitempty"`
 	PromptCache            *PromptCachePayload          `json:"prompt_cache,omitempty"`
 	LLMLatency             *LLMLatencyPayload           `json:"llm_latency,omitempty"`
@@ -389,6 +390,7 @@ type SessionListItem struct {
 	BilledInputTokens  int                    `json:"billed_input_tokens,omitempty"`
 	RunDurationSeconds int64                  `json:"run_duration_seconds"`
 	TaskProgress       string                 `json:"task_progress,omitempty"`
+	ToolCallCount      int                    `json:"tool_call_count,omitempty"`
 	PromptCache        *PromptCachePayload    `json:"prompt_cache,omitempty"`
 	CreatedAt          time.Time              `json:"created_at"`
 	UpdatedAt          time.Time              `json:"updated_at"`

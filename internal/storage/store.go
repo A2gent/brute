@@ -7,19 +7,20 @@ import (
 
 // Session represents a stored session (storage layer copy to avoid import cycle)
 type Session struct {
-	ID           string
-	AgentID      string
-	ParentID     *string
-	JobID        *string // Associated recurring job (nil for regular sessions)
-	ProjectID    *string // Associated project (nil for ungrouped sessions)
-	Title        string
-	Summary      string // Concise one-sentence label for dense session lists.
-	Status       string
-	Messages     []Message
-	Metadata     map[string]interface{}
-	TaskProgress string // Temporary task planning and progress tracking
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ID            string
+	AgentID       string
+	ParentID      *string
+	JobID         *string // Associated recurring job (nil for regular sessions)
+	ProjectID     *string // Associated project (nil for ungrouped sessions)
+	Title         string
+	Summary       string // Concise one-sentence label for dense session lists.
+	Status        string
+	Messages      []Message
+	Metadata      map[string]interface{}
+	TaskProgress  string // Temporary task planning and progress tracking
+	ToolCallCount int
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 
 	// Messages holds only part of the transcript (lists, summaries, pages), so a
 	// save must not treat absent messages as removed.

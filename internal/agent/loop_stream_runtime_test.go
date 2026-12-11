@@ -61,7 +61,7 @@ func TestCallLLMForwardsStructuredRuntimeEventsUnchanged(t *testing.T) {
 	ag := New(Config{}, mock, nil, nil)
 
 	var got []Event
-	_, _, err := ag.callLLM(context.Background(), &llm.ChatRequest{}, 3, func(ev Event) {
+	_, _, err := ag.callLLM(context.Background(), nil, &llm.ChatRequest{}, 3, func(ev Event) {
 		got = append(got, ev)
 	})
 	if err != nil {
@@ -141,7 +141,7 @@ func TestCallLLMAccumulatorObservesWithoutOnEvent(t *testing.T) {
 	}
 	ag := New(Config{}, mock, nil, nil)
 
-	_, acc, err := ag.callLLM(context.Background(), &llm.ChatRequest{}, 1, nil)
+	_, acc, err := ag.callLLM(context.Background(), nil, &llm.ChatRequest{}, 1, nil)
 	if err != nil {
 		t.Fatalf("callLLM returned error: %v", err)
 	}

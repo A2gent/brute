@@ -40,6 +40,7 @@ type Session struct {
 	Messages        []Message              `json:"messages"`
 	Metadata        map[string]interface{} `json:"metadata,omitempty"`
 	TaskProgress    string                 `json:"task_progress,omitempty"` // Temporary task planning and progress tracking
+	ToolCallCount   int                    `json:"-"`
 	CreatedAt       time.Time              `json:"created_at"`
 	UpdatedAt       time.Time              `json:"updated_at"`
 }
@@ -290,6 +291,23 @@ func (s *Session) storageState() *storage.Session {
 	}
 }
 
+func (s *Session) ToolCallTotal() int {
+	if s.messagesPartial {
+		return s.ToolCallCount
+	}
+	total := 0
+	for _, msg := range s.Messages {
+		total += len(msg.ToolCalls)
+		switch tools := msg.Metadata["runtime_tools"].(type) {
+		case map[string]interface{}:
+			total += len(tools)
+		case map[string]map[string]interface{}:
+			total += len(tools)
+		}
+	}
+	return total
+}
+
 // FromStorage creates a Session from storage format
 func FromStorage(ss *storage.Session) *Session {
 	messages := make([]Message, len(ss.Messages))
@@ -315,19 +333,20 @@ func FromStorage(ss *storage.Session) *Session {
 	}
 
 	return &Session{
-		ID:           ss.ID,
-		AgentID:      ss.AgentID,
-		ParentID:     ss.ParentID,
-		JobID:        ss.JobID,
-		ProjectID:    ss.ProjectID,
-		Title:        ss.Title,
-		Summary:      ss.Summary,
-		Status:       Status(ss.Status),
-		Messages:     messages,
-		Metadata:     ss.Metadata,
-		TaskProgress: ss.TaskProgress,
-		CreatedAt:    ss.CreatedAt,
-		UpdatedAt:    ss.UpdatedAt,
+		ID:            ss.ID,
+		AgentID:       ss.AgentID,
+		ParentID:      ss.ParentID,
+		JobID:         ss.JobID,
+		ProjectID:     ss.ProjectID,
+		Title:         ss.Title,
+		Summary:       ss.Summary,
+		Status:        Status(ss.Status),
+		Messages:      messages,
+		Metadata:      ss.Metadata,
+		TaskProgress:  ss.TaskProgress,
+		ToolCallCount: ss.ToolCallCount,
+		CreatedAt:     ss.CreatedAt,
+		UpdatedAt:     ss.UpdatedAt,
 
 		messagesPartial: ss.MessagesPartial,
 	}

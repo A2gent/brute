@@ -38,7 +38,8 @@ func (t *SessionTaskProgressTool) Description() string {
 		`Format: "- [ ] Task name" (pending) or "- [x] Task name" (completed). ` +
 		`Use 2-space indent for sub-tasks. ` +
 		`Example: "- [x] Step 1\n  - [ ] Sub-task 1.1\n- [ ] Step 2". ` +
-		`Actions: get, set, append.`
+		`Actions: get, set, append. ` +
+		`For multi-step tasks call set early with the planned steps and mark each step [x] as it finishes; this drives the session progress bar in the UI.`
 }
 
 func (t *SessionTaskProgressTool) Schema() map[string]interface{} {

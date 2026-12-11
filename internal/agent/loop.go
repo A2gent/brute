@@ -134,7 +134,7 @@ func (a *Agent) loop(ctx context.Context, sess *session.Session, onEvent func(Ev
 
 		// Call LLM (streaming when supported)
 		llmStart := time.Now()
-		response, runtimeAcc, err := a.callLLM(ctx, request, step, onEvent)
+		response, runtimeAcc, err := a.callLLM(ctx, sess, request, step, onEvent)
 		llmCompleted := time.Now()
 		if err != nil {
 			var next *fallback.TransitionRequired
@@ -415,7 +415,7 @@ func (a *Agent) finalizeAfterStepLimit(ctx context.Context, sess *session.Sessio
 	})
 
 	llmStart := time.Now()
-	response, runtimeAcc, err := a.callLLM(ctx, request, step+1, onEvent)
+	response, runtimeAcc, err := a.callLLM(ctx, sess, request, step+1, onEvent)
 	llmCompleted := time.Now()
 	if err != nil {
 		message := fmt.Sprintf("Agent stopped after reaching maximum step limit (%d), and the finalization request failed: %v", a.config.MaxSteps, err)
@@ -563,7 +563,7 @@ func hasExternalWaitResult(results []session.ToolResult) bool {
 	return false
 }
 
-func (a *Agent) callLLM(ctx context.Context, request *llm.ChatRequest, step int, onEvent func(Event)) (*llm.ChatResponse, *runtimeObservabilityAccumulator, error) {
+func (a *Agent) callLLM(ctx context.Context, sess *session.Session, request *llm.ChatRequest, step int, onEvent func(Event)) (*llm.ChatResponse, *runtimeObservabilityAccumulator, error) {
 	turnID := uuid.NewString()
 	acc := newRuntimeObservabilityAccumulator(turnID, a.config.PersistRuntimeReasoning)
 
@@ -576,6 +576,9 @@ func (a *Agent) callLLM(ctx context.Context, request *llm.ChatRequest, step int,
 		}
 		return response, acc, err
 	}
+
+	provisional := newProvisionalOutputTokens(a.sessionManager, sess)
+	defer provisional.clear()
 
 	started := time.Now()
 	response, err := streamClient.ChatStream(ctx, request, func(ev llm.StreamEvent) error {
@@ -590,6 +593,9 @@ func (a *Agent) callLLM(ctx context.Context, request *llm.ChatRequest, step int,
 		}
 		if ev.Type == llm.StreamEventProviderTrace && (ev.Phase == "retrying" || ev.Phase == "provider_selected") {
 			acc.resetText()
+		}
+		if ev.Type == llm.StreamEventContentDelta {
+			provisional.add(ev.ContentDelta)
 		}
 		if onEvent == nil {
 			return nil

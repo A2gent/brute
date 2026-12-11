@@ -62,6 +62,7 @@ type Server struct {
 	sessionEventsMu          sync.Mutex
 	sessionEventSubs         map[string]map[chan ChatStreamEvent]*sessionEventSubscription
 	liveTurnEvents           map[string][]*bufferedStreamEvent // guarded by sessionEventsMu
+	liveToolCalls            map[string]*liveToolCallCount     // guarded by sessionEventsMu
 	sessionCatalogMu         sync.Mutex
 	sessionCatalog           *sessionCatalogHub
 	catalogUpdateMu          sync.Mutex

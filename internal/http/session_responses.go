@@ -113,6 +113,7 @@ func (s *Server) sessionToResponse(sess *session.Session) SessionResponse {
 		ModelContextWindow:     modelContextWindow,
 		RunDurationSeconds:     sessionRunDurationSeconds(sess.CreatedAt, sess.UpdatedAt, string(sess.Status)),
 		TaskProgress:           sess.TaskProgress,
+		ToolCallCount:          s.sessionToolCallCount(sess),
 		ProviderFailures:       sessionProviderFailures(sess.Metadata),
 		PromptCache:            sessionPromptCache(sess, s.config),
 		CreatedAt:              sess.CreatedAt,

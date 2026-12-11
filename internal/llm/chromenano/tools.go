@@ -17,17 +17,45 @@ const (
 )
 
 var (
-	toolCallPattern = regexp.MustCompile(`(?s)<tool_call\s+name="([^"]+)"\s*>(.*?)</tool_call>`)
-	argPattern      = regexp.MustCompile(`(?s)<arg\s+name="([^"]+)"\s*>(.*?)</arg>`)
-	finalPattern    = regexp.MustCompile(`(?s)<final>(.*?)</final>`)
-	fencePattern    = regexp.MustCompile("(?s)```[A-Za-z_]*[ \t]*\n?(.*?)```")
+	// Nano often swallows the opening "<" into a code fence (```tool_call name=..),
+	// so the bracket is optional and surrounding backticks belong to the call.
+	toolCallPattern  = regexp.MustCompile("(?s)`*<?tool_call\\s+name=\"([^\"]+)\"\\s*>(.*?)</tool_call>`*")
+	toolStartPattern = regexp.MustCompile("<|`+tool_call")
+	toolHoldPattern  = regexp.MustCompile("`+\\w*$")
+	argPattern       = regexp.MustCompile(`(?s)<arg\s+name="([^"]+)"\s*>(.*?)</arg>`)
+	finalPattern     = regexp.MustCompile(`(?s)<final>(.*?)</final>`)
+	fencePattern     = regexp.MustCompile("(?s)```[A-Za-z_]*[ \t]*\n?(.*?)```")
+	pyCallPattern    = regexp.MustCompile(`^(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w*)\(\s*`)
+	pyArgPattern     = regexp.MustCompile(`^([A-Za-z_]\w*)\s*=\s*('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|[^,)\s'"]+)\s*(?:,\s*|\)\s*)`)
+	pyEscapePattern  = regexp.MustCompile(`(?s)\\(.)`)
 )
 
 func ParseToolReply(text string, tools []llm.ToolDefinition) (string, []llm.ToolCall) {
+	schemas := toolSchemas(tools)
+	calls := parseXMLToolCalls(text, schemas)
+	if len(calls) > 0 {
+		return strings.TrimSpace(finalPattern.ReplaceAllString(toolCallPattern.ReplaceAllString(text, ""), "")), calls
+	}
+	for _, decode := range []toolCallDecoder{decodePythonToolCalls, decodeJSONToolCalls} {
+		if content, calls := parseFencedToolCalls(text, schemas, decode); len(calls) > 0 {
+			return content, calls
+		}
+	}
+	if match := finalPattern.FindStringSubmatch(text); match != nil {
+		return strings.TrimSpace(match[1]), nil
+	}
+	return strings.TrimSpace(text), nil
+}
+
+func toolSchemas(tools []llm.ToolDefinition) map[string]map[string]any {
 	schemas := make(map[string]map[string]any, len(tools))
 	for _, tool := range tools {
 		schemas[tool.Name] = propertySchemas(tool.InputSchema)
 	}
+	return schemas
+}
+
+func parseXMLToolCalls(text string, schemas map[string]map[string]any) []llm.ToolCall {
 	var calls []llm.ToolCall
 	for i, match := range toolCallPattern.FindAllStringSubmatch(text, -1) {
 		props, known := schemas[match[1]]
@@ -44,24 +72,58 @@ func ParseToolReply(text string, tools []llm.ToolDefinition) (string, []llm.Tool
 		}
 		calls = append(calls, llm.ToolCall{ID: fmt.Sprintf("nano_call_%d", i+1), Name: match[1], Input: string(input)})
 	}
-	if len(calls) > 0 {
-		return strings.TrimSpace(finalPattern.ReplaceAllString(toolCallPattern.ReplaceAllString(text, ""), "")), calls
+	return calls
+}
+
+type toolStream struct {
+	schemas map[string]map[string]any
+	emit    func(llm.StreamEvent) error
+	text    string
+	tagged  bool
+	shown   int
+	sent    int
+}
+
+func (s *toolStream) push(delta string) error {
+	s.text += delta
+	if !s.tagged {
+		end := len(s.text)
+		if loc := toolStartPattern.FindStringIndex(s.text[s.shown:]); loc != nil {
+			end, s.tagged = s.shown+loc[0], true
+		} else if loc := toolHoldPattern.FindStringIndex(s.text[s.shown:]); loc != nil {
+			end = s.shown + loc[0]
+		}
+		if end > s.shown {
+			if err := s.emit(llm.StreamEvent{Type: llm.StreamEventContentDelta, ContentDelta: s.text[s.shown:end]}); err != nil {
+				return err
+			}
+			s.shown = end
+		}
 	}
-	if content, calls := parseJSONToolCalls(text, schemas); len(calls) > 0 {
-		return content, calls
+	calls := parseXMLToolCalls(s.text, s.schemas)
+	if len(calls) == 0 {
+		_, calls = parseFencedToolCalls(s.text, s.schemas, decodePythonToolCalls)
 	}
-	if match := finalPattern.FindStringSubmatch(text); match != nil {
-		return strings.TrimSpace(match[1]), nil
+	for ; s.sent < len(calls); s.sent++ {
+		call := calls[s.sent]
+		event := llm.StreamEvent{Type: llm.StreamEventToolStarted, ToolCallIndex: s.sent, ToolCallID: call.ID, ToolCallName: call.Name}
+		if err := s.emit(event); err != nil {
+			return err
+		}
+		event.Type, event.ToolInputDelta = llm.StreamEventToolInputCompleted, call.Input
+		if err := s.emit(event); err != nil {
+			return err
+		}
 	}
-	return strings.TrimSpace(text), nil
+	return nil
 }
 
 // Nano sometimes ignores the XML format and answers with JSON, fenced
 // (```tool_call {"name":..,"arg":{..}}```) or bare, so accept that too.
-func parseJSONToolCalls(text string, schemas map[string]map[string]any) (string, []llm.ToolCall) {
+func parseFencedToolCalls(text string, schemas map[string]map[string]any, decode toolCallDecoder) (string, []llm.ToolCall) {
 	var calls []llm.ToolCall
 	content := fencePattern.ReplaceAllStringFunc(text, func(block string) string {
-		found := decodeJSONToolCalls(fencePattern.FindStringSubmatch(block)[1], schemas, len(calls))
+		found := decode(fencePattern.FindStringSubmatch(block)[1], schemas, len(calls))
 		if len(found) == 0 {
 			return block
 		}
@@ -69,12 +131,89 @@ func parseJSONToolCalls(text string, schemas map[string]map[string]any) (string,
 		return ""
 	})
 	if len(calls) == 0 {
-		calls = decodeJSONToolCalls(text, schemas, 0)
+		calls = decode(text, schemas, 0)
 		if len(calls) > 0 {
 			content = ""
 		}
 	}
 	return strings.TrimSpace(content), calls
+}
+
+type toolCallDecoder func(raw string, schemas map[string]map[string]any, offset int) []llm.ToolCall
+
+func decodePythonToolCalls(raw string, schemas map[string]map[string]any, offset int) []llm.ToolCall {
+	rest := strings.TrimSpace(raw)
+	var calls []llm.ToolCall
+	for rest != "" {
+		head := pyCallPattern.FindStringSubmatch(rest)
+		if head == nil {
+			return nil
+		}
+		rest = rest[len(head[0]):]
+		props, known := schemas[head[1]]
+		args := map[string]any{}
+		closed := strings.HasPrefix(rest, ")")
+		if closed {
+			rest = rest[1:]
+		}
+		for !closed {
+			arg := pyArgPattern.FindStringSubmatch(rest)
+			if arg == nil {
+				return nil
+			}
+			value, ok := pythonValue(arg[2], props[arg[1]])
+			if !ok {
+				return nil
+			}
+			args[arg[1]] = value
+			rest = rest[len(arg[0]):]
+			closed = strings.HasSuffix(strings.TrimSpace(arg[0]), ")")
+			if !closed && strings.HasPrefix(rest, ")") {
+				closed, rest = true, rest[1:]
+			}
+		}
+		rest = strings.TrimSpace(rest)
+		if !known {
+			continue
+		}
+		input, err := json.Marshal(args)
+		if err != nil {
+			continue
+		}
+		calls = append(calls, llm.ToolCall{ID: fmt.Sprintf("nano_call_%d", offset+len(calls)+1), Name: head[1], Input: string(input)})
+	}
+	return calls
+}
+
+func pythonValue(token string, schema any) (any, bool) {
+	if token[0] == '\'' || token[0] == '"' {
+		text := pyEscapePattern.ReplaceAllStringFunc(token[1:len(token)-1], func(escape string) string {
+			switch escape[1] {
+			case 'n':
+				return "\n"
+			case 't':
+				return "\t"
+			}
+			return escape[1:]
+		})
+		return coerceArg(text, schema), true
+	}
+	switch token {
+	case "True":
+		token = "true"
+	case "False":
+		token = "false"
+	case "None":
+		token = "null"
+	}
+	var literal any
+	if json.Unmarshal([]byte(token), &literal) != nil {
+		return nil, false
+	}
+	if value := coerceArg(token, schema); value != any(token) {
+		return value, true
+	}
+	return literal, true
 }
 
 func decodeJSONToolCalls(raw string, schemas map[string]map[string]any, offset int) []llm.ToolCall {
@@ -167,6 +306,7 @@ func toolInstructions(tools []llm.ToolDefinition) string {
 	var b strings.Builder
 	b.WriteString("You can call tools. To call one, reply only with:\n")
 	b.WriteString("<tool_call name=\"TOOL\"><arg name=\"ARG\">VALUE</arg></tool_call>\n")
+	b.WriteString("Never wrap tool_call in backticks or code fences. ")
 	b.WriteString("You may emit several tool_call blocks. Call a tool only if the task needs it. ")
 	b.WriteString("When no tool is needed or you are done, write your reply to the user as plain text without any tags.\nTools:\n")
 	for _, tool := range tools {

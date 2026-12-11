@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/A2gent/brute/internal/llm"
@@ -72,6 +73,96 @@ func TestClientChatStreamForwardsDeltas(t *testing.T) {
 	}
 	if streamed != "Hello" || resp.Content != "Hello" || transport.params["stream"] != true {
 		t.Fatalf("streamed=%q resp=%+v params=%#v", streamed, resp, transport.params)
+	}
+}
+
+func TestClientChatStreamEmitsToolEventsInsteadOfXML(t *testing.T) {
+	transport := &fakeTransport{
+		events: []string{
+			`{"type":"delta","text":"Reading. <tool_"}`,
+			`{"type":"delta","text":"call name=\"read\"><arg name=\"path\">a.go</arg>"}`,
+			`{"type":"delta","text":"</tool_call><tool_call name=\"unknown\"></tool_call>"}`,
+			`{"type":"delta","text":"<tool_call name=\"read\"><arg name=\"limit\">5</arg></tool_call>"}`,
+		},
+		result: `{"text":"Reading. <tool_call name=\"read\"><arg name=\"path\">a.go</arg></tool_call><tool_call name=\"unknown\"></tool_call><tool_call name=\"read\"><arg name=\"limit\">5</arg></tool_call>"}`,
+	}
+	tools := []llm.ToolDefinition{{Name: "read", InputSchema: map[string]any{
+		"properties": map[string]any{"path": map[string]any{"type": "string"}, "limit": map[string]any{"type": "integer"}},
+	}}}
+	var streamed string
+	var events []llm.StreamEvent
+	resp, err := NewClient(transport, "").ChatStream(context.Background(), &llm.ChatRequest{
+		Messages: []llm.Message{{Role: "user", Content: "read a.go"}},
+		Tools:    tools,
+	}, func(event llm.StreamEvent) error {
+		if event.Type == llm.StreamEventContentDelta {
+			streamed += event.ContentDelta
+		} else {
+			events = append(events, event)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if streamed != "Reading. " {
+		t.Fatalf("unexpected content deltas: %q", streamed)
+	}
+	wantContent, wantCalls := ParseToolReply(`Reading. <tool_call name="read"><arg name="path">a.go</arg></tool_call><tool_call name="unknown"></tool_call><tool_call name="read"><arg name="limit">5</arg></tool_call>`, tools)
+	if resp.Content != wantContent || resp.StopReason != "tool_use" || len(resp.ToolCalls) != 2 || len(wantCalls) != 2 {
+		t.Fatalf("unexpected response: %+v", resp)
+	}
+	if len(events) != 4 {
+		t.Fatalf("expected 4 tool events, got %+v", events)
+	}
+	for i, call := range resp.ToolCalls {
+		if call != wantCalls[i] {
+			t.Fatalf("tool call %d changed: %+v", i, call)
+		}
+		started, completed := events[2*i], events[2*i+1]
+		if started.Type != llm.StreamEventToolStarted || started.ToolCallIndex != i || started.ToolCallID != call.ID || started.ToolCallName != call.Name {
+			t.Fatalf("unexpected started event: %+v", started)
+		}
+		if completed.Type != llm.StreamEventToolInputCompleted || completed.ToolCallID != call.ID || completed.ToolCallName != call.Name || completed.ToolInputDelta != call.Input {
+			t.Fatalf("unexpected completed event: %+v", completed)
+		}
+	}
+	if resp.ToolCalls[0].ID != "nano_call_1" || resp.ToolCalls[1].ID != "nano_call_3" || resp.ToolCalls[1].Input != `{"limit":5}` {
+		t.Fatalf("unexpected tool calls: %+v", resp.ToolCalls)
+	}
+}
+
+func TestClientChatStreamEmitsToolEventsForPythonCall(t *testing.T) {
+	reply := "```tool_code\nfind_files(max_depth=2, filepath='/tmp/x')\n```"
+	transport := &fakeTransport{
+		events: []string{
+			`{"type":"delta","text":"` + "```tool_code" + `\nfind_files(max_depth=2, "}`,
+			`{"type":"delta","text":"filepath='/tmp/x')\n` + "```" + `"}`,
+		},
+		result: `{"text":"` + strings.ReplaceAll(reply, "\n", `\n`) + `"}`,
+	}
+	var events []llm.StreamEvent
+	resp, err := NewClient(transport, "").ChatStream(context.Background(), &llm.ChatRequest{
+		Messages: []llm.Message{{Role: "user", Content: "list"}},
+		Tools:    testTools,
+	}, func(event llm.StreamEvent) error {
+		if event.Type != llm.StreamEventContentDelta {
+			events = append(events, event)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Content != "" || resp.StopReason != "tool_use" || len(resp.ToolCalls) != 1 || len(events) != 2 {
+		t.Fatalf("unexpected response %+v events %+v", resp, events)
+	}
+	call := resp.ToolCalls[0]
+	if events[0].Type != llm.StreamEventToolStarted || events[0].ToolCallID != call.ID || events[0].ToolCallName != "find_files" {
+		t.Fatalf("unexpected started event: %+v", events[0])
+	}
+	if events[1].Type != llm.StreamEventToolInputCompleted || events[1].ToolInputDelta != `{"filepath":"/tmp/x","max_depth":2}` || events[1].ToolInputDelta != call.Input {
+		t.Fatalf("unexpected completed event: %+v", events[1])
 	}
 }
 

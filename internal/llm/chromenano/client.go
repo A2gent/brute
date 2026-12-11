@@ -88,12 +88,18 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 	var forward func(json.RawMessage)
 	var streamErr error
 	if onEvent != nil {
+		push := func(delta string) error {
+			return onEvent(llm.StreamEvent{Type: llm.StreamEventContentDelta, ContentDelta: delta})
+		}
+		if len(request.Tools) > 0 {
+			push = (&toolStream{schemas: toolSchemas(request.Tools), emit: onEvent}).push
+		}
 		forward = func(raw json.RawMessage) {
 			var event streamEvent
 			if streamErr != nil || json.Unmarshal(raw, &event) != nil || event.Type != "delta" || event.Text == "" {
 				return
 			}
-			streamErr = onEvent(llm.StreamEvent{Type: llm.StreamEventContentDelta, ContentDelta: event.Text})
+			streamErr = push(event.Text)
 		}
 	}
 	raw, err := c.transport.Call(ctx, ActionPrompt, params, forward)

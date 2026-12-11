@@ -17,6 +17,9 @@ var testTools = []llm.ToolDefinition{
 	{Name: "read", Description: "Read a file", InputSchema: map[string]any{
 		"properties": map[string]any{"path": map[string]any{"type": "string"}},
 	}},
+	{Name: "find_files", Description: "Find files", InputSchema: map[string]any{
+		"properties": map[string]any{"filepath": map[string]any{"type": "string"}, "max_depth": map[string]any{"type": "integer"}, "hidden": map[string]any{"type": "boolean"}},
+	}},
 }
 
 func TestParseToolReply(t *testing.T) {
@@ -30,6 +33,12 @@ func TestParseToolReply(t *testing.T) {
 			name:  "valid call with typed arg",
 			reply: `<tool_call name="bash"><arg name="command">ls -la</arg><arg name="timeout">30</arg></tool_call>`,
 			calls: []llm.ToolCall{{ID: "nano_call_1", Name: "bash", Input: `{"command":"ls -la","timeout":30}`}},
+		},
+		{
+			name:    "call fenced without opening bracket",
+			reply:   "I'll list files.\n\n```tool_call name=\"bash\"><arg name=\"command\">du -a</arg></tool_call>```",
+			content: "I'll list files.",
+			calls:   []llm.ToolCall{{ID: "nano_call_1", Name: "bash", Input: `{"command":"du -a"}`}},
 		},
 		{
 			name:    "final answer",
@@ -82,6 +91,35 @@ func TestParseToolReply(t *testing.T) {
 			name:    "fenced code that is not a call stays text",
 			reply:   "Example:\n```json\n{\"name\":\"x\"}\n```",
 			content: "Example:\n```json\n{\"name\":\"x\"}\n```",
+		},
+		{
+			name:  "fenced python call",
+			reply: "```tool_code\nfind_files(max_depth=2, filepath='/Users/artjomkurapov/git/rebel-reval')\n```",
+			calls: []llm.ToolCall{{ID: "nano_call_1", Name: "find_files", Input: `{"filepath":"/Users/artjomkurapov/git/rebel-reval","max_depth":2}`}},
+		},
+		{
+			name:  "bare python call with literals",
+			reply: `find_files(filepath="a b, (c)", hidden=True, max_depth=3, extra=None, ratio=1.5)`,
+			calls: []llm.ToolCall{{ID: "nano_call_1", Name: "find_files", Input: `{"extra":null,"filepath":"a b, (c)","hidden":true,"max_depth":3,"ratio":1.5}`}},
+		},
+		{
+			name:    "python calls with text and escapes",
+			reply:   "Looking.\n```\ndefault_api.read(path='it\\'s.go')\nbash(command=\"ls\")\n```",
+			content: "Looking.",
+			calls: []llm.ToolCall{
+				{ID: "nano_call_1", Name: "read", Input: `{"path":"it's.go"}`},
+				{ID: "nano_call_2", Name: "bash", Input: `{"command":"ls"}`},
+			},
+		},
+		{
+			name:    "python call of unknown tool ignored",
+			reply:   "```tool_code\nnope(x=1)\n```",
+			content: "```tool_code\nnope(x=1)\n```",
+		},
+		{
+			name:    "text mentioning a call stays text",
+			reply:   "You can run read(path='a.go') to see it.",
+			content: "You can run read(path='a.go') to see it.",
 		},
 		{
 			name:    "text with call",
@@ -159,5 +197,27 @@ func TestToolHistoryRendersCallsAndResults(t *testing.T) {
 	})
 	if got[2].Content != `<tool_call name="read"><arg name="path">a</arg></tool_call>` || got[3].Content != "Tool result (read):\ndata" {
 		t.Fatalf("unexpected history %+v", got)
+	}
+}
+
+func TestToolStreamHidesFencedCall(t *testing.T) {
+	var shown string
+	var started int
+	stream := &toolStream{schemas: toolSchemas(testTools), emit: func(event llm.StreamEvent) error {
+		switch event.Type {
+		case llm.StreamEventContentDelta:
+			shown += event.ContentDelta
+		case llm.StreamEventToolStarted:
+			started++
+		}
+		return nil
+	}}
+	for _, delta := range []string{"Use `du` here.\n", "``", "`tool", "_call name=\"bash\">", "<arg name=\"command\">du -a</arg></tool_call>```"} {
+		if err := stream.push(delta); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if shown != "Use `du` here.\n" || started != 1 {
+		t.Fatalf("shown=%q started=%d", shown, started)
 	}
 }

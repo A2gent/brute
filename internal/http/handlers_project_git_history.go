@@ -193,6 +193,19 @@ func (s *Server) handleProjectGitHistory(w http.ResponseWriter, r *http.Request)
 		currentBranch = strings.TrimSpace(value)
 	}
 
+	if _, headErr := runGitCommand(targetRepoRoot, "rev-parse", "--verify", "--quiet", "HEAD"); headErr != nil {
+		if value, symErr := runGitCommand(targetRepoRoot, "symbolic-ref", "--short", "HEAD"); symErr == nil {
+			currentBranch = strings.TrimSpace(value)
+		}
+		s.jsonResponse(w, http.StatusOK, ProjectGitHistoryResponse{
+			RootFolder:    targetRepoRoot,
+			CurrentBranch: currentBranch,
+			Branches:      []ProjectGitBranch{},
+			Commits:       []ProjectGitHistoryCommit{},
+		})
+		return
+	}
+
 	branches, err := buildProjectGitBranches(targetRepoRoot, currentBranch)
 	if err != nil {
 		s.errorResponse(w, http.StatusBadRequest, "Failed to read git branches: "+err.Error())

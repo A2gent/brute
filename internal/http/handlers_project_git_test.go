@@ -1,6 +1,7 @@
 package http
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -141,5 +142,32 @@ func TestHandleProjectGitPushForceWithLease(t *testing.T) {
 
 	if rec := pushRequest(`{"force_with_lease":true}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected stale lease to reject push, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestHandleProjectGitHistoryEmptyRepositoryReturnsNoCommits(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git binary is not available")
+	}
+
+	server, projectID, repoDir := newProjectFileTestServer(t)
+	runGitForMindTest(t, repoDir, "init")
+
+	req := httptest.NewRequest(http.MethodGet, "/projects/git/history?projectID="+url.QueryEscape(projectID), nil)
+	rec := httptest.NewRecorder()
+	server.router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected empty repository history to succeed, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var resp ProjectGitHistoryResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(resp.Commits) != 0 {
+		t.Fatalf("expected no commits, got %d", len(resp.Commits))
+	}
+	if resp.CurrentBranch == "" {
+		t.Fatalf("expected current branch of unborn HEAD to be reported")
 	}
 }

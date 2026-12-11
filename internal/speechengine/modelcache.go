@@ -21,7 +21,7 @@ var ErrModelCacheBusy = errors.New("engine is running; cancel the test before de
 func engineModelDir(engine, model string) string {
 	model = strings.TrimSpace(model)
 	switch normalizeEngineID(engine) {
-	case EngineParakeet, EngineMoonshine, EngineKokoro, EngineQwen3TTS:
+	case EngineParakeet, EngineMoonshine, EngineKokoro, EngineQwen3TTS, EngineVoxCPM2TTS, EnginePhononTTS, EngineKittenTTS:
 		return hfModelWatch(model).root
 	case EngineWhisperKit:
 		root := whisperKitModelRoot()
@@ -37,7 +37,7 @@ func engineModelDir(engine, model string) string {
 func engineModelRepo(engine, model string) (repo, subdir string) {
 	model = strings.TrimSpace(model)
 	switch normalizeEngineID(engine) {
-	case EngineParakeet, EngineMoonshine, EngineKokoro, EngineQwen3TTS:
+	case EngineParakeet, EngineMoonshine, EngineKokoro, EngineQwen3TTS, EngineVoxCPM2TTS, EnginePhononTTS, EngineKittenTTS:
 		if strings.Contains(model, "/") {
 			return model, ""
 		}
@@ -204,6 +204,12 @@ func ConfiguredModel(engine string) string {
 		return cfg.kokoroModel
 	case EngineQwen3TTS:
 		return cfg.qwen3TTSModel
+	case EngineVoxCPM2TTS:
+		return cfg.voxcpm2Model
+	case EnginePhononTTS:
+		return cfg.phononModel
+	case EngineKittenTTS:
+		return cfg.kittenModel
 	case EngineWhisperKit:
 		return cfg.whisperKitModel
 	}

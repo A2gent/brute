@@ -18,7 +18,7 @@ import (
 )
 
 func TestLocalCompletionSelectionNeverFallsBackToCloud(t *testing.T) {
-	for _, engine := range []string{"kokoro", "qwen3_tts", "silero_tts", "piper_tts", "macos_say_tts"} {
+	for _, engine := range []string{"kokoro", "qwen3_tts", "silero_tts", "phonon_tts", "kitten_tts", "voxcpm2_tts", "piper_tts", "macos_say_tts"} {
 		t.Run(engine, func(t *testing.T) {
 			t.Setenv("AAGENT_TTS_ENGINE", engine)
 			want := engine
@@ -45,7 +45,7 @@ func TestLocalCompletionSelectionNeverFallsBackToCloud(t *testing.T) {
 }
 
 func TestLocalCompletionRoutesRequestedModel(t *testing.T) {
-	for _, model := range []string{"kokoro", "qwen3_tts", "silero_tts"} {
+	for _, model := range []string{"kokoro", "qwen3_tts", "silero_tts", "phonon_tts", "kitten_tts", "voxcpm2_tts"} {
 		t.Run(model, func(t *testing.T) {
 			clips := speechcache.New(0)
 			manager := tools.NewManager(".")
@@ -124,5 +124,20 @@ func TestMeetingUsesDefaultLocalSTTEngine(t *testing.T) {
 	text, err := (&Server{}).transcribeMeetingAudio(context.Background(), meetingHistoryItem{AudioPaths: []string{audio}})
 	if err != nil || !strings.Contains(text, "meeting transcript") {
 		t.Fatalf("%q %v", text, err)
+	}
+}
+
+func TestPhononReroutesNonEnglishTextToLocalFallback(t *testing.T) {
+	clips := speechcache.New(0)
+	manager := tools.NewManager(".")
+	phonon := &fakeSpeechTool{name: "phonon_tts", store: clips}
+	piper := &fakeSpeechTool{name: "piper_tts", store: clips}
+	manager.Register(phonon)
+	manager.Register(piper)
+	s := &Server{toolManager: manager, speechClips: clips}
+	rec := httptest.NewRecorder()
+	s.handleCompletionSpeech(rec, httptest.NewRequest("POST", "/speech/completion", strings.NewReader(`{"text":"Привет, как дела?","model":"phonon_tts"}`)))
+	if rec.Code != 200 || phonon.calls != 0 || piper.calls != 1 {
+		t.Fatalf("code=%d phonon=%d piper=%d: %s", rec.Code, phonon.calls, piper.calls, rec.Body.String())
 	}
 }

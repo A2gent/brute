@@ -96,6 +96,12 @@ def cmd_tts(args: argparse.Namespace) -> None:
             if instruct:
                 voice_kwargs["instruct"] = instruct
             results = list(model.generate_custom_voice(**voice_kwargs))
+        elif engine == "voxcpm2_tts":
+            voice_kwargs = {"text": text, "inference_timesteps": 7, "cfg_value": 2.0}
+            instruct = (args.instruct or "").strip()
+            if instruct:
+                voice_kwargs["instruct"] = instruct
+            results = list(model.generate(**voice_kwargs))
         else:
             _fail(f"unsupported tts engine: {engine}")
 
@@ -165,6 +171,58 @@ def cmd_silero_tts(args: argparse.Namespace) -> None:
         output.writeframes(pcm.tobytes())
 
 
+def cmd_phonon_tts(args: argparse.Namespace) -> None:
+    text = (args.text or "").strip()
+    if not text:
+        _fail("text is required")
+    try:
+        import ptts
+    except ImportError as exc:
+        _fail(f"ptts is missing ({exc}); reinstall the speech runtime")
+
+    output_path = Path(args.output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with _redirect_inference_stdout_to_stderr():
+            tts = ptts.TTS(f"hf://{args.model}", lang="en", quant="q8")
+            tts.save(str(output_path), text, voice=args.voice)
+    except Exception as exc:
+        _fail(f"Phonon TTS failed: {exc}")
+
+
+def _kitten_generate_kwargs(available_voices: dict, voice: str, language: str) -> dict:
+    language = language or "en"
+    if language not in available_voices:
+        raise ValueError(f"unsupported language {language!r}")
+    kwargs = {"language": language}
+    # Voices are per language; without a matching one the language's first voice speaks.
+    if voice.lower() in {name.lower() for name in available_voices[language]}:
+        kwargs["voice"] = voice
+    return kwargs
+
+
+def cmd_kitten_tts(args: argparse.Namespace) -> None:
+    text = (args.text or "").strip()
+    if not text:
+        _fail("text is required")
+    try:
+        from kittenml import KittenTTS
+        import soundfile as sf
+    except ImportError as exc:
+        _fail(f"kittenml is missing ({exc}); reinstall the speech runtime")
+
+    output_path = Path(args.output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with _redirect_inference_stdout_to_stderr():
+            model = KittenTTS(args.model, backend="onnx")
+            kwargs = _kitten_generate_kwargs(model.available_voices, args.voice, args.language)
+            audio = model.generate(text, **kwargs)
+            sf.write(str(output_path), audio, getattr(model, "sample_rate", 24000), subtype="PCM_16")
+    except Exception as exc:
+        _fail(f"Kitten TTS failed: {exc}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="A²gent local speech mlx helper")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -177,17 +235,17 @@ def build_parser() -> argparse.ArgumentParser:
     stt.set_defaults(func=cmd_stt)
 
     tts = sub.add_parser("tts", help="Text-to-speech via mlx-audio")
-    tts.add_argument("--engine", required=True, choices=["kokoro", "qwen3_tts"])
+    tts.add_argument("--engine", required=True, choices=["kokoro", "qwen3_tts", "voxcpm2_tts"])
     tts.add_argument("--text", required=True)
     tts.add_argument("--output", required=True)
     tts.add_argument("--model", required=True)
-    tts.add_argument("--voice", required=True)
+    tts.add_argument("--voice", default="")
     tts.add_argument("--lang-code", default="")
     tts.add_argument("--language", default="")
     tts.add_argument(
         "--instruct",
         default="",
-        help="Optional natural-language style control for Qwen3 CustomVoice 1.7B",
+        help="Optional natural-language style control (Qwen3 CustomVoice 1.7B, VoxCPM2 voice design)",
     )
     tts.set_defaults(func=cmd_tts)
 
@@ -201,6 +259,21 @@ def build_parser() -> argparse.ArgumentParser:
     silero.add_argument("--put-accent", action=argparse.BooleanOptionalAction, default=True)
     silero.add_argument("--put-yo", action=argparse.BooleanOptionalAction, default=True)
     silero.set_defaults(func=cmd_silero_tts)
+
+    phonon = sub.add_parser("phonon-tts", help="English text-to-speech via Gradium Phonon (ptts)")
+    phonon.add_argument("--text", required=True)
+    phonon.add_argument("--output", required=True)
+    phonon.add_argument("--model", default="gradium/phonon-31m-en")
+    phonon.add_argument("--voice", default="Easton")
+    phonon.set_defaults(func=cmd_phonon_tts)
+
+    kitten = sub.add_parser("kitten-tts", help="Text-to-speech via KittenML ONNX models")
+    kitten.add_argument("--text", required=True)
+    kitten.add_argument("--output", required=True)
+    kitten.add_argument("--model", default="KittenML/kitten-tts-2-mini")
+    kitten.add_argument("--voice", default="Eleanor")
+    kitten.add_argument("--language", default="en")
+    kitten.set_defaults(func=cmd_kitten_tts)
 
     return parser
 

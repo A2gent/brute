@@ -235,6 +235,62 @@ class LocalSpeechMLXTests(unittest.TestCase):
             instruct="female voice, high pitch, very angry tone",
         )
 
+    def test_tts_voxcpm2_uses_generate_with_instruct(self):
+        fake_model = mock.Mock(sample_rate=48000)
+        fake_model.generate.return_value = iter([FakeTTSResult([0.1, 0.2])])
+        fake_tts_utils = ModuleType("mlx_audio.tts.utils")
+        fake_tts_utils.load_model = mock.Mock(return_value=fake_model)
+        fake_audio_io = ModuleType("mlx_audio.audio_io")
+        fake_audio_io.write = mock.Mock()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            output = Path(tmpdir) / "out.wav"
+            args = self.helper.build_parser().parse_args(
+                ["tts", "--engine", "voxcpm2_tts", "--text", "hello", "--output", str(output),
+                 "--model", "mlx-community/VoxCPM2-8bit", "--instruct", "A calm voice"]
+            )
+            with mock.patch.dict(
+                sys.modules,
+                {
+                    "mlx_audio": ModuleType("mlx_audio"),
+                    "mlx_audio.tts.utils": fake_tts_utils,
+                    "mlx_audio.audio_io": fake_audio_io,
+                },
+            ):
+                self.helper.cmd_tts(args)
+        fake_model.generate.assert_called_once_with(
+            text="hello", inference_timesteps=7, cfg_value=2.0, instruct="A calm voice"
+        )
+        self.assertEqual(fake_audio_io.write.call_args.args[2], 48000)
+
+    def test_cpu_tts_subcommands_dispatch_with_defaults(self):
+        parser = self.helper.build_parser()
+        phonon = parser.parse_args(["phonon-tts", "--text", "hi", "--output", "o.wav"])
+        self.assertIs(phonon.func, self.helper.cmd_phonon_tts)
+        self.assertEqual((phonon.model, phonon.voice), ("gradium/phonon-31m-en", "Easton"))
+        kitten = parser.parse_args(["kitten-tts", "--text", "hi", "--output", "o.wav", "--language", "ru"])
+        self.assertIs(kitten.func, self.helper.cmd_kitten_tts)
+        self.assertEqual((kitten.model, kitten.voice, kitten.language), ("KittenML/kitten-tts-2-mini", "Eleanor", "ru"))
+
+    def test_phonon_saves_with_hf_model_and_voice(self):
+        fake_ptts = ModuleType("ptts")
+        fake_ptts.TTS = mock.Mock()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            output = Path(tmpdir) / "out.wav"
+            args = self.helper.build_parser().parse_args(["phonon-tts", "--text", "hi", "--output", str(output)])
+            with mock.patch.dict(sys.modules, {"ptts": fake_ptts}):
+                self.helper.cmd_phonon_tts(args)
+        fake_ptts.TTS.assert_called_once_with("hf://gradium/phonon-31m-en", lang="en", quant="q8")
+        fake_ptts.TTS.return_value.save.assert_called_once_with(str(output), "hi", voice="Easton")
+
+    def test_kitten_voice_falls_back_per_language(self):
+        voices = {"en": ["Eleanor", "Max"], "ru": ["Anastasia", "Eleanor"], "ja": ["Yuki"]}
+        kwargs = self.helper._kitten_generate_kwargs
+        self.assertEqual(kwargs(voices, "eleanor", "ru"), {"language": "ru", "voice": "eleanor"})
+        self.assertEqual(kwargs(voices, "Eleanor", "ja"), {"language": "ja"})
+        self.assertEqual(kwargs(voices, "Max", ""), {"language": "en", "voice": "Max"})
+        with self.assertRaises(ValueError):
+            kwargs(voices, "Eleanor", "xx")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -48,7 +48,7 @@ func (t *ttsTool) Schema() map[string]interface{} {
 			},
 			"engine": map[string]interface{}{
 				"type":        "string",
-				"description": "Optional engine override (for example piper_tts, edge_tts, kokoro). Omit to use the engine selected in settings.",
+				"description": "Optional engine override (piper_tts, macos_say_tts, edge_tts, kokoro, qwen3_tts, silero_tts, phonon_tts, kitten_tts, voxcpm2_tts). Omit to use the engine selected in settings.",
 			},
 			"auto_play_audio": map[string]interface{}{
 				"type":        "boolean",

@@ -10,7 +10,7 @@ import (
 func Available(engine string) bool {
 	engine = normalizeEngineID(engine)
 	switch engine {
-	case EngineParakeet, EngineMoonshine, EngineKokoro, EngineQwen3TTS:
+	case EngineParakeet, EngineMoonshine, EngineKokoro, EngineQwen3TTS, EngineVoxCPM2TTS, EnginePhononTTS, EngineKittenTTS:
 		return mlxRuntimeAvailable()
 	case EngineSileroTTS:
 		return strings.TrimSpace(resolvePythonPath()) != ""

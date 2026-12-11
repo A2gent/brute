@@ -26,6 +26,9 @@ const (
 // sileroPackagePins are the extra deps Silero TTS needs (loaded via torch.hub) in the managed venv.
 var sileroPackagePins = []string{"torch", "torchaudio", "omegaconf", "numpy"}
 
+// cpuTTSPackagePins are the deps of the Phonon (ptts) and Kitten TTS (kittenml, ONNX) engines.
+var cpuTTSPackagePins = []string{"ptts", "kittenml", "soundfile", "onnxruntime>=1.20"}
+
 var (
 	ErrInstallBusy          = errors.New("speech runtime install already in progress")
 	ErrUnsupportedComponent = errors.New("unsupported speech runtime component")

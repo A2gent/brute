@@ -57,6 +57,14 @@ tts.add_argument("--lang-code")
 tts.add_argument("--language", default="")
 tts.add_argument("--instruct", default="")
 
+for name in ("phonon-tts", "kitten-tts"):
+    extra = sub.add_parser(name)
+    extra.add_argument("--text")
+    extra.add_argument("--output")
+    extra.add_argument("--model")
+    extra.add_argument("--voice")
+    extra.add_argument("--language", default="")
+
 args = parser.parse_args()
 
 if args.cmd == "stt":
@@ -68,8 +76,8 @@ if args.cmd == "stt":
     print(json.dumps({"text": "fake transcript from " + args.engine}))
     sys.exit(0)
 
-if args.cmd == "tts":
-    if args.engine == "qwen3_tts" and not args.language:
+if args.cmd in ("tts", "phonon-tts", "kitten-tts"):
+    if args.cmd == "tts" and args.engine == "qwen3_tts" and not args.language:
         print(json.dumps({"error": "language is required for qwen3_tts"}))
         sys.exit(0)
     # minimal mono PCM WAV (8-bit) for tests

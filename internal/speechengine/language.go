@@ -65,6 +65,18 @@ func qwen3TTSLanguage(language string) (string, error) {
 	}
 }
 
+// Japanese is left out: kittenml needs the separately built pyopenjtalk package for it.
+func kittenTTSLanguage(language string) (string, error) {
+	lang := normalizeLanguage(language)
+	if lang == "" {
+		return "en", nil
+	}
+	if !strings.Contains(" en de es it pt ru hi da fi fr ko nl sv sw tr ", " "+lang+" ") {
+		return "", fmt.Errorf("%w: kitten_tts does not support %q", ErrUnsupportedLanguage, language)
+	}
+	return lang, nil
+}
+
 func resolveKokoroLangCode(requested, fallback string) (string, error) {
 	mapped, err := kokoroLangCode(requested)
 	if err != nil {

@@ -40,6 +40,18 @@ func NewSileroTTSTool(clipStore *speechcache.Store) *mlxTTSTool {
 	return newMLXTTSTool(clipStore, speechengine.EngineSileroTTS, "silero_tts")
 }
 
+func NewPhononTTSTool(clipStore *speechcache.Store) *mlxTTSTool {
+	return newMLXTTSTool(clipStore, speechengine.EnginePhononTTS, "phonon_tts")
+}
+
+func NewKittenTTSTool(clipStore *speechcache.Store) *mlxTTSTool {
+	return newMLXTTSTool(clipStore, speechengine.EngineKittenTTS, "kitten_tts")
+}
+
+func NewVoxCPM2TTSTool(clipStore *speechcache.Store) *mlxTTSTool {
+	return newMLXTTSTool(clipStore, speechengine.EngineVoxCPM2TTS, "voxcpm2_tts")
+}
+
 func (t *mlxTTSTool) Name() string {
 	return t.toolName
 }
@@ -52,6 +64,12 @@ func (t *mlxTTSTool) Description() string {
 		return "Generate speech audio using the local Qwen3-TTS engine (mlx-audio)."
 	case speechengine.EngineSileroTTS:
 		return "Generate Russian speech audio using the Silero TTS model."
+	case speechengine.EnginePhononTTS:
+		return "Generate English speech audio using the local Phonon 31M engine (CPU)."
+	case speechengine.EngineKittenTTS:
+		return "Generate multilingual speech audio using the local Kitten TTS 2 Mini engine (CPU)."
+	case speechengine.EngineVoxCPM2TTS:
+		return "Generate multilingual speech audio using the local VoxCPM2 engine (mlx-audio)."
 	default:
 		return "Generate speech audio using a local mlx-audio TTS engine."
 	}

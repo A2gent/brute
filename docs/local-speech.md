@@ -11,10 +11,13 @@ Brute exposes a Go package at `internal/speechengine` for on-device speech-to-te
 | `whisperkit` | STT | WhisperKit native CLI (macOS) | `large-v3_turbo` |
 | `kokoro` | TTS | mlx-audio (Python, macOS arm64) | `mlx-community/Kokoro-82M-bf16` / `af_heart` |
 | `qwen3_tts` | TTS | mlx-audio (Python, macOS arm64) | `mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit` / `Ryan` |
+| `voxcpm2_tts` | TTS | mlx-audio (Python, macOS arm64) | `mlx-community/VoxCPM2-8bit` / voice design prompt |
+| `phonon_tts` | TTS | `ptts` (Python, CPU) | `gradium/phonon-31m-en` / `Easton` |
+| `kitten_tts` | TTS | `kittenml` + ONNX Runtime (Python, CPU) | `KittenML/kitten-tts-2-mini` / `Eleanor` |
 
 Legacy `whisper_cpp` remains available through the same endpoint. In Caesar, open **Speech**, which splits **Local models** from **Cloud models (OpenRouter)**. Local STT defaults to Parakeet for both microphone and meeting transcription. TTS defaults to Piper; explicit local selections never fall back to cloud services. Cloud OpenRouter models appear only when an OpenRouter API key is configured in Providers, and they are used only when selected (`openrouter:<model-id>`). Existing explicit `whisper_stt` tool calls continue to use whisper.cpp.
 
-`POST /speech/transcribe` accepts optional multipart `engine`; omission uses `AAGENT_STT_ENGINE`. `POST /speech/completion` accepts `model: "kokoro"` or `"qwen3_tts"`; omission uses `AAGENT_TTS_ENGINE`. Agent tools: `stt`, `kokoro_tts`, `qwen3_tts`.
+`POST /speech/transcribe` accepts optional multipart `engine`; omission uses `AAGENT_STT_ENGINE`. `POST /speech/completion` accepts `model: "kokoro"`, `"qwen3_tts"`, `"silero_tts"`, `"phonon_tts"`, `"kitten_tts"`, or `"voxcpm2_tts"`; omission uses `AAGENT_TTS_ENGINE`. Agent tools: `stt`, `kokoro_tts`, `qwen3_tts`.
 
 ## Go API
 
@@ -77,6 +80,12 @@ if speechengine.Available("kokoro") {
 | `AAGENT_SPEECH_QWEN3_TTS_MODEL` | Qwen3-TTS CustomVoice model repo id |
 | `AAGENT_SPEECH_QWEN3_TTS_VOICE` | Qwen3-TTS speaker name (e.g. `Ryan`) |
 | `AAGENT_SPEECH_QWEN3_TTS_LANG_CODE` | Qwen3-TTS language hint (e.g. `English`) |
+| `AAGENT_SPEECH_VOXCPM2_TTS_MODEL` | VoxCPM2 model repo id (`mlx-community/VoxCPM2-8bit` or `-4bit`) |
+| `AAGENT_SPEECH_VOXCPM2_TTS_INSTRUCT` | VoxCPM2 voice design prompt (e.g. `A calm adult woman with a clear, natural voice`) |
+| `AAGENT_SPEECH_PHONON_TTS_MODEL` | Phonon model repo id |
+| `AAGENT_SPEECH_PHONON_TTS_VOICE` | Phonon voice (`Easton` or `default`) |
+| `AAGENT_SPEECH_KITTEN_TTS_MODEL` | Kitten TTS model repo id |
+| `AAGENT_SPEECH_KITTEN_TTS_VOICE` | Kitten TTS voice (e.g. `Eleanor`); falls back to the language's first voice when it does not speak the requested language |
 | `AAGENT_SPEECH_QWEN3_TTS_STYLE_GENDER` | Optional style: `male` / `female` (1.7B CustomVoice instruct) |
 | `AAGENT_SPEECH_QWEN3_TTS_STYLE_PITCH` | Optional style: `low` / `medium` / `high` |
 | `AAGENT_SPEECH_QWEN3_TTS_STYLE_EMOTION` | Optional style: `calm`, `happy`, `excited`, `sad`, `angry`, `serious`, `whisper` |
@@ -155,3 +164,17 @@ Cancellation propagates via the passed `context.Context`.
 The `silero_tts` engine uses the official `snakers4/silero-models` Torch Hub entry point for Russian synthesis. It currently supports the Russian `v4_ru`, `v5_ru`, and `v5_5_ru` checkpoints, speakers `aidar`, `baya`, `kseniya`, `xenia`, and `random`, 8/16/24/48 kHz output, plus the `put_accent` and `put_yo` controls. The default is `v5_5_ru` / `xenia` / 48 kHz. First use downloads the selected checkpoint through Torch Hub.
 
 This first working implementation requires an available Python interpreter with PyTorch and the Silero Hub dependencies (`torch`, `torchaudio`, `omegaconf`, and `numpy`). It generates a complete WAV before returning it; streamed chunk playback and a Python-free runtime are not implemented yet. In Caesar, select **Silero TTS (Russian)** under **Speech** to make it the default engine and configure its options.
+
+## Phonon 31M, Kitten TTS 2 Mini, VoxCPM2
+
+All three run from the managed speech venv through `local-speech-mlx.py`, download weights into the Hugging Face hub cache on first use, and return a 16-bit mono WAV. The mlx-audio runtime install also installs `ptts`, `kittenml`, `soundfile`, and `onnxruntime>=1.20`; on a venv created before these engines existed, press **Retry** on the mlx-audio runtime dependency to add them (the engine row reports the missing package).
+
+| Engine | Languages | Output | Download | Speed on Apple Silicon (measured, warm cache) |
+|---|---|---|---|---|
+| `phonon_tts` (`phonon-tts` subcommand) | English only; other text falls back to Piper / macOS Say in `/speech/completion` | 24 kHz | ~65 MB | 6 s of audio in ~0.4 s (~1 s with process start) |
+| `kitten_tts` (`kitten-tts` subcommand) | en, de, es, it, pt, ru, hi, da, fi, fr, ko, nl, sv, sw, tr | 24 kHz | ~100 MB | 7 s of audio in ~0.8 s warm, 2-6 s with process start |
+| `voxcpm2_tts` (`tts --engine voxcpm2_tts`) | 30 languages, detected from the text | 48 kHz | ~3 GB | 7 s of audio in ~7 s including model load |
+
+- Kitten voices are per language: the configured voice is used when it speaks the requested language, otherwise the language's first voice. Japanese is disabled because `kittenml` needs the separately built `pyopenjtalk` package for it.
+- VoxCPM2 has no fixed speakers; `AAGENT_SPEECH_VOXCPM2_TTS_INSTRUCT` describes the voice so separate calls sound alike. `mlx-audio` 0.5.4 already ships the model, so the pin is unchanged.
+- Caesar lists the engines under **Speech** with **Make default** and **Test engine**; model, voice, and prompt are env-only for now.

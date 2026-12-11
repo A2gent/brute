@@ -69,13 +69,8 @@ func synthesizeMLX(ctx context.Context, cfg runtimeConfig, engine, text, languag
 	_ = outputFile.Close()
 	defer os.Remove(outputPath)
 
-	args := []string{
-		scriptPath,
-		"tts",
-		"--engine", engine,
-		"--text", text,
-		"--output", outputPath,
-	}
+	args := append([]string{scriptPath}, ttsScriptCommand(engine)...)
+	args = append(args, "--text", text, "--output", outputPath)
 	switch engine {
 	case EngineKokoro:
 		langCode, err := resolveKokoroLangCode(language, cfg.kokoroLangCode)
@@ -100,6 +95,19 @@ func synthesizeMLX(ctx context.Context, cfg runtimeConfig, engine, text, languag
 		if instruct := buildQwen3TTSInstruct(cfg); instruct != "" {
 			args = append(args, "--instruct", instruct)
 		}
+	case EngineVoxCPM2TTS:
+		args = append(args, "--model", cfg.voxcpm2Model, "--instruct", cfg.voxcpm2Instruct)
+	case EnginePhononTTS:
+		if lang := normalizeLanguage(language); lang != "" && lang != "en" {
+			return nil, fmt.Errorf("%w: phonon_tts supports English only", ErrUnsupportedLanguage)
+		}
+		args = append(args, "--model", cfg.phononModel, "--voice", cfg.phononVoice)
+	case EngineKittenTTS:
+		lang, err := kittenTTSLanguage(language)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "--model", cfg.kittenModel, "--voice", cfg.kittenVoice, "--language", lang)
 	}
 
 	finish := trackMLXProgress(engine, mlxTTSModel(cfg, engine))
@@ -158,9 +166,26 @@ func parseMLXTranscript(stdout []byte) (string, error) {
 	return text, nil
 }
 
+func ttsScriptCommand(engine string) []string {
+	switch engine {
+	case EnginePhononTTS:
+		return []string{"phonon-tts"}
+	case EngineKittenTTS:
+		return []string{"kitten-tts"}
+	}
+	return []string{"tts", "--engine", engine}
+}
+
 func mlxTTSModel(cfg runtimeConfig, engine string) string {
-	if engine == EngineQwen3TTS {
+	switch engine {
+	case EngineQwen3TTS:
 		return cfg.qwen3TTSModel
+	case EngineVoxCPM2TTS:
+		return cfg.voxcpm2Model
+	case EnginePhononTTS:
+		return cfg.phononModel
+	case EngineKittenTTS:
+		return cfg.kittenModel
 	}
 	return cfg.kokoroModel
 }

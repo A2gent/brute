@@ -33,6 +33,9 @@ var recommendedSpeechModels = []speechModel{
 	{ID: "kokoro", Label: "Kokoro v1.0", Engine: "kokoro_tts", Quality: "high", Languages: []string{"en", "es", "fr", "hi", "it", "ja", "pt", "zh"}},
 	{ID: "qwen3_tts", Label: "Qwen3 TTS", Engine: "qwen3_tts", Quality: "high", Languages: []string{"en", "ru", "zh", "ja", "ko", "de", "fr", "es", "it", "pt"}},
 	{ID: "silero_tts", Label: "Silero TTS (Russian)", Engine: "silero_tts", Quality: "high", Languages: []string{"ru"}},
+	{ID: "phonon_tts", Label: "Phonon 31M", Engine: "phonon_tts", Quality: "high", Languages: []string{"en"}},
+	{ID: "kitten_tts", Label: "Kitten TTS 2 Mini", Engine: "kitten_tts", Quality: "high", Languages: []string{"en", "de", "es", "it", "pt", "ru", "hi", "da", "fi", "fr", "ko", "nl", "sv", "sw", "tr"}},
+	{ID: "voxcpm2_tts", Label: "VoxCPM2", Engine: "voxcpm2_tts", Quality: "high", Languages: []string{"en", "ru", "zh", "ja", "ko", "de", "fr", "es", "it", "pt"}},
 	{ID: "auto", Label: "Auto (local only)", Languages: []string{"en", "ru"}, Quality: "auto", Available: true},
 	{ID: "edge_tts:en-US-EmmaMultilingualNeural", Label: "Edge Emma multilingual", Engine: "edge_tts", Voice: "en-US-EmmaMultilingualNeural", Languages: []string{"en", "ru"}, Quality: "high"},
 	{ID: "edge_tts:en-US-AndrewMultilingualNeural", Label: "Edge Andrew multilingual", Engine: "edge_tts", Voice: "en-US-AndrewMultilingualNeural", Languages: []string{"en", "ru"}, Quality: "high"},
@@ -48,6 +51,11 @@ var recommendedSpeechModels = []speechModel{
 	{ID: "elevenlabs_tts:eleven_turbo_v2_5", Label: "ElevenLabs turbo v2.5", Engine: "elevenlabs_tts", Voice: "eleven_turbo_v2_5", Languages: []string{"en", "ru"}, Quality: "high"},
 }
 
+var managedLocalSpeechEngines = map[string]bool{
+	"kokoro_tts": true, "qwen3_tts": true, "silero_tts": true,
+	"phonon_tts": true, "kitten_tts": true, "voxcpm2_tts": true,
+}
+
 func parseSpeechModel(id string) (string, string, error) {
 	trimmed := strings.TrimSpace(id)
 	if trimmed == "" || strings.EqualFold(trimmed, "auto") {
@@ -56,7 +64,7 @@ func parseSpeechModel(id string) (string, string, error) {
 	switch trimmed {
 	case "kokoro", "kokoro_tts":
 		return "kokoro_tts", "", nil
-	case "qwen3_tts", "silero_tts", "piper_tts", "macos_say_tts":
+	case "qwen3_tts", "silero_tts", "phonon_tts", "kitten_tts", "voxcpm2_tts", "piper_tts", "macos_say_tts":
 		return trimmed, "", nil
 	}
 	engine, voice, ok := strings.Cut(trimmed, ":")
@@ -128,6 +136,9 @@ func (s *Server) handleListSpeechModels(w http.ResponseWriter, r *http.Request) 
 		"kokoro_tts":     registered("kokoro_tts") && speechengine.Available("kokoro"),
 		"qwen3_tts":      registered("qwen3_tts") && speechengine.Available("qwen3_tts"),
 		"silero_tts":     registered("silero_tts") && speechengine.Available("silero_tts"),
+		"phonon_tts":     registered("phonon_tts") && speechengine.Available("phonon_tts"),
+		"kitten_tts":     registered("kitten_tts") && speechengine.Available("kitten_tts"),
+		"voxcpm2_tts":    registered("voxcpm2_tts") && speechengine.Available("voxcpm2_tts"),
 		"edge_tts":       edgeOK,
 		"piper_tts":      piperOK,
 		"macos_say_tts":  macosOK,
@@ -137,7 +148,7 @@ func (s *Server) handleListSpeechModels(w http.ResponseWriter, r *http.Request) 
 	seen := map[string]struct{}{}
 	out := make([]speechModel, 0, len(recommendedSpeechModels)+8)
 	for _, model := range recommendedSpeechModels {
-		if !available[model.Engine] && model.Engine != "kokoro_tts" && model.Engine != "qwen3_tts" && model.Engine != "silero_tts" {
+		if !available[model.Engine] && !managedLocalSpeechEngines[model.Engine] {
 			continue
 		}
 		model.Available = available[model.Engine]

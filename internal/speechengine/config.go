@@ -21,6 +21,12 @@ const (
 	defaultSileroTTSModel  = "v5_5_ru"
 	defaultSileroTTSVoice  = "xenia"
 	defaultSileroTTSLang   = "ru"
+	defaultPhononTTSModel  = "gradium/phonon-31m-en"
+	defaultPhononTTSVoice  = "Easton"
+	defaultKittenTTSModel  = "KittenML/kitten-tts-2-mini"
+	defaultKittenTTSVoice  = "Eleanor"
+	defaultVoxCPM2TTSModel = "mlx-community/VoxCPM2-8bit"
+	defaultVoxCPM2Instruct = "A calm adult woman with a clear, natural voice"
 )
 
 type runtimeConfig struct {
@@ -47,6 +53,12 @@ type runtimeConfig struct {
 	sileroTTSSampleRate  string
 	sileroTTSPutAccent   string
 	sileroTTSPutYo       string
+	phononModel          string
+	phononVoice          string
+	kittenModel          string
+	kittenVoice          string
+	voxcpm2Model         string
+	voxcpm2Instruct      string
 }
 
 func loadRuntimeConfig(ctx context.Context, profile string) runtimeConfig {
@@ -79,6 +91,12 @@ func loadRuntimeConfig(ctx context.Context, profile string) runtimeConfig {
 		sileroTTSSampleRate:  envOrDefault("AAGENT_SPEECH_SILERO_TTS_SAMPLE_RATE", "48000"),
 		sileroTTSPutAccent:   envOrDefault("AAGENT_SPEECH_SILERO_TTS_PUT_ACCENT", "true"),
 		sileroTTSPutYo:       envOrDefault("AAGENT_SPEECH_SILERO_TTS_PUT_YO", "true"),
+		phononModel:          envOrDefault("AAGENT_SPEECH_PHONON_TTS_MODEL", defaultPhononTTSModel),
+		phononVoice:          envOrDefault("AAGENT_SPEECH_PHONON_TTS_VOICE", defaultPhononTTSVoice),
+		kittenModel:          envOrDefault("AAGENT_SPEECH_KITTEN_TTS_MODEL", defaultKittenTTSModel),
+		kittenVoice:          envOrDefault("AAGENT_SPEECH_KITTEN_TTS_VOICE", defaultKittenTTSVoice),
+		voxcpm2Model:         envOrDefault("AAGENT_SPEECH_VOXCPM2_TTS_MODEL", defaultVoxCPM2TTSModel),
+		voxcpm2Instruct:      envOrDefault("AAGENT_SPEECH_VOXCPM2_TTS_INSTRUCT", defaultVoxCPM2Instruct),
 	}
 }
 
@@ -101,6 +119,12 @@ func loadRuntimeConfigModels(profile string) runtimeConfig {
 		qwen3TTSStyleSpeed:   strings.TrimSpace(os.Getenv("AAGENT_SPEECH_QWEN3_TTS_STYLE_SPEED")),
 		qwen3TTSStyleExtra:   strings.TrimSpace(os.Getenv("AAGENT_SPEECH_QWEN3_TTS_STYLE_EXTRA")),
 		sileroTTSModel:       envOrDefault("AAGENT_SPEECH_SILERO_TTS_MODEL", defaultSileroTTSModel),
+		phononModel:          envOrDefault("AAGENT_SPEECH_PHONON_TTS_MODEL", defaultPhononTTSModel),
+		phononVoice:          envOrDefault("AAGENT_SPEECH_PHONON_TTS_VOICE", defaultPhononTTSVoice),
+		kittenModel:          envOrDefault("AAGENT_SPEECH_KITTEN_TTS_MODEL", defaultKittenTTSModel),
+		kittenVoice:          envOrDefault("AAGENT_SPEECH_KITTEN_TTS_VOICE", defaultKittenTTSVoice),
+		voxcpm2Model:         envOrDefault("AAGENT_SPEECH_VOXCPM2_TTS_MODEL", defaultVoxCPM2TTSModel),
+		voxcpm2Instruct:      envOrDefault("AAGENT_SPEECH_VOXCPM2_TTS_INSTRUCT", defaultVoxCPM2Instruct),
 	}
 }
 

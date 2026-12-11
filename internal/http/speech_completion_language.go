@@ -40,14 +40,16 @@ func completionSpeechPayload(request speechCompletionRequest, toolName string) (
 			payload["voice"] = voice
 		}
 	}
-	if (toolName == "piper_tts" || toolName == "kokoro_tts" || toolName == "qwen3_tts" || toolName == "silero_tts") && language != "" {
+	if (toolName == "piper_tts" || managedLocalSpeechEngines[toolName]) && language != "" {
 		payload["language"] = language
 	}
 	return json.Marshal(payload)
 }
 
+var singleLanguageSpeechEngines = map[string]string{"silero_tts": "ru", "phonon_tts": "en"}
+
 // detectSpeechLanguage guesses ru or en from the share of Cyrillic letters, so engines that
-// support only one language (Silero: Russian) are not fed text in the other.
+// support only one language (Silero: Russian, Phonon: English) are not fed text in the other.
 func detectSpeechLanguage(text string) string {
 	var cyr, lat int
 	for _, r := range text {

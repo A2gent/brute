@@ -81,6 +81,9 @@ func SpeechEngineTools(workDir string, store storage.Store, clipStore *speechcac
 		NewKokoroTTSTool(clipStore),
 		NewQwen3TTSTool(clipStore),
 		NewSileroTTSTool(clipStore),
+		NewPhononTTSTool(clipStore),
+		NewKittenTTSTool(clipStore),
+		NewVoxCPM2TTSTool(clipStore),
 	}
 	out := make(map[string]tools.Tool, len(engines))
 	for _, tool := range engines {

@@ -52,8 +52,8 @@ func SynthesizeWithLanguage(ctx context.Context, engine string, text string, lan
 	switch engine {
 	case EngineKokoro:
 		return synthesizeMLX(ctx, cfg, EngineKokoro, text, language)
-	case EngineQwen3TTS:
-		return synthesizeMLX(ctx, cfg, EngineQwen3TTS, text, language)
+	case EngineQwen3TTS, EnginePhononTTS, EngineKittenTTS, EngineVoxCPM2TTS:
+		return synthesizeMLX(ctx, cfg, engine, text, language)
 	case EngineSileroTTS:
 		return synthesizeSilero(ctx, cfg, text, language)
 	default:

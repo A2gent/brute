@@ -14,6 +14,7 @@ import (
 
 // mlxProbeScript is executed by python -c. JSON true/false are NameErrors here; use Python True/False.
 const mlxProbeScript = `import json, sys
+from importlib.util import find_spec
 from importlib.metadata import version, PackageNotFoundError
 if sys.version_info < (3, 10):
     print(json.dumps({"ok": False, "detail": "Python 3.10+ required"}))
@@ -35,7 +36,7 @@ except PackageNotFoundError:
 except Exception as exc:
     print(json.dumps({"ok": False, "detail": str(exc)}))
     raise SystemExit(1)
-print(json.dumps({"ok": True}))
+print(json.dumps({"ok": True, "missing": [m for m in ("ptts", "kittenml") if find_spec(m) is None]}))
 `
 
 // InspectRuntime probes local speech dependencies and engines without downloading models.
@@ -66,9 +67,10 @@ func InspectRuntime(ctx context.Context) RuntimeStatus {
 }
 
 type mlxProbeResult struct {
-	ready  bool
-	path   string
-	detail string
+	ready   bool
+	path    string
+	detail  string
+	missing []string
 }
 
 func inspectDependencies(ctx context.Context, p *platformEnv, pythonRes pythonPathResult, mlxProbe mlxProbeResult) []DependencyStatus {
@@ -216,7 +218,7 @@ func inspectMLXDependency(ctx context.Context, p *platformEnv, pythonRes pythonP
 	} else {
 		bootstrap = discoverBootstrapPython(ctx, p)
 	}
-	dep.Installable = dep.Supported && bootstrap != "" && !dep.Installed
+	dep.Installable = dep.Supported && bootstrap != "" && (!dep.Installed || len(probe.missing) > 0)
 	if !dep.Installed && !dep.Installable && dep.Supported {
 		if bootstrap == "" {
 			dep.Detail = mlxMissingBootstrapDetail(p)
@@ -291,8 +293,9 @@ func probeMLXRuntimeWithPython(ctx context.Context, p *platformEnv, res pythonPa
 		return mlxProbeResult{path: python, detail: detail}
 	}
 	var payload struct {
-		OK     bool   `json:"ok"`
-		Detail string `json:"detail"`
+		OK      bool     `json:"ok"`
+		Detail  string   `json:"detail"`
+		Missing []string `json:"missing"`
 	}
 	if jsonErr := json.Unmarshal(stdout, &payload); jsonErr != nil {
 		return mlxProbeResult{path: python, detail: "invalid mlx probe response"}
@@ -304,7 +307,7 @@ func probeMLXRuntimeWithPython(ctx context.Context, p *platformEnv, res pythonPa
 		}
 		return mlxProbeResult{path: python, detail: detail}
 	}
-	return mlxProbeResult{ready: true, path: python, detail: "mlx-audio imports verified"}
+	return mlxProbeResult{ready: true, path: python, detail: "mlx-audio imports verified", missing: payload.Missing}
 }
 
 func inspectEngines(p *platformEnv, mlxProbe mlxProbeResult, deps []DependencyStatus) []EngineStatus {
@@ -324,6 +327,9 @@ func inspectEngines(p *platformEnv, mlxProbe mlxProbeResult, deps []DependencySt
 		mlxEngineStatus(p, EngineKokoro, "Kokoro v1.0", "tts", cfg.kokoroModel, ComponentMLX, mlxProbe.ready),
 		mlxEngineStatus(p, EngineQwen3TTS, "Qwen3 TTS", "tts", cfg.qwen3TTSModel, ComponentMLX, mlxProbe.ready),
 		sileroEngineStatus(cfg.sileroTTSModel),
+		mlxEngineStatus(p, EngineVoxCPM2TTS, "VoxCPM2", "tts", cfg.voxcpm2Model, ComponentMLX, mlxProbe.ready),
+		cpuTTSEngineStatus(p, EnginePhononTTS, "Phonon 31M", cfg.phononModel, "ptts", mlxProbe),
+		cpuTTSEngineStatus(p, EngineKittenTTS, "Kitten TTS 2 Mini", cfg.kittenModel, "kittenml", mlxProbe),
 		{
 			ID:           EngineWhisperKit,
 			Label:        "WhisperKit (Argmax)",
@@ -377,6 +383,17 @@ func sileroEngineStatus(model string) EngineStatus {
 		RuntimeReady: ready,
 		Detail:       detail,
 	}
+}
+
+func cpuTTSEngineStatus(p *platformEnv, id, label, model, pkg string, probe mlxProbeResult) EngineStatus {
+	status := mlxEngineStatus(p, id, label, "tts", model, ComponentMLX, probe.ready)
+	for _, missing := range probe.missing {
+		if missing == pkg {
+			status.RuntimeReady = false
+			status.Detail = pkg + " package missing; press Retry on the mlx-audio runtime dependency to install it"
+		}
+	}
+	return status
 }
 
 func mlxEngineDetail(ready bool) string {

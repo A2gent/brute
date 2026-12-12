@@ -493,6 +493,9 @@ func (c *Client) appendCommonArgs(args []string, request *llm.ChatRequest, bridg
 	if c.options.MaxBudgetUSD != "" {
 		args = append(args, "--max-budget-usd", c.options.MaxBudgetUSD)
 	}
+	if effort := cliEffort(request.ReasoningEffort); effort != "" {
+		args = append(args, "--effort", effort)
+	}
 	return args
 }
 

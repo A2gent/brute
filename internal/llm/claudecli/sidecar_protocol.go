@@ -81,6 +81,9 @@ func buildSidecarRunRequest(request *llm.ChatRequest, model string, opts Options
 			options["resume"] = raw
 		}
 	}
+	if effort := cliEffort(request.ReasoningEffort); effort != "" {
+		options["effort"] = effort
+	}
 	if tools := sidecarToolsList(request); len(tools) > 0 {
 		options["tools"] = tools
 	}

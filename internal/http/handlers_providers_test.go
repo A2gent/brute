@@ -180,8 +180,9 @@ func TestOpenRouterModelsRouteUsesOfficialCatalog(t *testing.T) {
 			Header:     make(http.Header),
 			Body: io.NopCloser(strings.NewReader(`{
 				"data": [
-					{"id": "z-ai/glm-5.2"},
-					{"id": " tencent/hy3:free "},
+					{"id": "z-ai/glm-5.2", "supported_parameters": ["reasoning_effort"], "reasoning": {"supported_efforts": ["max", "high", "low", "none"]}},
+					{"id": " tencent/hy3:free ", "supported_parameters": ["tools"]},
+					{"id": "openrouter/auto", "supported_parameters": ["reasoning_effort"]},
 					{"id": ""}
 				]
 			}`)),
@@ -211,7 +212,7 @@ func TestOpenRouterModelsRouteUsesOfficialCatalog(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
 		t.Fatalf("failed to decode OpenRouter models response: %v", err)
 	}
-	expected := []string{"tencent/hy3:free", "z-ai/glm-5.2"}
+	expected := []string{"openrouter/auto", "tencent/hy3:free", "z-ai/glm-5.2"}
 	if len(response.Models) != len(expected) {
 		t.Fatalf("OpenRouter models = %v, want %v", response.Models, expected)
 	}
@@ -219,6 +220,15 @@ func TestOpenRouterModelsRouteUsesOfficialCatalog(t *testing.T) {
 		if response.Models[index] != model {
 			t.Fatalf("OpenRouter model[%d] = %q, want %q", index, response.Models[index], model)
 		}
+	}
+	if got := strings.Join(response.ReasoningEfforts["z-ai/glm-5.2"], ","); got != "none,low,high,max" {
+		t.Fatalf("z-ai/glm-5.2 reasoning_efforts = %q, want none,low,high,max", got)
+	}
+	if got := strings.Join(response.ReasoningEfforts["openrouter/auto"], ","); got != "none,low,medium,high,xhigh,max" {
+		t.Fatalf("openrouter/auto reasoning_efforts = %q, want default levels", got)
+	}
+	if _, ok := response.ReasoningEfforts["tencent/hy3:free"]; ok {
+		t.Fatalf("unexpected reasoning_efforts for non-reasoning model: %v", response.ReasoningEfforts["tencent/hy3:free"])
 	}
 }
 

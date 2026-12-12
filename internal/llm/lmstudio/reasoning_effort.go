@@ -36,6 +36,8 @@ func SupportsReasoningEffort(baseURL, model string) bool {
 		return strings.HasPrefix(m, "subq-savant")
 	case strings.Contains(base, "generativelanguage.googleapis.com"):
 		return strings.HasPrefix(m, "gemini-2.5") || strings.HasPrefix(m, "gemini-3")
+	case strings.Contains(base, "openrouter.ai"):
+		return true
 	}
 	return false
 }

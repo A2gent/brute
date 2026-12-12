@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -20,22 +21,32 @@ const (
 	openRouterModelsRequestTimeout = 10 * time.Second
 )
 
+var (
+	openRouterEffortOrder          = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+	openRouterDefaultEffortLevels  = []string{"none", "low", "medium", "high", "xhigh", "max"}
+)
+
 type openRouterModelsHTTPClient interface {
 	Do(req *http.Request) (*http.Response, error)
 }
 
 type openRouterCatalogEntry struct {
-	ID              string
-	Name            string
-	SupportedVoices []string
+	ID               string
+	Name             string
+	SupportedVoices  []string
+	ReasoningEfforts []string
 }
 
 type openRouterModelsResponse struct {
 	Data []struct {
-		ID              string   `json:"id"`
-		Name            string   `json:"name"`
-		ContextLength   int      `json:"context_length"`
-		SupportedVoices []string `json:"supported_voices"`
+		ID                  string   `json:"id"`
+		Name                string   `json:"name"`
+		ContextLength       int      `json:"context_length"`
+		SupportedVoices     []string `json:"supported_voices"`
+		SupportedParameters []string `json:"supported_parameters"`
+		Reasoning           *struct {
+			SupportedEfforts []string `json:"supported_efforts"`
+		} `json:"reasoning"`
 	} `json:"data"`
 }
 
@@ -60,24 +71,49 @@ func (s *Server) handleListOpenRouterModels(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	models, err := fetchOpenRouterModels(r.Context(), s.openRouterModelsClient, apiKey)
+	catalog, err := fetchOpenRouterCatalog(r.Context(), s.openRouterModelsClient, apiKey, "")
 	if err != nil {
 		s.errorResponse(w, http.StatusBadGateway, "Failed to fetch models from OpenRouter: "+err.Error())
 		return
 	}
-	s.jsonResponse(w, http.StatusOK, ListProviderModelsResponse{Models: models})
-}
-
-func fetchOpenRouterModels(ctx context.Context, client openRouterModelsHTTPClient, apiKey string) ([]string, error) {
-	catalog, err := fetchOpenRouterCatalog(ctx, client, apiKey, "")
-	if err != nil {
-		return nil, err
-	}
 	models := make([]string, 0, len(catalog))
+	reasoningEfforts := make(map[string][]string)
 	for _, model := range catalog {
 		models = append(models, model.ID)
+		if len(model.ReasoningEfforts) > 0 {
+			reasoningEfforts[model.ID] = model.ReasoningEfforts
+		}
 	}
-	return models, nil
+	resp := ListProviderModelsResponse{Models: models}
+	if len(reasoningEfforts) > 0 {
+		resp.ReasoningEfforts = reasoningEfforts
+	}
+	s.jsonResponse(w, http.StatusOK, resp)
+}
+
+func normalizeOpenRouterReasoningEfforts(supportedEfforts, supportedParams []string) []string {
+	if len(supportedEfforts) > 0 {
+		seen := make(map[string]struct{}, len(supportedEfforts))
+		for _, raw := range supportedEfforts {
+			level := strings.ToLower(strings.TrimSpace(raw))
+			if level != "" {
+				seen[level] = struct{}{}
+			}
+		}
+		ordered := make([]string, 0, len(seen))
+		for _, level := range openRouterEffortOrder {
+			if _, ok := seen[level]; ok {
+				ordered = append(ordered, level)
+			}
+		}
+		if len(ordered) > 0 {
+			return ordered
+		}
+	}
+	if slices.Contains(supportedParams, "reasoning_effort") {
+		return append([]string(nil), openRouterDefaultEffortLevels...)
+	}
+	return nil
 }
 
 func fetchOpenRouterCatalog(ctx context.Context, client openRouterModelsHTTPClient, apiKey, outputModalities string) ([]openRouterCatalogEntry, error) {
@@ -127,10 +163,15 @@ func fetchOpenRouterCatalog(ctx context.Context, client openRouterModelsHTTPClie
 		if id == "" {
 			continue
 		}
+		var supportedEfforts []string
+		if model.Reasoning != nil {
+			supportedEfforts = model.Reasoning.SupportedEfforts
+		}
 		models = append(models, openRouterCatalogEntry{
-			ID:              id,
-			Name:            strings.TrimSpace(model.Name),
-			SupportedVoices: model.SupportedVoices,
+			ID:               id,
+			Name:             strings.TrimSpace(model.Name),
+			SupportedVoices:  model.SupportedVoices,
+			ReasoningEfforts: normalizeOpenRouterReasoningEfforts(supportedEfforts, model.SupportedParameters),
 		})
 		if model.ContextLength > 0 {
 			contextCache[id] = model.ContextLength

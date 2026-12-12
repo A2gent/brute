@@ -701,7 +701,8 @@ type UpdateClaudeInstanceRequest struct {
 type ListProviderModelsResponse struct {
 	Models []string `json:"models"`
 	// ContextWindows maps model id to its API-reported context window (tokens), when known.
-	ContextWindows map[string]int `json:"context_windows,omitempty"`
+	ContextWindows   map[string]int      `json:"context_windows,omitempty"`
+	ReasoningEfforts map[string][]string `json:"reasoning_efforts,omitempty"`
 }
 
 type UpdateSessionProjectRequest struct {

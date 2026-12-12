@@ -3,8 +3,10 @@ package lmstudio
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/A2gent/brute/internal/llm"
@@ -25,7 +27,8 @@ func TestSupportsReasoningEffort(t *testing.T) {
 		{"https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3-pro", true},
 		{"https://generativelanguage.googleapis.com/v1beta/openai", "models/gemini-2.5-flash", true},
 		{"https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash", false},
-		{"https://openrouter.ai/api/v1", "x-ai/grok-4.7", false},
+		{"https://openrouter.ai/api/v1", "x-ai/grok-4.7", true},
+		{"https://openrouter.ai/api/v1", "deepseek/deepseek-v4.1-flash-1017", true},
 		{"http://localhost:1234/v1", "grok-4.7", false},
 	}
 	for _, tc := range cases {
@@ -38,6 +41,9 @@ func TestSupportsReasoningEffort(t *testing.T) {
 func TestRequestReasoningEffortGatesByUpstream(t *testing.T) {
 	if got := NewClient("", "grok-4.7", "https://api.x.ai/v1").requestReasoningEffort("grok-4.7", " High "); got != "high" {
 		t.Fatalf("xai effort = %q, want high", got)
+	}
+	if got := NewClient("", "deepseek/deepseek-v4.1-flash-1017", "https://openrouter.ai/api/v1").requestReasoningEffort("deepseek/deepseek-v4.1-flash-1017", " High "); got != "high" {
+		t.Fatalf("openrouter effort = %q, want high", got)
 	}
 	if got := NewClient("", "qwen", "http://localhost:1234/v1").requestReasoningEffort("qwen", "high"); got != "" {
 		t.Fatalf("lm studio effort = %q, want empty", got)
@@ -77,5 +83,36 @@ func TestChatOmitsReasoningEffortForUnsupportedUpstream(t *testing.T) {
 				t.Fatalf("reasoning_effort = %#v, want %#v", got, tc.want)
 			}
 		})
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return fn(req)
+}
+
+func TestChatSendsReasoningEffortForOpenRouter(t *testing.T) {
+	var body map[string]any
+	client := NewClient("sk-or", "deepseek/deepseek-v4.1-flash-1017", "https://openrouter.ai/api/v1")
+	client.httpClient = &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]}`)),
+				Request:    r,
+			}, nil
+		}),
+	}
+	if _, err := client.Chat(context.Background(), &llm.ChatRequest{
+		Messages:        []llm.Message{{Role: "user", Content: "hi"}},
+		ReasoningEffort: "high",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := body["reasoning_effort"]; got != "high" {
+		t.Fatalf("reasoning_effort = %#v, want high", got)
 	}
 }

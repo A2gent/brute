@@ -10,6 +10,9 @@ import (
 // one-shot work. Effort support is model-specific, not just version-specific:
 // https://developers.openai.com/api/docs/guides/reasoning#reasoning-effort
 func auxiliaryReasoningEffort(provider config.ProviderType, model string) string {
+	if config.IsClaudeProviderRef(string(provider)) {
+		return "low"
+	}
 	if provider != config.ProviderOpenAI {
 		return ""
 	}

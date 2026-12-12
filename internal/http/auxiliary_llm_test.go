@@ -215,7 +215,9 @@ func TestAuxiliaryReasoningEffort(t *testing.T) {
 		{config.ProviderOpenAI, "", ""},
 		{config.ProviderOpenAICodex, "gpt-5.4-mini", ""},
 		{config.ProviderOpenRouter, "openai/gpt-5.4-mini", ""},
-		{config.ProviderAnthropic, "gpt-5.4-mini", ""},
+		{config.ProviderAnthropic, "claude-sonnet-5-5", "low"},
+		{config.ProviderAnthropic, "", "low"},
+		{config.ProviderType("anthropic:work"), "claude-opus-5-5", "low"},
 	} {
 		t.Run(string(tc.provider)+"/"+tc.model, func(t *testing.T) {
 			if got := auxiliaryReasoningEffort(tc.provider, tc.model); got != tc.want {

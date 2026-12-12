@@ -22,6 +22,7 @@ type routableAgent struct {
 	Description string `json:"description,omitempty"`
 	ProjectID   string `json:"project_id,omitempty"`
 	Enabled     bool   `json:"enabled"`
+	AvatarURL   string `json:"avatar_url,omitempty"`
 }
 
 type agentRouterResponse struct {
@@ -56,7 +57,7 @@ func (s *Server) routableAgents(projectID string, allProjects bool) []routableAg
 	projectID = strings.TrimSpace(projectID)
 	seen := map[string]bool{}
 	result := []routableAgent{}
-	add := func(id, name, description, agentProjectID string) {
+	add := func(id, name, description, agentProjectID string, def *agentdef.Definition) {
 		id = strings.TrimSpace(id)
 		if id == "" || seen[id] {
 			return
@@ -74,6 +75,7 @@ func (s *Server) routableAgents(projectID string, allProjects bool) []routableAg
 			Description: description,
 			ProjectID:   strings.TrimSpace(agentProjectID),
 			Enabled:     s.config.AgentRouter.AgentEnabled(id),
+			AvatarURL:   agentAvatarAPIPath(def, id, agentProjectID),
 		})
 	}
 
@@ -99,13 +101,13 @@ func (s *Server) routableAgents(projectID string, allProjects bool) []routableAg
 			if d := strings.TrimSpace(def.Local.DefinitionDir); d != "" && pathWithinDirectory(d, globalCatalogDir) {
 				agentProjectID = ""
 			}
-			add(record.ID, record.Name, agentDescription(def), agentProjectID)
+			add(record.ID, record.Name, agentDescription(def), agentProjectID, def)
 		}
 	}
 
 	if subAgents, err := s.store.ListSubAgents(); err == nil {
 		for _, sa := range subAgents {
-			add(sa.ID, sa.Name, "", subAgentProjectID(sa))
+			add(sa.ID, sa.Name, "", subAgentProjectID(sa), nil)
 		}
 	}
 
@@ -116,7 +118,7 @@ func (s *Server) routableAgents(projectID string, allProjects bool) []routableAg
 			if agentProjectID == "" {
 				agentProjectID = scopeProjectID
 			}
-			add(item.ID, item.Name, agentDescription(item.Definition), agentProjectID)
+			add(item.ID, item.Name, agentDescription(item.Definition), agentProjectID, item.Definition)
 		}
 	}
 	addDiscovered(globalCatalogDir, "")

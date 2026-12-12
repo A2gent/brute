@@ -17,6 +17,7 @@ import (
 // and the terminal UI. ListModelCatalog augments it with live discovery from
 // the Codex OAuth /models endpoint or the OpenAI-compatible /models endpoint.
 var CuratedModels = []string{
+	"gpt-6.3-astra",
 	"gpt-6.2-astra",
 	"gpt-6.2-sol",
 	"gpt-6-astra",

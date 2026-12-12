@@ -188,7 +188,7 @@ func (s *Server) resolveContextWindowForProvider(providerType config.ProviderTyp
 // needed for safety.
 func (s *Server) resolveSessionContextWindow(providerType config.ProviderType, model string, sess *session.Session) int {
 	if config.IsFallbackAggregateRef(string(providerType)) || providerType == config.ProviderFallback {
-		if chain, err := s.fallbackNodesForProvider(providerType); err == nil {
+		if chain, err := s.fallbackNodesForSession(providerType, sess); err == nil {
 			if idx := sessionFallbackStartIndex(sess, providerType); idx >= 0 && idx < len(chain) {
 				if window := s.fallbackNodeContextWindow(chain[idx]); window > 0 {
 					return window
@@ -462,7 +462,7 @@ func (s *Server) createBaseLLMClient(providerType config.ProviderType, model str
 }
 
 func (s *Server) createFallbackChainClient(providerRef config.ProviderType, sess *session.Session) (llm.Client, error) {
-	chain, err := s.fallbackNodesForProvider(providerRef)
+	chain, err := s.fallbackNodesForSession(providerRef, sess)
 	if err != nil {
 		return nil, err
 	}
@@ -678,15 +678,44 @@ func (s *Server) fallbackChainIsConfigured(chain []config.FallbackChainNode) boo
 	return err == nil && len(validated) >= 2
 }
 
+// normalizeAndValidateFallbackEffortChains drops empty variants so an aggregate without
+// splits stores no effort_chains at all.
+func (s *Server) normalizeAndValidateFallbackEffortChains(raw map[string][]config.FallbackChainNode) (map[string][]config.FallbackChainNode, error) {
+	chains := make(map[string][]config.FallbackChainNode, len(raw))
+	for effort, nodes := range raw {
+		normalized, err := config.NormalizeSessionTaskEffort(effort)
+		if err != nil || normalized == "" {
+			return nil, fmt.Errorf("invalid fallback effort %q: expected low, medium or high", effort)
+		}
+		if len(nodes) == 0 {
+			continue
+		}
+		chain, err := s.normalizeAndValidateFallbackChain(nodes)
+		if err != nil {
+			return nil, fmt.Errorf("%s effort chain: %w", normalized, err)
+		}
+		chains[normalized] = chain
+	}
+	if len(chains) == 0 {
+		return nil, nil
+	}
+	return chains, nil
+}
+
 func (s *Server) fallbackNodesForProvider(providerRef config.ProviderType) ([]config.FallbackChainNode, error) {
-	raw, proxied, err := s.rawFallbackNodesForProvider(providerRef)
+	return s.fallbackNodesForSession(providerRef, nil)
+}
+
+// fallbackNodesForSession picks the chain variant matching the session task effort.
+func (s *Server) fallbackNodesForSession(providerRef config.ProviderType, sess *session.Session) ([]config.FallbackChainNode, error) {
+	raw, proxied, err := s.rawFallbackNodesForProvider(providerRef, sessionTaskEffort(sess))
 	if err != nil || proxied {
 		return nil, err
 	}
 	return s.normalizeAndValidateFallbackChain(raw)
 }
 
-func (s *Server) rawFallbackNodesForProvider(providerRef config.ProviderType) ([]config.FallbackChainNode, bool, error) {
+func (s *Server) rawFallbackNodesForProvider(providerRef config.ProviderType, taskEffort string) ([]config.FallbackChainNode, bool, error) {
 	ref := config.NormalizeProviderRef(string(providerRef))
 	if ref == string(config.ProviderFallback) {
 		provider := s.config.Providers[string(config.ProviderFallback)]
@@ -703,7 +732,7 @@ func (s *Server) rawFallbackNodesForProvider(providerRef config.ProviderType) ([
 		if aggregate == nil {
 			return nil, false, fmt.Errorf("fallback aggregate not found: %s", ref)
 		}
-		return aggregate.Chain, false, nil
+		return aggregate.ChainForTaskEffort(taskEffort), false, nil
 	}
 	return nil, false, fmt.Errorf("provider is not fallback aggregate: %s", ref)
 }

@@ -166,20 +166,21 @@ func (s *Server) handleListProviders(w http.ResponseWriter, r *http.Request) {
 		providerRef := config.FallbackAggregateRefFromID(aggregate.ID)
 		chain := normalizeFallbackChainNodes(aggregate.Chain)
 		resp = append(resp, ProviderConfigResponse{
-			Type:          providerRef,
-			DisplayName:   strings.TrimSpace(aggregate.Name),
-			DefaultURL:    "",
-			RequiresKey:   false,
-			DefaultModel:  "",
-			ContextWindow: s.resolveContextWindowForProvider(config.ProviderType(providerRef), ""),
-			IsActive:      config.NormalizeProviderRef(s.config.ActiveProvider) == providerRef,
-			Configured:    s.fallbackChainIsConfigured(chain),
-			HasAPIKey:     false,
-			BaseURL:       "",
-			Model:         "",
-			ProxyManaged:  proxyManaged,
-			ProxyBaseURL:  proxyBaseURL,
-			FallbackChain: chain,
+			Type:                 providerRef,
+			DisplayName:          strings.TrimSpace(aggregate.Name),
+			DefaultURL:           "",
+			RequiresKey:          false,
+			DefaultModel:         "",
+			ContextWindow:        s.resolveContextWindowForProvider(config.ProviderType(providerRef), ""),
+			IsActive:             config.NormalizeProviderRef(s.config.ActiveProvider) == providerRef,
+			Configured:           s.fallbackChainIsConfigured(chain),
+			HasAPIKey:            false,
+			BaseURL:              "",
+			Model:                "",
+			ProxyManaged:         proxyManaged,
+			ProxyBaseURL:         proxyBaseURL,
+			FallbackChain:        chain,
+			FallbackEffortChains: aggregate.EffortChains,
 		})
 	}
 
@@ -228,6 +229,14 @@ func (s *Server) handleUpdateProvider(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			aggregate.Chain = chain
+		}
+		if req.FallbackEffortChains != nil {
+			effortChains, err := s.normalizeAndValidateFallbackEffortChains(*req.FallbackEffortChains)
+			if err != nil {
+				s.errorResponse(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			aggregate.EffortChains = effortChains
 		}
 		if req.Active != nil && *req.Active {
 			s.config.ActiveProvider = string(providerType)

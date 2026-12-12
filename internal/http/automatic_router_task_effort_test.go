@@ -2,7 +2,6 @@ package http
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +12,7 @@ import (
 	"github.com/A2gent/brute/internal/session"
 )
 
-func taskEffortRouterServer() *Server {
+func effortChainServer() *Server {
 	cfg := config.DefaultConfig()
 	cfg.Providers[string(config.ProviderOpenAICodex)] = config.Provider{
 		Name:    string(config.ProviderOpenAICodex),
@@ -21,81 +20,54 @@ func taskEffortRouterServer() *Server {
 		BaseURL: "http://127.0.0.1:1",
 		Model:   "gpt-5.6-codex",
 	}
-	// The router endpoint is unreachable, so a multi-rule decision falls back to the first candidate.
-	cfg.Providers[string(config.ProviderAutoRouter)] = config.Provider{
-		RouterProvider: string(config.ProviderOpenAICodex),
-		RouterModel:    "gpt-5.6-codex",
-		RouterRules: []config.RouterRule{
-			{Match: "quick", Provider: string(config.ProviderOpenAICodex), TaskEffort: "low"},
-			{Match: "hard", Provider: string(config.ProviderOpenAICodex), TaskEffort: "high"},
-			{Match: "general", Provider: string(config.ProviderOpenAICodex)},
-		},
+	node := func(model string) config.FallbackChainNode {
+		return config.FallbackChainNode{Provider: string(config.ProviderOpenAICodex), Model: model}
 	}
+	cfg.FallbackAggregates = []config.FallbackAggregate{{
+		ID:           "work",
+		Name:         "work",
+		Chain:        []config.FallbackChainNode{node("default-a"), node("default-b")},
+		EffortChains: map[string][]config.FallbackChainNode{"high": {node("high-a"), node("high-b")}},
+	}}
 	return &Server{config: cfg}
 }
 
-func TestResolveExecutionTargetPrefiltersRulesBySessionTaskEffort(t *testing.T) {
-	server := taskEffortRouterServer()
+func TestFallbackNodesForSessionPicksTaskEffortChain(t *testing.T) {
+	server := effortChainServer()
+	ref := config.ProviderType(config.FallbackAggregateRefFromID("work"))
 
-	cases := map[string]string{"": "general", "high": "hard"}
-	for effort, wantRule := range cases {
+	cases := map[string]string{"": "default-a", "low": "default-a", "high": "high-a"}
+	for effort, wantModel := range cases {
 		sess := session.New("build")
 		if effort != "" {
 			sess.Metadata[sessionTaskEffortMetadataKey] = effort
 		}
-		target, err := server.resolveExecutionTarget(context.Background(), config.ProviderAutoRouter, "", "fix tests", sess)
+		chain, err := server.fallbackNodesForSession(ref, sess)
 		if err != nil {
-			t.Fatalf("effort %q: resolveExecutionTarget: %v", effort, err)
+			t.Fatalf("effort %q: %v", effort, err)
 		}
-		if target.RoutingRule != wantRule {
-			t.Fatalf("effort %q routed to %q, want %q", effort, target.RoutingRule, wantRule)
+		if chain[0].Model != wantModel {
+			t.Fatalf("effort %q starts on %q, want %q", effort, chain[0].Model, wantModel)
 		}
 	}
 }
 
-func TestStickyRouteIsDroppedWhenRuleNoLongerFitsTaskEffort(t *testing.T) {
-	server := taskEffortRouterServer()
-	sess := session.New("build")
-	sess.Metadata[sessionTaskEffortMetadataKey] = "high"
-	sess.Metadata["routed_provider"] = string(config.ProviderOpenAICodex)
-	sess.Metadata["routed_model"] = "gpt-5.6-codex"
-	sess.Metadata["routed_rule"] = "quick"
+func TestNormalizeAndValidateFallbackEffortChains(t *testing.T) {
+	server := effortChainServer()
+	nodes := server.config.FallbackAggregates[0].Chain
 
-	target, err := server.resolveExecutionTarget(context.Background(), config.ProviderAutoRouter, "", "next", sess)
+	chains, err := server.normalizeAndValidateFallbackEffortChains(map[string][]config.FallbackChainNode{" High ": nodes, "low": nil})
 	if err != nil {
-		t.Fatalf("resolveExecutionTarget: %v", err)
+		t.Fatalf("normalize: %v", err)
 	}
-	if target.RoutingRule != "hard" {
-		t.Fatalf("routed to %q, want hard", target.RoutingRule)
+	if len(chains) != 1 || len(chains["high"]) != 2 {
+		t.Fatalf("unexpected chains: %+v", chains)
 	}
-}
-
-func TestRouterRulesForSessionTaskEffortFallsBackWhenNoRuleFits(t *testing.T) {
-	rules := []config.RouterRule{{Match: "hard", TaskEffort: "high"}}
-	if got := routerRulesForSessionTaskEffort(rules, "low"); len(got) != 1 || got[0].Match != "hard" {
-		t.Fatalf("expected unfiltered fallback, got %+v", got)
+	if chains, err := server.normalizeAndValidateFallbackEffortChains(map[string][]config.FallbackChainNode{"low": nil}); err != nil || chains != nil {
+		t.Fatalf("empty variants = %+v, %v; want nil", chains, err)
 	}
-}
-
-func TestNormalizeAndValidateRouterRulesTaskEffort(t *testing.T) {
-	server := taskEffortRouterServer()
-
-	rules, err := server.normalizeAndValidateRouterRules([]config.RouterRule{
-		{Match: "a", Provider: string(config.ProviderOpenAICodex), TaskEffort: " ANY "},
-		{Match: "b", Provider: string(config.ProviderOpenAICodex), TaskEffort: "High"},
-	})
-	if err != nil {
-		t.Fatalf("normalizeAndValidateRouterRules: %v", err)
-	}
-	if rules[0].TaskEffort != "" || rules[1].TaskEffort != "high" {
-		t.Fatalf("unexpected normalized task effort: %+v", rules)
-	}
-
-	_, err = server.normalizeAndValidateRouterRules([]config.RouterRule{
-		{Match: "c", Provider: string(config.ProviderOpenAICodex), TaskEffort: "extreme"},
-	})
-	if err == nil || !strings.Contains(err.Error(), "task_effort") {
-		t.Fatalf("error = %v, want task_effort validation error", err)
+	if _, err := server.normalizeAndValidateFallbackEffortChains(map[string][]config.FallbackChainNode{"any": nodes}); err == nil || !strings.Contains(err.Error(), "effort") {
+		t.Fatalf("error = %v, want invalid effort", err)
 	}
 }
 

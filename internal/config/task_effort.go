@@ -6,7 +6,6 @@ import (
 )
 
 const (
-	TaskEffortAny    = "any"
 	TaskEffortLow    = "low"
 	TaskEffortMedium = "medium"
 	TaskEffortHigh   = "high"
@@ -23,38 +22,10 @@ func NormalizeSessionTaskEffort(raw string) (string, error) {
 	}
 }
 
-// NormalizeRuleTaskEffort maps "any" and empty to "" so stored rules stay backward compatible.
-func NormalizeRuleTaskEffort(raw string) (string, error) {
-	value := strings.ToLower(strings.TrimSpace(raw))
-	if value == TaskEffortAny {
-		return "", nil
+// ChainForTaskEffort returns the effort-specific chain when one is configured, else the default chain.
+func (a FallbackAggregate) ChainForTaskEffort(effort string) []FallbackChainNode {
+	if chain := a.EffortChains[strings.ToLower(strings.TrimSpace(effort))]; len(chain) > 0 {
+		return chain
 	}
-	normalized, err := NormalizeSessionTaskEffort(value)
-	if err != nil {
-		return "", fmt.Errorf("invalid task_effort %q: expected any, low, medium or high", raw)
-	}
-	return normalized, nil
-}
-
-// RouterRuleMatchesTaskEffort reports whether a rule may route a session with the given effort.
-func RouterRuleMatchesTaskEffort(rule RouterRule, sessionEffort string) bool {
-	ruleEffort, err := NormalizeRuleTaskEffort(rule.TaskEffort)
-	if err != nil {
-		return false
-	}
-	if ruleEffort == "" {
-		return true
-	}
-	return ruleEffort == strings.ToLower(strings.TrimSpace(sessionEffort))
-}
-
-// FilterRouterRulesByTaskEffort keeps the rules eligible for the session effort, preserving order.
-func FilterRouterRulesByTaskEffort(rules []RouterRule, sessionEffort string) []RouterRule {
-	filtered := make([]RouterRule, 0, len(rules))
-	for _, rule := range rules {
-		if RouterRuleMatchesTaskEffort(rule, sessionEffort) {
-			filtered = append(filtered, rule)
-		}
-	}
-	return filtered
+	return a.Chain
 }

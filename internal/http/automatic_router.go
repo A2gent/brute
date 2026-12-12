@@ -49,16 +49,11 @@ func normalizeRouterRules(raw []config.RouterRule) []config.RouterRule {
 		if match == "" || provider == "" {
 			continue
 		}
-		taskEffort, err := config.NormalizeRuleTaskEffort(rule.TaskEffort)
-		if err != nil {
-			taskEffort = strings.TrimSpace(rule.TaskEffort)
-		}
 		rules = append(rules, config.RouterRule{
 			Match:           match,
 			Provider:        provider,
 			Model:           model,
 			ReasoningEffort: reasoningEffort,
-			TaskEffort:      taskEffort,
 		})
 	}
 	return rules
@@ -72,9 +67,6 @@ func (s *Server) normalizeAndValidateRouterRules(raw []config.RouterRule) ([]con
 
 	for i := range rules {
 		rule := &rules[i]
-		if _, err := config.NormalizeRuleTaskEffort(rule.TaskEffort); err != nil {
-			return nil, fmt.Errorf("routing rule %q: %w", rule.Match, err)
-		}
 		ptype := config.ProviderType(rule.Provider)
 		if ptype == config.ProviderAutoRouter {
 			return nil, fmt.Errorf("routing rule %q cannot target automatic_router", rule.Match)
@@ -204,7 +196,6 @@ func (s *Server) resolveExecutionTargetBase(ctx context.Context, providerType co
 		return nil, err
 	}
 	rules, _ := s.normalizeAndValidateRouterRules(autoCfg.RouterRules)
-	rules = routerRulesForSessionTaskEffort(rules, sessionTaskEffort(sess))
 	chosen, reason := stickyRoutingRule(sess, rules)
 	if chosen == nil {
 		var err error
@@ -242,18 +233,6 @@ func (s *Server) resolveExecutionTargetBase(ctx context.Context, providerType co
 		ProviderSessionIdentity: s.providerSessionIdentity(string(targetProvider)),
 		Client:                  client,
 	}, nil
-}
-
-// routerRulesForSessionTaskEffort narrows rules to those allowed for the session
-// effort before the router model sees them. When no rule fits, routing must still
-// succeed, so the unfiltered list is used rather than failing the run.
-func routerRulesForSessionTaskEffort(rules []config.RouterRule, taskEffort string) []config.RouterRule {
-	filtered := config.FilterRouterRulesByTaskEffort(rules, taskEffort)
-	if len(filtered) == 0 {
-		logging.Warn("Automatic router has no rule for task effort %q, considering all rules", taskEffort)
-		return rules
-	}
-	return filtered
 }
 
 // stickyRoutingRule returns the rule a session was already routed to. Routing

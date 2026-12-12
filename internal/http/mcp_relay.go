@@ -382,20 +382,32 @@ func (s *Server) validateProxyCLIConfinement(provider config.ProviderType, relay
 		return fmt.Errorf("provider %s does not support isolated child MCP relay", provider)
 	}
 	if config.IsFallbackAggregateRef(string(provider)) || provider == config.ProviderFallback {
-		raw, _, _ := s.rawFallbackNodesForProvider(provider)
-		for _, node := range raw {
-			if s.config.IsAntigravityRef(node.Provider) {
-				return fmt.Errorf("fallback provider %s does not support isolated child MCP relay: %s", node.Provider, antigravityIsolationHint)
+		for _, effort := range []string{"", config.TaskEffortLow, config.TaskEffortMedium, config.TaskEffortHigh} {
+			if err := s.validateFallbackChainForMCPRelay(provider, effort, relayed); err != nil {
+				return err
 			}
 		}
-		chain, err := s.fallbackNodesForProvider(provider)
-		if err != nil {
-			return err
+	}
+	return nil
+}
+
+func (s *Server) validateFallbackChainForMCPRelay(provider config.ProviderType, taskEffort string, relayed bool) error {
+	raw, proxied, err := s.rawFallbackNodesForProvider(provider, taskEffort)
+	if err != nil || proxied {
+		return err
+	}
+	for _, node := range raw {
+		if s.config.IsAntigravityRef(node.Provider) {
+			return fmt.Errorf("fallback provider %s does not support isolated child MCP relay: %s", node.Provider, antigravityIsolationHint)
 		}
-		for _, node := range chain {
-			if (!relayed && (config.IsClaudeProviderRef(node.Provider) || node.Provider == string(config.ProviderCursor))) || node.Provider == string(config.ProviderKimiCLI) {
-				return fmt.Errorf("fallback provider %s does not support isolated child MCP relay", node.Provider)
-			}
+	}
+	chain, err := s.normalizeAndValidateFallbackChain(raw)
+	if err != nil {
+		return err
+	}
+	for _, node := range chain {
+		if (!relayed && (config.IsClaudeProviderRef(node.Provider) || node.Provider == string(config.ProviderCursor))) || node.Provider == string(config.ProviderKimiCLI) {
+			return fmt.Errorf("fallback provider %s does not support isolated child MCP relay", node.Provider)
 		}
 	}
 	return nil

@@ -29,7 +29,7 @@ func (s *Server) preflightFallbackStart(ctx context.Context, providerRef config.
 	if !config.IsFallbackAggregateRef(ref) && ref != string(config.ProviderFallback) {
 		return
 	}
-	chain, err := s.fallbackNodesForProvider(providerRef)
+	chain, err := s.fallbackNodesForSession(providerRef, sess)
 	if err != nil || len(chain) == 0 {
 		return
 	}

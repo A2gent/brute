@@ -94,6 +94,8 @@ type FallbackAggregate struct {
 	ID    string              `json:"id"`
 	Name  string              `json:"name"`
 	Chain []FallbackChainNode `json:"chain"`
+	// EffortChains replaces Chain for sessions with a matching task effort (low/medium/high).
+	EffortChains map[string][]FallbackChainNode `json:"effort_chains,omitempty"`
 }
 
 // NamedRouter is a reusable automatic-router setup that agents can reference by ID.
@@ -135,8 +137,6 @@ type RouterRule struct {
 	Provider        string `json:"provider"`
 	Model           string `json:"model,omitempty"`
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
-	// TaskEffort limits the rule to sessions with this effort; empty means any.
-	TaskEffort string `json:"task_effort,omitempty"`
 }
 
 // ProviderType identifies the type of provider

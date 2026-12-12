@@ -738,8 +738,8 @@ func initLLMClient(cfg *config.Config) (llm.Client, error) {
 					Client: client,
 				})
 			}
-			if len(nodes) < 2 {
-				return nil, "", fmt.Errorf("%s requires at least two valid fallback model nodes", normalizedRef)
+			if len(nodes) == 0 {
+				return nil, "", fmt.Errorf("%s requires at least one valid fallback model node", normalizedRef)
 			}
 			return fallback.NewClient(nodes), "", nil
 		}

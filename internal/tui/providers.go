@@ -407,8 +407,8 @@ func (m Model) createLLMClient(providerType config.ProviderType) llm.Client {
 					Client: client,
 				})
 			}
-			if len(nodes) < 2 {
-				return nil, "", fmt.Errorf("%s requires at least two valid fallback model nodes", normalizedRef)
+			if len(nodes) == 0 {
+				return nil, "", fmt.Errorf("%s requires at least one valid fallback model node", normalizedRef)
 			}
 			retries := m.appConfig.LLMRetries
 			return fallback.NewClient(nodes, fallback.WithMaxRetries(retries)), "", nil
@@ -456,8 +456,8 @@ func (m Model) validateActiveProviderConfig() error {
 	}
 	if providerType == config.ProviderFallback {
 		fallbackProvider := m.appConfig.Providers[string(config.ProviderFallback)]
-		if len(fallbackProvider.FallbackChain) < 2 {
-			return fmt.Errorf("fallback chain requires at least two providers")
+		if len(fallbackProvider.FallbackChain) == 0 {
+			return fmt.Errorf("fallback chain requires at least one provider")
 		}
 		return nil
 	}

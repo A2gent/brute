@@ -428,8 +428,8 @@ func legacyProvidersToFallbackNodes(raw []string, resolveModel func(config.Provi
 
 func (s *Scheduler) normalizeAndValidateFallbackChain(raw []config.FallbackChainNode) ([]config.FallbackChainNode, error) {
 	chain := normalizeFallbackChainNodes(raw)
-	if len(chain) < 2 {
-		return nil, fmt.Errorf("fallback chain must contain at least two model nodes")
+	if len(chain) == 0 {
+		return nil, fmt.Errorf("fallback chain must contain at least one model node")
 	}
 
 	seen := make(map[string]struct{}, len(chain))

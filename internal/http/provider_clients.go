@@ -637,8 +637,8 @@ func legacyProvidersToFallbackNodes(raw []string, resolveModel func(config.Provi
 
 func (s *Server) normalizeAndValidateFallbackChain(raw []config.FallbackChainNode) ([]config.FallbackChainNode, error) {
 	chain := normalizeFallbackChainNodes(raw)
-	if len(chain) < 2 {
-		return nil, fmt.Errorf("fallback chain must contain at least two model nodes")
+	if len(chain) == 0 {
+		return nil, fmt.Errorf("fallback chain must contain at least one model node")
 	}
 
 	seen := make(map[string]struct{}, len(chain))
@@ -671,11 +671,11 @@ func (s *Server) normalizeAndValidateFallbackChain(raw []config.FallbackChainNod
 }
 
 func (s *Server) fallbackChainIsConfigured(chain []config.FallbackChainNode) bool {
-	if len(chain) < 2 {
+	if len(chain) == 0 {
 		return false
 	}
 	validated, err := s.normalizeAndValidateFallbackChain(chain)
-	return err == nil && len(validated) >= 2
+	return err == nil && len(validated) >= 1
 }
 
 // normalizeAndValidateFallbackEffortChains drops empty variants so an aggregate without

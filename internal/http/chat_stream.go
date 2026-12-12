@@ -270,6 +270,9 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 			_ = writeEvent(ChatStreamEvent{Type: "error", Error: err.Error(), Status: string(sess.Status), Messages: s.messagesToResponse(sess.Messages)})
 			return
 		}
+		// A parent proxying this run (direct agent) counts tokens only from the
+		// stream, so a stopped or failed turn must still report what it spent.
+		spent := usageResponseFromLLM(usage)
 		if isCancellationError(err) {
 			sess.SetStatus(session.StatusPaused)
 			s.sessionManager.Save(sess)
@@ -278,6 +281,7 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 				Error:    "Request was canceled before completion.",
 				Status:   string(sess.Status),
 				Messages: s.messagesToResponse(sess.Messages),
+				Usage:    &spent,
 			})
 			return
 		}
@@ -291,6 +295,7 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 			Error:    "Agent error: " + adaptedErr.Error(),
 			Status:   string(sess.Status),
 			Messages: s.messagesToResponse(sess.Messages),
+			Usage:    &spent,
 		})
 		return
 	}

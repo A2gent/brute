@@ -12,6 +12,7 @@ import (
 
 	"github.com/A2gent/brute/internal/agentdef"
 	"github.com/A2gent/brute/internal/config"
+	"github.com/A2gent/brute/internal/session"
 	"github.com/A2gent/brute/internal/storage"
 )
 
@@ -239,7 +240,7 @@ func TestPostLocalDockerAgentChatStreamReturnsDoneEvent(t *testing.T) {
 func TestPostLocalDockerAgentChatStreamReturnsErrorEvent(t *testing.T) {
 	server := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		w.Header().Set("Content-Type", "application/x-ndjson")
-		_, _ = w.Write([]byte(`{"type":"error","error":"child failed","status":"failed","messages":[{"role":"assistant","content":"Request failed","timestamp":"2026-06-15T12:00:00Z"}]}` + "\n"))
+		_, _ = w.Write([]byte(`{"type":"error","error":"child failed","status":"failed","usage":{"input_tokens":9,"output_tokens":4},"messages":[{"role":"assistant","content":"Request failed","timestamp":"2026-06-15T12:00:00Z"}]}` + "\n"))
 	}))
 	defer server.Close()
 
@@ -249,6 +250,11 @@ func TestPostLocalDockerAgentChatStreamReturnsErrorEvent(t *testing.T) {
 	}
 	if resp.Status != "failed" || len(resp.Messages) != 1 {
 		t.Fatalf("expected error event state to be preserved, got %+v", resp)
+	}
+	sess := &session.Session{}
+	(&Server{}).persistInterruptedDirectAgentTurn(sess, ChatResponse{Usage: resp.Usage, Messages: []MessageResponse{{Role: "user", Content: "audit"}, {Role: "assistant", Content: "working", Metadata: map[string]interface{}{}}}}, false)
+	if got := sessionTotalTokens(sess); got != 13 {
+		t.Fatalf("failed turn must keep the child's spent tokens, got %d", got)
 	}
 }
 

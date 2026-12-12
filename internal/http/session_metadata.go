@@ -265,6 +265,20 @@ func sessionReasoningEffort(sess *session.Session) string {
 	return strings.TrimSpace(effort)
 }
 
+const sessionTaskEffortMetadataKey = "task_effort"
+
+func sessionTaskEffort(sess *session.Session) string {
+	if sess == nil || sess.Metadata == nil {
+		return ""
+	}
+	raw, _ := sess.Metadata[sessionTaskEffortMetadataKey].(string)
+	effort, err := config.NormalizeSessionTaskEffort(raw)
+	if err != nil {
+		return ""
+	}
+	return effort
+}
+
 func normalizeSessionLinkType(raw string) (string, error) {
 	normalized := strings.TrimSpace(strings.ToLower(raw))
 	if normalized == "" {

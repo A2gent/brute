@@ -19,6 +19,7 @@ type CreateSessionRequest struct {
 	Provider        string                `json:"provider,omitempty"`
 	Model           string                `json:"model,omitempty"`
 	ReasoningEffort string                `json:"reasoning_effort,omitempty"`
+	TaskEffort      string                `json:"task_effort,omitempty"`
 	ProjectID       string                `json:"project_id,omitempty"`
 	TaskID          string                `json:"task_id,omitempty"`
 	SubAgentID      string                `json:"sub_agent_id,omitempty"` // Optional sub-agent to use for this session
@@ -53,6 +54,7 @@ type CreateSessionResponse struct {
 	Provider        string                   `json:"provider,omitempty"`
 	Model           string                   `json:"model,omitempty"`
 	ReasoningEffort string                   `json:"reasoning_effort,omitempty"`
+	TaskEffort      string                   `json:"task_effort,omitempty"`
 	Status          string                   `json:"status"`
 	CreatedAt       time.Time                `json:"created_at"`
 	RunModeDecision *session.RunModeDecision `json:"run_mode_decision,omitempty"`
@@ -84,6 +86,7 @@ type SessionResponse struct {
 	Provider               string                       `json:"provider,omitempty"`
 	Model                  string                       `json:"model,omitempty"`
 	ReasoningEffort        string                       `json:"reasoning_effort,omitempty"`
+	TaskEffort             string                       `json:"task_effort,omitempty"`
 	RoutedProvider         string                       `json:"routed_provider,omitempty"`
 	RoutedModel            string                       `json:"routed_model,omitempty"`
 	RoutedRule             string                       `json:"routed_rule,omitempty"`

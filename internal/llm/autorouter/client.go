@@ -157,7 +157,11 @@ func normalizeRouterRules(raw []config.RouterRule) []config.RouterRule {
 		if match == "" || provider == "" {
 			continue
 		}
-		rules = append(rules, config.RouterRule{Match: match, Provider: provider, Model: model})
+		rules = append(rules, config.RouterRule{Match: match, Provider: provider, Model: model, TaskEffort: rule.TaskEffort})
+	}
+	// CLI and TUI requests carry no session task effort, so only "any" rules apply.
+	if filtered := config.FilterRouterRulesByTaskEffort(rules, ""); len(filtered) > 0 {
+		return filtered
 	}
 	return rules
 }

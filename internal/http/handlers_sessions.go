@@ -226,6 +226,11 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.QueueMode = queueMode
+	taskEffort, err := config.NormalizeSessionTaskEffort(req.TaskEffort)
+	if err != nil {
+		s.errorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if queueMode == sessionQueueModeSerial {
 		req.Queued = true
 	}
@@ -333,6 +338,15 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	}
 	if linkedContinuation != nil {
 		applyLinkedContinuationSessionMetadata(sess, *linkedContinuation)
+	}
+	if taskEffort != "" {
+		if sess.Metadata == nil {
+			sess.Metadata = make(map[string]interface{})
+		}
+		sess.Metadata[sessionTaskEffortMetadataKey] = taskEffort
+		if err := s.sessionManager.Save(sess); err != nil {
+			logging.Warn("Failed to persist session task effort: %v", err)
+		}
 	}
 	if parentSession != nil && sessionQueueName(sess) == "" && req.ProjectID != "" && parentSession.ProjectID != nil &&
 		strings.TrimSpace(*parentSession.ProjectID) == req.ProjectID {
@@ -556,6 +570,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		Provider:        providerType,
 		Model:           model,
 		ReasoningEffort: sessionReasoningEffort(sess),
+		TaskEffort:      sessionTaskEffort(sess),
 		Status:          string(sess.Status),
 		CreatedAt:       sess.CreatedAt,
 	})

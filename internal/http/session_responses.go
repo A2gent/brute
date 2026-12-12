@@ -94,6 +94,7 @@ func (s *Server) sessionToResponse(sess *session.Session) SessionResponse {
 		Provider:               provider,
 		Model:                  model,
 		ReasoningEffort:        sessionReasoningEffort(sess),
+		TaskEffort:             sessionTaskEffort(sess),
 		RoutedProvider:         routedProvider,
 		RoutedModel:            routedModel,
 		RoutedRule:             routedRule,

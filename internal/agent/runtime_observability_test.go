@@ -131,6 +131,24 @@ func TestRuntimeObservabilityToolsUpsertLifecycle(t *testing.T) {
 	}
 }
 
+func TestRuntimeObservabilityToolDurationFromInputCompletedToOutput(t *testing.T) {
+	acc := newRuntimeObservabilityAccumulator("turn-1", false)
+	acc.observe(llm.StreamEvent{Type: llm.StreamEventToolStarted, ToolCallID: "tool-1", ToolCallName: "Bash"})
+	acc.observe(llm.StreamEvent{Type: llm.StreamEventToolInputCompleted, ToolCallID: "tool-1"})
+	acc.toolRunStarts["tool-1"] = time.Now().Add(-1500 * time.Millisecond)
+	acc.observe(llm.StreamEvent{Type: llm.StreamEventToolOutput, ToolCallID: "tool-1", ToolOutput: "ok"})
+	acc.observe(llm.StreamEvent{Type: llm.StreamEventToolOutput, ToolCallID: "tool-2", ToolOutput: "orphan"})
+
+	tools := acc.metadata()["runtime_tools"].(map[string]map[string]interface{})
+	duration, ok := tools["tool-1"]["duration_ms"].(int64)
+	if !ok || duration < 1500 || duration > 10000 {
+		t.Fatalf("duration_ms = %#v, want ~1500", tools["tool-1"]["duration_ms"])
+	}
+	if _, exists := tools["tool-2"]["duration_ms"]; exists {
+		t.Fatalf("tool without input completion must not get duration_ms")
+	}
+}
+
 func TestRuntimeObservabilityToolOutputCap(t *testing.T) {
 	acc := newRuntimeObservabilityAccumulator("turn-1", false)
 	output := strings.Repeat("o", runtimeToolOutputMaxBytes+10)

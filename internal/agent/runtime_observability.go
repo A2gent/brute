@@ -25,7 +25,10 @@ type runtimeObservabilityAccumulator struct {
 	warnings           []map[string]interface{}
 	warningKeys        map[string]struct{}
 	tools              map[string]map[string]interface{}
-	nativeRuntime      bool
+	// toolRunStarts marks when a CLI runtime received a tool's full input and began
+	// running it; the gap to its output is the tool's own duration.
+	toolRunStarts map[string]time.Time
+	nativeRuntime bool
 	// ttftMS is the time to the first assistant content or tool delta; -1 until seen.
 	ttftMS int64
 	// textUnits counts UTF-16 code units of assistant text seen so far, so the
@@ -42,6 +45,7 @@ func newRuntimeObservabilityAccumulator(turnID string, persistReasoning bool) *r
 		persistReasoning: persistReasoning,
 		warningKeys:      make(map[string]struct{}),
 		tools:            make(map[string]map[string]interface{}),
+		toolRunStarts:    make(map[string]time.Time),
 	}
 }
 
@@ -122,6 +126,9 @@ func (a *runtimeObservabilityAccumulator) observeToolLifecycle(ev llm.StreamEven
 	if _, seen := entry["started_at"]; !seen {
 		entry["started_at"] = time.Now().UTC().Format(time.RFC3339Nano)
 	}
+	if _, seen := a.toolRunStarts[toolID]; !seen && ev.Type == llm.StreamEventToolInputCompleted {
+		a.toolRunStarts[toolID] = time.Now()
+	}
 	entry["native_runtime"] = true
 	entry["lifecycle"] = string(ev.Type)
 	if ev.ToolCallName != "" {
@@ -155,6 +162,9 @@ func (a *runtimeObservabilityAccumulator) observeToolOutput(ev llm.StreamEvent) 
 		entry["output"] = output
 	}
 	entry["is_error"] = ev.ToolIsError
+	if started, ok := a.toolRunStarts[toolID]; ok && entry["duration_ms"] == nil {
+		entry["duration_ms"] = time.Since(started).Milliseconds()
+	}
 	if truncated {
 		entry["output_truncated"] = true
 	}

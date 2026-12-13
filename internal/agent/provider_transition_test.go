@@ -441,3 +441,42 @@ func TestCompactionRelevanceTaskSkipsSyntheticPrompts(t *testing.T) {
 		t.Fatalf("task = %q", task)
 	}
 }
+
+type transitionToolFirstLLM struct {
+	MockLLM
+	fail error
+}
+
+func (m *transitionToolFirstLLM) ChatStream(ctx context.Context, request *llm.ChatRequest, onEvent func(llm.StreamEvent) error) (*llm.ChatResponse, error) {
+	if err := onEvent(llm.StreamEvent{Type: llm.StreamEventToolStarted}); err != nil {
+		return nil, err
+	}
+	if m.fail != nil {
+		return nil, m.fail
+	}
+	return &llm.ChatResponse{Content: "answer"}, nil
+}
+
+func TestProviderTransitionRespondingOnFirstOutput(t *testing.T) {
+	for _, fail := range []error{nil, errors.New("503")} {
+		a, sess, _ := transitionAgent(t, "switch_auto", nil)
+		target := &transitionToolFirstLLM{fail: fail}
+		a.config.ResolveTransitionTarget = func(*session.Session, session.ProviderEndpoint) (llm.Client, int, error) {
+			return target, 65536, nil
+		}
+		var seen []string
+		_, _, err := a.RunWithEvents(context.Background(), sess, "", func(ev Event) {
+			if ev.Type == EventProviderTransition {
+				seen = append(seen, ev.Transition.Phase+"/"+ev.Transition.TargetOutcome)
+			}
+		})
+		want, final := "continuing/selected continuing/responding completed/succeeded", "completed/succeeded"
+		if fail != nil {
+			want, final = "continuing/selected continuing/responding paused/failed", "paused/failed"
+		}
+		tr := session.CurrentProviderTransition(sess)
+		if (err != nil) != (fail != nil) || !strings.HasSuffix(strings.Join(seen, " "), want) || tr.Phase+"/"+tr.TargetOutcome != final {
+			t.Fatalf("fail=%v err=%v events=%v final=%+v", fail, err, seen, tr)
+		}
+	}
+}

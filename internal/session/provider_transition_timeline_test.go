@@ -31,12 +31,14 @@ func TestSettlePausedProviderTransitionKeepsPendingConsent(t *testing.T) {
 	if SettlePausedProviderTransition(s, "user") != nil || CurrentProviderTransition(s).Phase != "paused" {
 		t.Fatal("pending consent must stay explicit")
 	}
-	paused, _ := NewProviderTransition("b", ProviderEndpoint{}, ProviderEndpoint{Provider: "x"}, "manual", "compact_auto")
-	paused.Phase, paused.TargetOutcome = "paused", "selected"
-	PutProviderTransition(s, paused)
-	got := SettlePausedProviderTransition(s, "user")
-	if got == nil || !CurrentProviderTransition(s).Terminal() || got.TargetOutcome != "failed" || got.Reason != "user" {
-		t.Fatalf("paused transition not settled: %+v", got)
+	for _, outcome := range []string{"selected", "responding"} {
+		paused, _ := NewProviderTransition("b-"+outcome, ProviderEndpoint{}, ProviderEndpoint{Provider: "x"}, "manual", "compact_auto")
+		paused.Phase, paused.TargetOutcome = "paused", outcome
+		PutProviderTransition(s, paused)
+		got := SettlePausedProviderTransition(s, "user")
+		if got == nil || !CurrentProviderTransition(s).Terminal() || got.TargetOutcome != "failed" || got.Reason != "user" {
+			t.Fatalf("paused transition not settled: %+v", got)
+		}
 	}
 }
 

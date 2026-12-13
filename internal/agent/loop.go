@@ -574,6 +574,9 @@ func (a *Agent) callLLM(ctx context.Context, sess *session.Session, request *llm
 		if response != nil {
 			acc.provenance = response.Provenance
 		}
+		if err == nil && response != nil {
+			a.markTransitionResponding(sess, onEvent)
+		}
 		return response, acc, err
 	}
 
@@ -584,6 +587,7 @@ func (a *Agent) callLLM(ctx context.Context, sess *session.Session, request *llm
 	response, err := streamClient.ChatStream(ctx, request, func(ev llm.StreamEvent) error {
 		if acc.ttftMS < 0 && isFirstTokenEvent(ev) {
 			acc.ttftMS = time.Since(started).Milliseconds()
+			a.markTransitionResponding(sess, onEvent)
 		}
 		if ev.Provenance != nil && llm.IsResponseProgressEvent(ev) {
 			acc.provenance = ev.Provenance

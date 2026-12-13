@@ -107,7 +107,7 @@ func SettlePausedProviderTransition(sess *Session, reason string) *ProviderTrans
 	if t.Reason == "" {
 		t.Reason = reason
 	}
-	if t.TargetOutcome == "" || t.TargetOutcome == "selected" {
+	if t.TargetOutcome == "" || t.TargetOutcome == "selected" || t.TargetOutcome == "responding" {
 		t.TargetOutcome = "failed"
 	}
 	PutProviderTransition(sess, t)

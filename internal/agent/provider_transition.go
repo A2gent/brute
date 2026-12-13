@@ -273,6 +273,23 @@ func (a *Agent) finishTransition(sess *session.Session, outcome string, onEvent 
 	t.TargetOutcome = outcome
 	return a.saveTransition(sess, t, onEvent)
 }
+
+// WHY: CLI providers run the whole tool loop inside one LLM call, so a transition
+// stays "continuing" for the entire run. Recording the first visible output lets
+// clients stop showing "awaiting response" while the target is already working.
+// No Save here: a full-row write mid-call would clobber notes and questions that
+// were written to the DB out of band; the next regular save persists the value.
+func (a *Agent) markTransitionResponding(sess *session.Session, onEvent func(Event)) {
+	t := session.CurrentProviderTransition(sess)
+	if t == nil || t.Phase != "continuing" || t.TargetOutcome == "responding" {
+		return
+	}
+	t.TargetOutcome = "responding"
+	session.PutProviderTransition(sess, t)
+	if onEvent != nil {
+		onEvent(Event{Type: EventProviderTransition, Transition: session.CurrentProviderTransition(sess)})
+	}
+}
 func invalidateTransitionState(sess *session.Session) {
 	for _, key := range []string{"last_response_id", "provider_session_cursor", "provider_session_identity", "last_llm_request_at", "last_llm_provider", "last_llm_model", "prompt_cache_key", "routed_provider", "routed_model", "fallback_active_provider", "fallback_active_model"} {
 		sess.Metadata[key] = ""

@@ -196,14 +196,11 @@ func (s *Server) resolveExecutionTargetBase(ctx context.Context, providerType co
 		return nil, err
 	}
 	rules, _ := s.normalizeAndValidateRouterRules(autoCfg.RouterRules)
-	chosen, reason := stickyRoutingRule(sess, rules)
-	if chosen == nil {
-		var err error
-		chosen, reason, err = s.selectRoutingRule(ctx, strings.TrimSpace(userPrompt), autoCfg, rules)
-		if err != nil {
-			logging.Error("Automatic router model decision failed: %v", err)
-			return nil, fmt.Errorf("automatic router failed: %w", err)
-		}
+	probe := s.newUsageProbe()
+	chosen, reason, err := s.chooseRoutingRule(ctx, strings.TrimSpace(userPrompt), autoCfg, rules, sess, probe)
+	if err != nil {
+		logging.Error("Automatic router model decision failed: %v", err)
+		return nil, fmt.Errorf("automatic router failed: %w", err)
 	}
 	if chosen == nil {
 		return nil, fmt.Errorf("automatic router could not resolve a route")
@@ -215,7 +212,8 @@ func (s *Server) resolveExecutionTargetBase(ctx context.Context, providerType co
 		targetModel = s.resolveModelForProvider(targetProvider)
 	}
 	// A routing rule may point at a fallback chain, so it needs the same preflight.
-	s.preflightFallbackStart(ctx, targetProvider, sess)
+	s.preflightFallbackStartWithProbe(ctx, targetProvider, sess, probe)
+	clearStateOfPreviousRoute(sess, targetProvider)
 	client, err := s.createLLMClient(targetProvider, targetModel, sess)
 	if err != nil {
 		return nil, fmt.Errorf("automatic router target %s/%s is unavailable: %w", targetProvider, targetModel, err)

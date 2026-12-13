@@ -46,6 +46,12 @@ func (c *antigravityUsageCache) get(ctx context.Context) (antigravitycli.QuotaSu
 	return summary, nil
 }
 
+func (c *antigravityUsageCache) invalidate() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.valid = false
+}
+
 func (s *Server) antigravityUsageStatus(ctx context.Context) (ProviderUsageResponse, error) {
 	response := ProviderUsageResponse{
 		Provider:    string(config.ProviderGoogle),

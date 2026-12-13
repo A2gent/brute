@@ -570,7 +570,7 @@ func isRetryableError(ctx context.Context, err error) bool {
 	}
 
 	// Rate limits - retry with backoff
-	if strings.Contains(msg, "rate limit") || strings.Contains(msg, "ratelimit") || strings.Contains(msg, "429") {
+	if isRateLimitMessage(msg) {
 		return true
 	}
 
@@ -616,9 +616,7 @@ func isFallbackableError(ctx context.Context, err error) bool {
 	}
 
 	// Billing errors - fallback to next provider
-	if strings.Contains(msg, "invalid api key") || strings.Contains(msg, "billing") ||
-		strings.Contains(msg, "insufficient") || strings.Contains(msg, "quota") ||
-		strings.Contains(msg, "403") {
+	if strings.Contains(msg, "invalid api key") || isQuotaMessage(msg) || strings.Contains(msg, "403") {
 		return true
 	}
 

@@ -45,6 +45,16 @@ func (c *claudeCLIUsageCache) get(ctx context.Context, key string, options claud
 	return windows, nil
 }
 
+func (c *claudeCLIUsageCache) invalidate(key string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.entries, key)
+}
+
+func claudeCLIUsageCacheKey(options claudecli.Options) string {
+	return options.Executable + "|" + options.ConfigDir
+}
+
 func (s *Server) claudeCLIUsageStatus(ctx context.Context, providerType config.ProviderType) (ProviderUsageResponse, error) {
 	response := ProviderUsageResponse{
 		Provider:    string(providerType),
@@ -53,7 +63,7 @@ func (s *Server) claudeCLIUsageStatus(ctx context.Context, providerType config.P
 		Refreshable: true,
 	}
 	options := s.claudecliOptionsForRef(string(providerType))
-	windows, err := claudeUsage.get(ctx, options.Executable+"|"+options.ConfigDir, options)
+	windows, err := claudeUsage.get(ctx, claudeCLIUsageCacheKey(options), options)
 	if err != nil {
 		return response, err
 	}

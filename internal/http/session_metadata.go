@@ -8,6 +8,7 @@ import (
 	"github.com/A2gent/brute/internal/logging"
 	"github.com/A2gent/brute/internal/session"
 	"github.com/A2gent/brute/internal/storage"
+	"maps"
 	"strings"
 	"time"
 )
@@ -169,6 +170,8 @@ func (s *Server) applyProviderTraceToSession(sess *session.Session, targetProvid
 	if shouldPersistProviderFailure(trace.Phase) {
 		appendSessionProviderFailure(sess, trace)
 		changed = true
+		// Retry-layer traces of a plain provider carry no provider name.
+		s.invalidateUsageOnLimitFailure(firstNonEmpty(trace.Provider, string(targetProvider)), trace.Reason)
 	}
 
 	if config.IsFallbackAggregateRef(string(targetProvider)) || targetProvider == config.ProviderFallback {
@@ -189,6 +192,10 @@ func (s *Server) applyProviderTraceToSession(sess *session.Session, targetProvid
 			if trace.NodeIndex > 0 {
 
 				setSessionFallbackStartIndex(sess, targetProvider, trace.NodeIndex)
+				changed = true
+			}
+		case "skipped_usage_limit":
+			if recordSessionFallbackUsageSkip(sess, targetProvider, trace.NodeIndex-1) {
 				changed = true
 			}
 		}
@@ -621,7 +628,10 @@ func setSessionFallbackStartIndex(sess *session.Session, providerRef config.Prov
 	if sess.Metadata == nil {
 		sess.Metadata = map[string]interface{}{}
 	}
-	raw, _ := sess.Metadata[fallbackProgressMetadataKey].(map[string]interface{})
+	current, _ := sess.Metadata[fallbackProgressMetadataKey].(map[string]interface{})
+	// Session snapshots copy only the top level of Metadata, so writing into the
+	// nested map in place would also move the live session to another node.
+	raw := maps.Clone(current)
 	if raw == nil {
 		raw = map[string]interface{}{}
 	}

@@ -2,11 +2,9 @@
 package http
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/A2gent/brute/internal/codexauth"
 	"github.com/A2gent/brute/internal/config"
@@ -492,29 +490,6 @@ func (s *Server) createFallbackChainClient(providerRef config.ProviderType, sess
 		opts = append(opts, fallback.WithNodeSkipper(skipper))
 	}
 	return fallback.NewClient(nodes, opts...), nil
-}
-
-// fallbackNodeUsageSkipper adapts the shared usage policy to the chain client.
-func (s *Server) fallbackNodeUsageSkipper() fallback.NodeSkipFunc {
-	if s == nil {
-		return nil
-	}
-	return s.fallbackNodeUsageSkip
-}
-
-// fallbackNodeUsageSkip reports why a single node cannot serve a request right now.
-// Used both as the in-request skipper and by the run preflight so the two agree.
-func (s *Server) fallbackNodeUsageSkip(ctx context.Context, node fallback.Node) (bool, string) {
-	provider := config.NormalizeProviderRef(node.Name)
-	if provider == "" {
-		return false, ""
-	}
-	usage := s.providerUsageStatus(ctx, config.ProviderType(provider))
-	now := time.Now()
-	if reached, detail := providerUsageLimitReached(usage, now); reached {
-		return true, detail
-	}
-	return providerUsageBelowMinBalance(usage, s.config.Providers[provider].EffectiveMinBalancePercent(), now)
 }
 
 func (s *Server) createParentProxyLLMClient(providerType config.ProviderType, modelName string) (llm.Client, bool) {

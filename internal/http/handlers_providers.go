@@ -64,23 +64,24 @@ func (s *Server) handleListProviders(w http.ResponseWriter, r *http.Request) {
 		if def.Type == config.ProviderAutoRouter {
 			rules := normalizeRouterRules(existing.RouterRules)
 			resp = append(resp, ProviderConfigResponse{
-				Type:           string(def.Type),
-				DisplayName:    def.DisplayName,
-				DefaultURL:     def.DefaultURL,
-				RequiresKey:    def.RequiresKey,
-				DefaultModel:   def.DefaultModel,
-				ContextWindow:  s.resolveContextWindowForProvider(def.Type, ""),
-				IsActive:       config.NormalizeProviderRef(s.config.ActiveProvider) == string(def.Type),
-				Configured:     s.autoRouterConfigured(existing),
-				HasAPIKey:      false,
-				BaseURL:        "",
-				Model:          "",
-				ProxyManaged:   proxyManaged,
-				ProxyBaseURL:   proxyBaseURL,
-				FallbackChain:  nil,
-				RouterProvider: config.NormalizeProviderRef(existing.RouterProvider),
-				RouterModel:    strings.TrimSpace(existing.RouterModel),
-				RouterRules:    rules,
+				Type:              string(def.Type),
+				DisplayName:       def.DisplayName,
+				DefaultURL:        def.DefaultURL,
+				RequiresKey:       def.RequiresKey,
+				DefaultModel:      def.DefaultModel,
+				ContextWindow:     s.resolveContextWindowForProvider(def.Type, ""),
+				IsActive:          config.NormalizeProviderRef(s.config.ActiveProvider) == string(def.Type),
+				Configured:        s.autoRouterConfigured(existing),
+				HasAPIKey:         false,
+				BaseURL:           "",
+				Model:             "",
+				ProxyManaged:      proxyManaged,
+				ProxyBaseURL:      proxyBaseURL,
+				FallbackChain:     nil,
+				RouterProvider:    config.NormalizeProviderRef(existing.RouterProvider),
+				RouterModel:       strings.TrimSpace(existing.RouterModel),
+				RouterRules:       rules,
+				RouterIgnoreUsage: existing.RouterIgnoreUsage,
 			})
 			continue
 		}
@@ -291,6 +292,9 @@ func (s *Server) handleUpdateProvider(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			provider.RouterRules = rules
+		}
+		if req.RouterIgnoreUsage != nil {
+			provider.RouterIgnoreUsage = *req.RouterIgnoreUsage
 		}
 		if err := s.validateAutoRouterProvider(provider); err != nil {
 			s.errorResponse(w, http.StatusBadRequest, err.Error())

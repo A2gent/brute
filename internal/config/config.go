@@ -46,7 +46,8 @@ type Provider struct {
 	RouterModel           string              `json:"router_model,omitempty"`    // Optional model override for direct router provider.
 	RouterReasoningEffort string              `json:"router_reasoning_effort,omitempty"`
 	RouterRules           []RouterRule        `json:"router_rules,omitempty"`
-	ContextWindow         int                 `json:"context_window,omitempty"` // in tokens
+	RouterIgnoreUsage     bool                `json:"router_ignore_usage,omitempty"` // Inverted: configs written before the setting keep skipping out-of-usage targets.
+	ContextWindow         int                 `json:"context_window,omitempty"`      // in tokens
 	// MinBalancePercent stops using the provider once its weekly usage left drops below this percent.
 	// nil means DefaultMinBalancePercent; 0 disables the limit.
 	MinBalancePercent *int `json:"min_balance_percent,omitempty"`
@@ -107,6 +108,7 @@ type NamedRouter struct {
 	RouterModel           string       `json:"router_model,omitempty"`
 	RouterReasoningEffort string       `json:"router_reasoning_effort,omitempty"`
 	RouterRules           []RouterRule `json:"router_rules"`
+	RouterIgnoreUsage     bool         `json:"router_ignore_usage,omitempty"`
 }
 
 // AsProvider returns the router as an automatic_router provider config.
@@ -117,6 +119,7 @@ func (r NamedRouter) AsProvider() Provider {
 		RouterModel:           r.RouterModel,
 		RouterReasoningEffort: r.RouterReasoningEffort,
 		RouterRules:           r.RouterRules,
+		RouterIgnoreUsage:     r.RouterIgnoreUsage,
 	}
 }
 

@@ -17,6 +17,8 @@ type namedRouterRequest struct {
 	RouterModel           string              `json:"router_model"`
 	RouterReasoningEffort string              `json:"router_reasoning_effort"`
 	RouterRules           []config.RouterRule `json:"router_rules"`
+	// Pointer: a client that does not know the setting must not reset it on update.
+	RouterIgnoreUsage *bool `json:"router_ignore_usage"`
 }
 
 func (s *Server) routersReadOnly(w http.ResponseWriter) bool {
@@ -38,6 +40,7 @@ func (s *Server) buildNamedRouter(id string, req namedRouterRequest) (config.Nam
 		RouterProvider:        config.NormalizeProviderRef(req.RouterProvider),
 		RouterModel:           strings.TrimSpace(req.RouterModel),
 		RouterReasoningEffort: strings.TrimSpace(req.RouterReasoningEffort),
+		RouterIgnoreUsage:     req.RouterIgnoreUsage != nil && *req.RouterIgnoreUsage,
 	}
 	router.RouterRules = req.RouterRules
 	if err := s.validateAutoRouterProvider(router.AsProvider()); err != nil {
@@ -106,6 +109,9 @@ func (s *Server) handleUpdateRouter(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			s.errorResponse(w, http.StatusBadRequest, err.Error())
 			return
+		}
+		if req.RouterIgnoreUsage == nil {
+			router.RouterIgnoreUsage = s.config.Routers[i].RouterIgnoreUsage
 		}
 		s.config.Routers[i] = router
 		if err := s.config.Save(config.GetConfigPath()); err != nil {

@@ -80,6 +80,27 @@ func TestAutoRouterReroutesStickySessionWhenItsProviderRunsOut(t *testing.T) {
 	}
 }
 
+// The setting off restores the behaviour before usage skipping: the route stays on the
+// exhausted provider, which then reports its own limit error.
+func TestAutoRouterIgnoresUsageWhenSkippingIsTurnedOff(t *testing.T) {
+	server := routerUsageTestServer(t, 100, time.Now().Add(3*time.Hour))
+	autoCfg := server.config.Providers[string(config.ProviderAutoRouter)]
+	autoCfg.RouterIgnoreUsage = true
+	server.config.Providers[string(config.ProviderAutoRouter)] = autoCfg
+	sess := routedSession("coding", config.ProviderAnthropic, "claude-opus-4-8")
+
+	target, err := server.resolveExecutionTarget(context.Background(), config.ProviderAutoRouter, "", "", sess)
+	if err != nil {
+		t.Fatalf("resolveExecutionTarget failed: %v", err)
+	}
+	if target.ProviderType != config.ProviderAnthropic || target.RoutingRule != "coding" {
+		t.Fatalf("target = %s rule %q, want the sticky anthropic rule", target.ProviderType, target.RoutingRule)
+	}
+	if strings.Contains(target.RoutingReason, "out-of-usage") {
+		t.Fatalf("usage must not be checked: %q", target.RoutingReason)
+	}
+}
+
 // Reset direction: an exhausted window whose reset time passed no longer blocks the rule.
 func TestAutoRouterKeepsStickyRouteAfterLimitReset(t *testing.T) {
 	server := routerUsageTestServer(t, 100, time.Now().Add(-time.Minute))

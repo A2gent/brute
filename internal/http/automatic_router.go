@@ -212,7 +212,10 @@ func (s *Server) resolveExecutionTargetBase(ctx context.Context, providerType co
 		targetModel = s.resolveModelForProvider(targetProvider)
 	}
 	// A routing rule may point at a fallback chain, so it needs the same preflight.
-	s.preflightFallbackStartWithProbe(ctx, targetProvider, sess, probe)
+	// With usage skipping off the chain starts where it was and moves on request errors.
+	if !autoCfg.RouterIgnoreUsage {
+		s.preflightFallbackStartWithProbe(ctx, targetProvider, sess, probe)
+	}
 	clearStateOfPreviousRoute(sess, targetProvider)
 	client, err := s.createLLMClient(targetProvider, targetModel, sess)
 	if err != nil {

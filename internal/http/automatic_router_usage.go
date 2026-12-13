@@ -18,7 +18,7 @@ import (
 // With no usable rule the old behaviour stays, so the provider reports its own error.
 func (s *Server) chooseRoutingRule(ctx context.Context, userPrompt string, autoCfg config.Provider, rules []config.RouterRule, sess *session.Session, probe *usageProbe) (*config.RouterRule, string, error) {
 	sticky, stickyReason := stickyRoutingRule(sess, rules)
-	if len(rules) < 2 {
+	if len(rules) < 2 || autoCfg.RouterIgnoreUsage {
 		if sticky != nil {
 			return sticky, stickyReason, nil
 		}

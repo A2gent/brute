@@ -19,6 +19,7 @@ func EncodeAutoRouterEnv(p Provider) (string, error) {
 		RouterModel:           p.RouterModel,
 		RouterReasoningEffort: p.RouterReasoningEffort,
 		RouterRules:           p.RouterRules,
+		RouterIgnoreUsage:     p.RouterIgnoreUsage,
 	})
 	return string(data), err
 }
@@ -44,5 +45,6 @@ func applyAutoRouterEnv(cfg *Config) {
 	p.RouterModel = in.RouterModel
 	p.RouterReasoningEffort = in.RouterReasoningEffort
 	p.RouterRules = in.RouterRules
+	p.RouterIgnoreUsage = in.RouterIgnoreUsage
 	cfg.Providers[key] = p
 }

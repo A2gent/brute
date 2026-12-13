@@ -600,6 +600,7 @@ type ProviderConfigResponse struct {
 	RouterModel               string                                `json:"router_model,omitempty"`
 	RouterReasoningEffort     string                                `json:"router_reasoning_effort,omitempty"`
 	RouterRules               []config.RouterRule                   `json:"router_rules,omitempty"`
+	RouterIgnoreUsage         bool                                  `json:"router_ignore_usage,omitempty"`
 	BinaryPath                string                                `json:"binary_path,omitempty"`
 	ConfigDir                 string                                `json:"config_dir,omitempty"`
 	HomePath                  string                                `json:"home_path,omitempty"`
@@ -660,6 +661,7 @@ type UpdateProviderRequest struct {
 	RouterModel           *string                                `json:"router_model,omitempty"`
 	RouterReasoningEffort *string                                `json:"router_reasoning_effort,omitempty"`
 	RouterRules           *[]config.RouterRule                   `json:"router_rules,omitempty"`
+	RouterIgnoreUsage     *bool                                  `json:"router_ignore_usage,omitempty"`
 	Active                *bool                                  `json:"active,omitempty"`
 	AuthMode              *string                                `json:"auth_mode,omitempty"`
 }

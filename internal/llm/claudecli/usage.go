@@ -12,7 +12,7 @@ import (
 
 const usageCommandTimeout = 45 * time.Second
 
-var usageLineRe = regexp.MustCompile(`^Current (session|week \(all models\)):\s*(\d+)% used(?:\s*·\s*resets (.+))?$`)
+var usageLineRe = regexp.MustCompile(`^Current (session|week \(all models\)):\s*(\d+)% used(?:.*?·\s*resets (.+))?$`)
 
 // UsageWindow is one rate-limit row printed by `claude -p /usage`.
 type UsageWindow struct {

@@ -50,6 +50,9 @@ func (s *Server) handleProviderUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.URL.Query().Get("refresh") == "true" {
+		s.invalidateProviderUsageCache(providerRef)
+	}
 	usage := s.providerUsageStatus(r.Context(), config.ProviderType(providerRef))
 	if !s.parentProxyAvailable() {
 		s.usageHistory.record(usage, time.Now())

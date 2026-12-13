@@ -28,6 +28,13 @@ func TestParseUsageOutputReadsSessionAndAllModelsWeek(t *testing.T) {
 	}
 }
 
+func TestParseUsageOutputSkipsExtraSegmentsBeforeReset(t *testing.T) {
+	windows := ParseUsageOutput("Current week (all models): 23% used · day 3 of 7 · resets Dec 18 at 5am (Europe/Tallinn)\nCurrent week (Fable): 15% used · resets Dec 18 at 5am (Europe/Tallinn)\n")
+	if len(windows) != 1 || !windows[0].Weekly || windows[0].UsedPercent != 23 || windows[0].ResetText != "Dec 18 at 5am (Europe/Tallinn)" {
+		t.Fatalf("windows = %+v", windows)
+	}
+}
+
 type fakeUsageRunner struct {
 	stdout string
 	err    error

@@ -89,13 +89,20 @@ func (s *Server) invalidateUsageOnLimitFailure(providerRef string, reason string
 		return
 	}
 	provider := config.NormalizeProviderRef(providerRef)
+	if !s.invalidateProviderUsageCache(provider) {
+		return
+	}
+	logging.Warn("Dropped cached usage of %s after a usage-limit failure: %s", provider, strings.TrimSpace(reason))
+}
+
+func (s *Server) invalidateProviderUsageCache(provider string) bool {
 	switch {
 	case config.IsClaudeProviderRef(provider):
 		claudeUsage.invalidate(claudeCLIUsageCacheKey(s.claudecliOptionsForRef(provider)))
 	case provider == string(config.ProviderGoogle):
 		antigravityUsage.invalidate()
 	default:
-		return
+		return false
 	}
-	logging.Warn("Dropped cached usage of %s after a usage-limit failure: %s", provider, strings.TrimSpace(reason))
+	return true
 }

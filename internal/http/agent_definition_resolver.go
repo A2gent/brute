@@ -8,7 +8,7 @@ import (
 )
 
 // definitionForUnifiedAgent resolves an agent ID to a definition.
-// Precedence: stored unified definition > legacy SubAgent > on-disk definition.
+// Precedence: project overlay > stored unified definition > legacy SubAgent > on-disk definition.
 // The stored definition is authoritative so an explicit import (e.g. runtime
 // host) is never shadowed by a legacy SubAgent that shares its ID.
 func (s *Server) definitionForUnifiedAgent(id string, projectID string) (*agentdef.Definition, string, error) {
@@ -17,6 +17,10 @@ func (s *Server) definitionForUnifiedAgent(id string, projectID string) (*agentd
 		return nil, "", fmt.Errorf("agent ID is required")
 	}
 
+	if item, _ := s.projectAgentItem(projectID, id); item != nil && item.Overlay {
+		def, err := s.mergeSharedAgent(item)
+		return def, "", err
+	}
 	record, err := s.store.GetAgentDefinition(id)
 	if err == nil && record != nil {
 		def, parseErr := agentdef.ParseYAML([]byte(record.DefinitionYAML))

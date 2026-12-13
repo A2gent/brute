@@ -57,12 +57,30 @@ func (s *Server) handleListUnifiedAgents(w http.ResponseWriter, r *http.Request)
 		discoveredIDs[item.ID] = struct{}{}
 	}
 
-	// WHY: the winner per ID follows definitionForUnifiedAgent (stored > legacy >
+	// WHY: the winner per ID follows definitionForUnifiedAgent (overlay > stored > legacy >
 	// on-disk) and is chosen BEFORE project filtering, so a hidden winner cannot
 	// let a lower-precedence entry with the same ID leak into the listing.
 	// Entries are still emitted disk, legacy, stored to keep the response order.
 	var diskAgents, legacyAgents, storedAgents []UnifiedAgentResponse
 
+	for _, item := range discoveredDefinitions {
+		if !item.Overlay || !filterHasProject {
+			continue
+		}
+		seenAgentIDs[item.ID] = struct{}{}
+		merged, err := s.mergeSharedAgent(&item)
+		if err != nil {
+			warnings = append(warnings, err.Error())
+			continue
+		}
+		item.Definition, item.Name, item.ProjectID = merged, merged.Agent.Name, projectFilter
+		entry := unifiedAgentResponseFromDiscoveredDefinition(item)
+		entry.Shared = true
+		if containers := containersByDefID[item.ID]; len(containers) > 0 {
+			applyUnifiedAgentContainerStatus(&entry, containers)
+		}
+		diskAgents = append(diskAgents, entry)
+	}
 	definitions, err := s.store.ListAgentDefinitions()
 	if err != nil {
 		warnings = append(warnings, "stored agent definitions unavailable: "+err.Error())
@@ -134,7 +152,7 @@ func (s *Server) handleListUnifiedAgents(w http.ResponseWriter, r *http.Request)
 	}
 
 	for _, item := range discoveredDefinitions {
-		if _, exists := seenAgentIDs[item.ID]; exists {
+		if _, exists := seenAgentIDs[item.ID]; exists || item.Overlay {
 			continue
 		}
 		seenAgentIDs[item.ID] = struct{}{}

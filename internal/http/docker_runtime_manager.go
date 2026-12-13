@@ -379,6 +379,10 @@ func (m *dockerRuntimeManager) ensureAgentContainerForWorkspace(ctx context.Cont
 		removeDockerContainerByName(ctx, containerName)
 		findErr = errors.New("recreate: stale llm config")
 	}
+	if findErr == nil && agent.Labels[overlayPromptLabel] != m.server.overlayFingerprint(def) {
+		removeDockerContainerByName(ctx, containerName)
+		findErr = errors.New("recreate: changed project overlay")
+	}
 	if findErr == nil && globalSystemPromptStale(agent.Labels, m.server.currentInheritedPrompts()) {
 		logging.Info("Docker runtime: container %s runs an outdated global or agent prompt settings; recreating", containerName)
 		removeDockerContainerByName(ctx, containerName)
@@ -492,6 +496,10 @@ func (m *dockerRuntimeManager) createAgentContainer(ctx context.Context, def *ag
 	}
 	req.Labels[dockerRuntimeManagedLabelKey] = "true"
 	req.Labels[dockerRuntimeAgentDefLabelKey] = def.Agent.ID
+	if def.Local.OverlayDir != "" {
+		req.Labels[overlayPromptLabel] = m.server.overlayFingerprint(def)
+		applyDockerOverlay(&req, def, workspace)
+	}
 	req.Labels[dockerRuntimeLLMFingerprintLabelKey] = llmFingerprint(def)
 	req.Labels[dockerRuntimeRouterRulesLabelKey] = m.server.routerRulesHash(def.LLM.Router)
 	applyDockerChildRuntime(req.Labels, &req.Environment, m.server.Port())
@@ -591,7 +599,15 @@ func (s *Server) appendAgentDefinitionSkillsSection(prompt string, def *agentdef
 	if def == nil {
 		return prompt
 	}
-	skillsDir := filepath.Join(strings.TrimSpace(def.Local.DefinitionDir), "skills")
+	for _, dir := range []string{def.Local.DefinitionDir, def.Local.OverlayDir} {
+		if dir != "" {
+			prompt = s.appendDefinitionSkills(prompt, def.Agent.ID, filepath.Join(dir, "skills"))
+		}
+	}
+	return prompt
+}
+
+func (s *Server) appendDefinitionSkills(prompt, id, skillsDir string) string {
 	if !directoryExists(skillsDir) {
 		return prompt
 	}
@@ -599,7 +615,7 @@ func (s *Server) appendAgentDefinitionSkillsSection(prompt string, def *agentdef
 	section, _, resolveErr := s.resolveExternalMarkdownSkillsSection(settings, 0)
 	if section == "" {
 		if resolveErr != "" {
-			logging.Warn("Docker runtime: failed to load definition skills for %s: %s", def.Agent.ID, resolveErr)
+			logging.Warn("Docker runtime: failed to load definition skills for %s: %s", id, resolveErr)
 		}
 		return prompt
 	}

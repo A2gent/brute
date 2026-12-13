@@ -444,6 +444,7 @@ func (s *Server) registerProjectRoutes(r chi.Router) {
 		r.Post("/folder", s.handleCreateProjectFolder)
 		r.Post("/rename", s.handleRenameProjectEntry)
 		// Dynamic route must come last.
+		r.Post("/{projectID}/agents/shared", s.handleAttachSharedAgent)
 		r.Get("/{projectID}", s.handleGetProject)
 		r.Put("/{projectID}", s.handleUpdateProject)
 		r.Delete("/{projectID}", s.handleDeleteProject)

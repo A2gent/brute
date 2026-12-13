@@ -18,6 +18,7 @@ const (
 )
 
 type discoveredAgentDefinition struct {
+	Overlay       bool
 	ID            string
 	Name          string
 	ConfigPath    string
@@ -211,6 +212,10 @@ func discoveredAgentDefinitionFromConfigPath(configPath string, definitionDir st
 	}
 
 	id := strings.TrimSpace(def.Agent.ID)
+	if def.Extends != "" {
+		id = def.Extends
+		def.Local.DefinitionDir = definitionDir
+	}
 	if id == "" {
 		id = slugifyForDockerName(def.Agent.Name)
 	}
@@ -241,6 +246,7 @@ func discoveredAgentDefinitionFromConfigPath(configPath string, definitionDir st
 	}
 
 	return &discoveredAgentDefinition{
+		Overlay:       def.Extends != "",
 		ID:            id,
 		Name:          name,
 		ConfigPath:    configPath,
@@ -279,6 +285,9 @@ func discoveredDefinitionByIDInDirectory(id string, rootDir string) (*agentdef.D
 	item, err := discoveredAgentDefinitionByIDInDirectory(id, rootDir)
 	if err != nil {
 		return nil, "", err
+	}
+	if item.Overlay {
+		return nil, "", fmt.Errorf("shared agent %s requires a project", id)
 	}
 	def := *item.Definition
 	if strings.TrimSpace(def.Local.DefinitionDir) == "" {

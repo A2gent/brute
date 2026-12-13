@@ -29,6 +29,7 @@ const (
 
 // UnifiedAgentResponse is one entry in the unified agents list.
 type UnifiedAgentResponse struct {
+	Shared       bool                 `json:"shared,omitempty"`
 	ID           string               `json:"id"`
 	Name         string               `json:"name"`
 	Runtime      string               `json:"runtime"`
@@ -250,6 +251,9 @@ func (s *Server) importAgentYAMLDefinition(ctx context.Context, req importAgentY
 	}
 
 	def, err := agentdef.ParseYAML(raw)
+	if err == nil && def.Extends != "" {
+		return nil, http.StatusBadRequest, fmt.Errorf("use the project shared agents endpoint to attach a global agent")
+	}
 	if err != nil {
 		return nil, http.StatusBadRequest, err
 	}
@@ -512,6 +516,9 @@ func (s *Server) handleDeleteAgentDefinition(w http.ResponseWriter, r *http.Requ
 	}
 
 	projectID, _ := unifiedAgentsProjectFilter(r)
+	if projectID != "" && s.handleProjectAgentDetach(w, projectID, id) {
+		return
+	}
 	removedContainers := s.removeManagedContainersForAgentDefinition(r.Context(), id, "")
 
 	if _, err := s.store.GetAgentDefinition(id); err == nil {

@@ -214,6 +214,10 @@ func (m *hostRuntimeManager) ensure(ctx context.Context, def *agentdef.Definitio
 		existing.stop()
 		existing = nil
 	}
+	if existing != nil && existing.alive() && existing.labels[overlayPromptLabel] != m.server.overlayFingerprint(def) {
+		existing.stop()
+		existing = nil
+	}
 	if existing != nil && existing.alive() && globalSystemPromptStale(existing.labels, m.server.currentInheritedPrompts()) {
 		logging.Info("Host runtime: agent %s runs an outdated global or agent prompt settings; restarting", name)
 		existing.stop()
@@ -349,6 +353,9 @@ func (m *hostRuntimeManager) spawn(ctx context.Context, def *agentdef.Definition
 		dockerRuntimeAgentDefLabelKey:       def.Agent.ID,
 		dockerRuntimeLLMFingerprintLabelKey: llmFingerprint(def),
 		dockerRuntimeRouterRulesLabelKey:    m.server.routerRulesHash(def.LLM.Router),
+	}
+	if def.Local.OverlayDir != "" {
+		labels[overlayPromptLabel] = s.overlayFingerprint(def)
 	}
 	for key, value := range globalLabels {
 		labels[key] = value

@@ -45,6 +45,7 @@ const CurrentVersion = "1"
 
 // Definition is the canonical unified agent definition.
 type Definition struct {
+	Extends string    `yaml:"extends,omitempty" json:"extends,omitempty"`
 	Version string    `yaml:"version" json:"version"`
 	Agent   AgentMeta `yaml:"agent" json:"agent"`
 	Runtime Runtime   `yaml:"runtime" json:"runtime"`
@@ -204,6 +205,7 @@ type Local struct {
 	HostPort        int                   `yaml:"host_port,omitempty" json:"host_port,omitempty"`
 	ProjectBindings map[string]string     `yaml:"project_bindings,omitempty" json:"project_bindings,omitempty"`
 	Credentials     map[string]Credential `yaml:"credentials,omitempty" json:"credentials,omitempty"`
+	OverlayDir      string                `yaml:"overlay_dir,omitempty" json:"overlay_dir,omitempty"`
 	// DefinitionDir is a local source folder for this agent definition. It is
 	// mounted read-only into Docker agents at /soul/agents/<agent-id> so YAML,
 	// skills, and related settings can be edited from Soul without entering the
@@ -239,6 +241,8 @@ func (d *Definition) Normalize() {
 	if d == nil {
 		return
 	}
+	d.Extends = strings.TrimSpace(d.Extends)
+	d.Local.OverlayDir = strings.TrimSpace(d.Local.OverlayDir)
 	d.Version = strings.TrimSpace(d.Version)
 	if d.Version == "" {
 		d.Version = CurrentVersion
@@ -287,7 +291,7 @@ func (d *Definition) Validate() error {
 	if d.Version != CurrentVersion && d.Version != "1.0" {
 		return fmt.Errorf("unsupported agent definition version %q", d.Version)
 	}
-	if d.Agent.Name == "" && d.Agent.ID == "" {
+	if d.Extends == "" && d.Agent.Name == "" && d.Agent.ID == "" {
 		return fmt.Errorf("agent.id or agent.name is required")
 	}
 	if _, ok := validRuntimeTypes[d.Runtime.Type]; !ok {
@@ -328,4 +332,15 @@ func validateAgentMetrics(metrics AgentMetrics) error {
 		}
 	}
 	return nil
+}
+
+func ApplyOverlay(base, overlay *Definition, overlayDir string) *Definition {
+	merged := *base
+	merged.Extends = overlay.Extends
+	merged.Agent.ID = overlay.Extends
+	merged.Local.OverlayDir = overlayDir
+	merged.Instructions.SystemFile = ""
+	merged.Instructions.System = strings.TrimSpace(strings.TrimSpace(base.Instructions.System) + "\n\n" + strings.TrimSpace(overlay.Instructions.System))
+	merged.Instructions.Blocks = append(append([]InstructionBlock(nil), base.Instructions.Blocks...), overlay.Instructions.Blocks...)
+	return &merged
 }

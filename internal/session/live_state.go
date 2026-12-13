@@ -86,3 +86,34 @@ func (m *Manager) SaveMessageMetadataKey(sessionID, messageID, key string, value
 	}
 	return fmt.Errorf("message not found: %s", messageID)
 }
+
+// SaveMetadataKeys persists only the given session metadata keys (nil removes a
+// key) so in-flight progress cannot clobber concurrent out-of-band writes.
+func (m *Manager) SaveMetadataKeys(sessionID string, patch map[string]interface{}) error {
+	if store, ok := m.store.(interface {
+		UpdateSessionMetadataKeys(string, map[string]interface{}) error
+	}); ok {
+		unlock := m.lockSession(sessionID)
+		defer unlock()
+		if err := store.UpdateSessionMetadataKeys(sessionID, patch); err != nil {
+			return err
+		}
+		m.notify(Change{Kind: ChangeUpdated, ID: sessionID})
+		return nil
+	}
+	sess, err := m.Get(sessionID)
+	if err != nil {
+		return err
+	}
+	if sess.Metadata == nil {
+		sess.Metadata = make(map[string]interface{})
+	}
+	for key, value := range patch {
+		if value == nil {
+			delete(sess.Metadata, key)
+		} else {
+			sess.Metadata[key] = value
+		}
+	}
+	return m.Save(sess)
+}

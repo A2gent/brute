@@ -150,3 +150,63 @@ func TestCallLLMProvisionalUsageMatchesPersistedTotalsAndIsCleared(t *testing.T)
 		t.Fatalf("persisted totals = %v/%v, want 400/70 (same as provisional)", in, out)
 	}
 }
+
+func TestCallLLMProvisionalSaveKeepsOutOfBandSessionWrites(t *testing.T) {
+	sm, sess := newProvisionalTestSession(t)
+	mock := &mockStreamingLLM{
+		streamEvents: []llm.StreamEvent{
+			{Type: llm.StreamEventContentDelta, ContentDelta: strings.Repeat("a", 40)},
+			{Type: llm.StreamEventContentDelta, ContentDelta: strings.Repeat("b", 40)},
+		},
+		response: &llm.ChatResponse{Content: "x"},
+	}
+	ag := New(Config{}, mock, nil, sm)
+
+	injected := false
+	if _, _, err := ag.callLLM(context.Background(), sess, &llm.ChatRequest{}, 1, func(Event) {
+		if injected {
+			return
+		}
+		injected = true
+		if _, err := sm.InjectUserMessage(sess.ID, "note during run", nil); err != nil {
+			t.Fatalf("inject: %v", err)
+		}
+		if err := sm.SetPendingQuestion(sess.ID, &session.QuestionData{Question: "pick one?"}); err != nil {
+			t.Fatalf("pending question: %v", err)
+		}
+		if err := sm.SetSessionStatus(sess.ID, string(session.StatusInputRequired)); err != nil {
+			t.Fatalf("status: %v", err)
+		}
+		if err := sm.SetSessionTaskProgress(sess.ID, "- [x] step"); err != nil {
+			t.Fatalf("task progress: %v", err)
+		}
+	}); err != nil {
+		t.Fatalf("callLLM: %v", err)
+	}
+
+	stored, err := sm.Get(sess.ID)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	foundNote := false
+	for _, msg := range stored.Messages {
+		if msg.Content == "note during run" {
+			foundNote = true
+		}
+	}
+	if !foundNote {
+		t.Fatal("injected user message lost")
+	}
+	if stored.Status != session.StatusInputRequired {
+		t.Fatalf("status = %q, want input_required", stored.Status)
+	}
+	if _, ok := stored.Metadata["pending_question"]; !ok {
+		t.Fatal("pending_question lost")
+	}
+	if stored.TaskProgress != "- [x] step" {
+		t.Fatalf("task_progress = %q", stored.TaskProgress)
+	}
+	if _, ok := stored.Metadata[metadataProvisionalOutputTokens]; ok {
+		t.Fatal("provisional value left after completion")
+	}
+}

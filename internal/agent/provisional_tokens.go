@@ -12,6 +12,8 @@ const (
 	provisionalSaveInterval  = time.Second
 )
 
+var provisionalMetadataKeys = []string{metadataProvisionalOutputTokens, metadataProvisionalInputTokens, metadataProvisionalCachedTokens, metadataProvisionalBilledTokens}
+
 type provisionalOutputTokens struct {
 	manager   *session.Manager
 	sess      *session.Session
@@ -74,19 +76,27 @@ func (p *provisionalOutputTokens) save() {
 		return
 	}
 	p.lastSave = time.Now()
-	if p.manager.Save(p.sess) == nil {
+	if p.manager.SaveMetadataKeys(p.sess.ID, p.patch()) == nil {
 		p.persisted = true
 	}
+}
+
+func (p *provisionalOutputTokens) patch() map[string]interface{} {
+	patch := make(map[string]interface{}, len(provisionalMetadataKeys))
+	for _, key := range provisionalMetadataKeys {
+		patch[key] = p.sess.Metadata[key]
+	}
+	return patch
 }
 
 func (p *provisionalOutputTokens) clear() {
 	if p.sess == nil || p.sess.Metadata == nil {
 		return
 	}
-	for _, key := range []string{metadataProvisionalOutputTokens, metadataProvisionalInputTokens, metadataProvisionalCachedTokens, metadataProvisionalBilledTokens} {
+	for _, key := range provisionalMetadataKeys {
 		delete(p.sess.Metadata, key)
 	}
 	if p.persisted && p.manager != nil {
-		p.manager.Save(p.sess)
+		p.manager.SaveMetadataKeys(p.sess.ID, p.patch())
 	}
 }

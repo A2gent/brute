@@ -102,3 +102,34 @@ func (s *SQLiteStore) UpdateMessageMetadataKey(sessionID, messageID, key string,
 	}
 	return tx.Commit()
 }
+
+// UpdateSessionMetadataKeys sets or (for nil values) removes top-level session
+// metadata keys without touching status, task progress or transcript membership.
+func (s *SQLiteStore) UpdateSessionMetadataKeys(sessionID string, patch map[string]interface{}) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for key, value := range patch {
+		path := `$."` + key + `"`
+		base := `CASE WHEN json_valid(metadata) AND json_type(metadata) = 'object' THEN metadata ELSE '{}' END`
+		var result sql.Result
+		if value == nil {
+			result, err = tx.Exec(`UPDATE sessions SET metadata = json_remove(`+base+`, ?), display_metadata = NULL WHERE id = ?`, path, sessionID)
+		} else {
+			raw, marshalErr := json.Marshal(value)
+			if marshalErr != nil {
+				return marshalErr
+			}
+			result, err = tx.Exec(`UPDATE sessions SET metadata = json_set(`+base+`, ?, json(?)), display_metadata = NULL WHERE id = ?`, path, string(raw), sessionID)
+		}
+		if err != nil {
+			return err
+		}
+		if n, _ := result.RowsAffected(); n == 0 {
+			return fmt.Errorf("session not found: %s", sessionID)
+		}
+	}
+	return tx.Commit()
+}

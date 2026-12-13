@@ -73,7 +73,7 @@ func (s *Server) chooseRoutingRule(ctx context.Context, userPrompt string, autoC
 func (s *Server) routingRuleUsageSkip(ctx context.Context, probe *usageProbe, rule config.RouterRule, sess *session.Session) (bool, string) {
 	ref := config.NormalizeProviderRef(rule.Provider)
 	if !config.IsFallbackAggregateRef(ref) && ref != string(config.ProviderFallback) {
-		verdict := probe.verdict(ctx, ref)
+		verdict := probe.verdict(ctx, ref, rule.Model)
 		return verdict.skip, verdict.reason
 	}
 	chain, err := s.fallbackNodesForSession(config.ProviderType(ref), sess)
@@ -82,11 +82,11 @@ func (s *Server) routingRuleUsageSkip(ctx context.Context, probe *usageProbe, ru
 	}
 	reasons := make([]string, 0, len(chain))
 	for _, node := range chain {
-		verdict := probe.verdict(ctx, node.Provider)
+		verdict := probe.verdict(ctx, node.Provider, node.Model)
 		if !verdict.skip {
 			return false, ""
 		}
-		reasons = append(reasons, node.Provider+": "+verdict.reason)
+		reasons = append(reasons, node.Provider+"/"+node.Model+": "+verdict.reason)
 	}
 	return true, "every chain node is out of usage: " + strings.Join(reasons, " | ")
 }

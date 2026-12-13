@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/A2gent/brute/internal/config"
 	"github.com/A2gent/brute/internal/llm/antigravitycli"
@@ -93,6 +94,7 @@ func antigravityUsageBars(summary antigravitycli.QuotaSummary) []ProviderUsageBa
 	now := time.Now()
 	bars := make([]ProviderUsageBar, 0)
 	for _, group := range summary.Groups {
+		scope := antigravityModelScope(group.DisplayName)
 		for _, bucket := range group.Buckets {
 			windowLength, windowLabel, ok := antigravityWindow(bucket.Window)
 			if !ok {
@@ -111,6 +113,7 @@ func antigravityUsageBars(summary antigravitycli.QuotaSummary) []ProviderUsageBa
 				Status:        status,
 				WindowSeconds: int64(windowLength / time.Second),
 				LongTerm:      windowLength >= 24*time.Hour,
+				ModelScope:    scope,
 			}
 			if resetAt, err := time.Parse(time.RFC3339, bucket.ResetTime); err == nil && resetAt.Unix() > 0 {
 				bar.ResetsAt = resetAt.UTC().Format(time.RFC3339)
@@ -128,6 +131,22 @@ func antigravityGroupLabel(name string) string {
 		name = name[:len(name)-len(" models")]
 	}
 	return name
+}
+
+func antigravityModelScope(displayName string) []string {
+	words := strings.FieldsFunc(strings.ToLower(antigravityGroupLabel(displayName)), func(r rune) bool {
+		return r == ',' || r == '&' || r == '/' || unicode.IsSpace(r)
+	})
+	scope := make([]string, 0, len(words))
+	for _, word := range words {
+		if word != "and" {
+			scope = append(scope, word)
+		}
+	}
+	if len(scope) == 0 {
+		return nil
+	}
+	return scope
 }
 
 func antigravityWindow(window string) (time.Duration, string, bool) {

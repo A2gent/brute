@@ -68,7 +68,7 @@ func (s *Server) preflightFallbackStartWithProbe(ctx context.Context, providerRe
 		// Only a usage reading that says "fine" brings the session back. An unknown
 		// reading would send the request to a possibly still exhausted provider and
 		// pay for another transition.
-		if verdict := probe.verdict(ctx, chain[idx].Provider); verdict.known && !verdict.skip {
+		if verdict := probe.verdict(ctx, chain[idx].Provider, chain[idx].Model); verdict.known && !verdict.skip {
 			logging.Info("Fallback chain preflight: node %d/%d %s/%s has usage again, returning from node %d", idx+1, len(chain), chain[idx].Provider, chain[idx].Model, previous+1)
 			start = idx
 			break
@@ -82,7 +82,7 @@ func (s *Server) preflightFallbackStartWithProbe(ctx context.Context, providerRe
 		if ctx.Err() != nil {
 			break
 		}
-		verdict := probe.verdict(ctx, chain[advanced].Provider)
+		verdict := probe.verdict(ctx, chain[advanced].Provider, chain[advanced].Model)
 		if !verdict.skip {
 			break
 		}

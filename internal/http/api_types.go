@@ -639,7 +639,8 @@ type ProviderUsageBar struct {
 	ResetsAt      string `json:"resets_at,omitempty"`
 	WindowSeconds int64  `json:"window_seconds,omitempty"`
 	// LongTerm marks weekly/billing-cycle budgets so clients style them apart from short-term windows.
-	LongTerm bool `json:"long_term,omitempty"`
+	LongTerm   bool     `json:"long_term,omitempty"`
+	ModelScope []string `json:"model_scope,omitempty"`
 }
 
 type UpdateProviderRequest struct {

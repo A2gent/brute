@@ -183,7 +183,7 @@ func TestCutOffUsageProbeIsUnknown(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	if verdict := server.providerUsageVerdict(ctx, string(config.ProviderAnthropic)); verdict.known || verdict.skip {
+	if verdict := server.providerUsageVerdict(ctx, string(config.ProviderAnthropic), ""); verdict.known || verdict.skip {
 		t.Fatalf("verdict = %+v, want unknown for a cut-off probe", verdict)
 	}
 }

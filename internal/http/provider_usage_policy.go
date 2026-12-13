@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,17 +22,27 @@ type usageVerdict struct {
 
 // providerUsageVerdict is the single usage policy shared by the chain skipper, the run
 // preflight and the automatic router, so they cannot disagree about a provider.
-func (s *Server) providerUsageVerdict(ctx context.Context, providerRef string) usageVerdict {
+func (s *Server) providerUsageVerdict(ctx context.Context, providerRef string, model string) usageVerdict {
 	provider := config.NormalizeProviderRef(providerRef)
 	if provider == "" {
 		return usageVerdict{}
 	}
+	usage, ok := s.readProviderUsage(ctx, provider)
+	if !ok {
+		return usageVerdict{}
+	}
+	return s.usageVerdictForModel(provider, usage, model)
+}
+
+func (s *Server) readProviderUsage(ctx context.Context, provider string) (ProviderUsageResponse, bool) {
 	usage := s.providerUsageStatus(ctx, config.ProviderType(provider))
 	// A probe cut off by its budget may have answered from a stale fallback source
 	// (the Claude statusLine file can be hours old), so it proves nothing either way.
-	if ctx.Err() != nil {
-		return usageVerdict{}
-	}
+	return usage, ctx.Err() == nil
+}
+
+func (s *Server) usageVerdictForModel(provider string, usage ProviderUsageResponse, model string) usageVerdict {
+	usage.UsageBars = usageBarsForModel(usage.UsageBars, model)
 	now := time.Now()
 	verdict := usageVerdict{known: usage.Status == providerUsageStatusAvailable}
 	if reached, detail := providerUsageLimitReached(usage, now); reached {
@@ -40,6 +51,27 @@ func (s *Server) providerUsageVerdict(ctx context.Context, providerRef string) u
 	}
 	verdict.skip, verdict.reason = providerUsageBelowMinBalance(usage, s.config.Providers[provider].EffectiveMinBalancePercent(), now)
 	return verdict
+}
+
+func usageBarsForModel(bars []ProviderUsageBar, model string) []ProviderUsageBar {
+	model = strings.ToLower(strings.TrimSpace(model))
+	if model == "" || !slices.ContainsFunc(bars, func(bar ProviderUsageBar) bool { return usageBarNamesModel(bar, model) }) {
+		return bars
+	}
+	kept := make([]ProviderUsageBar, 0, len(bars))
+	for _, bar := range bars {
+		if len(bar.ModelScope) == 0 || usageBarNamesModel(bar, model) {
+			kept = append(kept, bar)
+		}
+	}
+	return kept
+}
+
+func usageBarNamesModel(bar ProviderUsageBar, model string) bool {
+	return slices.ContainsFunc(bar.ModelScope, func(family string) bool {
+		family = strings.ToLower(strings.TrimSpace(family))
+		return family != "" && strings.Contains(model, family)
+	})
 }
 
 // fallbackNodeUsageSkipper adapts the shared usage policy to the chain client.
@@ -51,33 +83,36 @@ func (s *Server) fallbackNodeUsageSkipper() fallback.NodeSkipFunc {
 }
 
 func (s *Server) fallbackNodeUsageSkip(ctx context.Context, node fallback.Node) (bool, string) {
-	verdict := s.providerUsageVerdict(ctx, node.Name)
+	verdict := s.providerUsageVerdict(ctx, node.Name, node.Model)
 	return verdict.skip, verdict.reason
 }
 
-// usageProbe remembers verdicts for one target resolution. Rules and chain nodes
-// often share a provider, and a probe can be an HTTP call or a CLI run.
+// usageProbe remembers usage snapshots for one target resolution. Rules and chain
+// nodes often share a provider, and a probe can be an HTTP call or a CLI run.
 type usageProbe struct {
-	server   *Server
-	verdicts map[string]usageVerdict
+	server *Server
+	usage  map[string]ProviderUsageResponse
 }
 
 func (s *Server) newUsageProbe() *usageProbe {
-	return &usageProbe{server: s, verdicts: map[string]usageVerdict{}}
+	return &usageProbe{server: s, usage: map[string]ProviderUsageResponse{}}
 }
 
-func (p *usageProbe) verdict(ctx context.Context, providerRef string) usageVerdict {
-	key := config.NormalizeProviderRef(providerRef)
-	if verdict, ok := p.verdicts[key]; ok {
-		return verdict
+func (p *usageProbe) verdict(ctx context.Context, providerRef string, model string) usageVerdict {
+	provider := config.NormalizeProviderRef(providerRef)
+	if provider == "" {
+		return usageVerdict{}
 	}
-	verdict := p.server.providerUsageVerdict(ctx, key)
-	// A probe cut off by the budget says nothing; a later step with a fresh
-	// budget may still get a real answer.
-	if ctx.Err() == nil {
-		p.verdicts[key] = verdict
+	usage, ok := p.usage[provider]
+	if !ok {
+		// A probe cut off by the budget says nothing; a later step with a fresh
+		// budget may still get a real answer.
+		if usage, ok = p.server.readProviderUsage(ctx, provider); !ok {
+			return usageVerdict{}
+		}
+		p.usage[provider] = usage
 	}
-	return verdict
+	return p.server.usageVerdictForModel(provider, usage, model)
 }
 
 // invalidateUsageOnLimitFailure drops the cached usage snapshot of a provider whose

@@ -3,10 +3,12 @@ package http
 import (
 	"os"
 	"strings"
+	"time"
 
 	"github.com/A2gent/brute/internal/agent"
 	"github.com/A2gent/brute/internal/config"
 	"github.com/A2gent/brute/internal/llm"
+	"github.com/A2gent/brute/internal/promptcache"
 	"github.com/A2gent/brute/internal/session"
 	"github.com/A2gent/brute/internal/tools"
 )
@@ -51,6 +53,12 @@ func (s *Server) newAgentFromConfig(cfg agent.Config, client llm.Client, manager
 	cfg.ScreenshotGate = s.screenshotGate()
 	cfg.ToolSelector = s.toolSelector()
 	cfg.StallDetector = s.stallDetector()
+	cfg.PromptCachePolicy = func(provider, model string, observedTTL time.Duration) (promptcache.Policy, bool) {
+		if s == nil {
+			return promptcache.PolicyFor(provider, model, "", observedTTL)
+		}
+		return promptCachePolicy(s.config, provider, model, observedTTL)
+	}
 	return agent.NewWithCompressor(cfg, client, manager, s.sessionManager, s.contextCompressor)
 }
 

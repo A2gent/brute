@@ -8,7 +8,7 @@ import (
 	"github.com/A2gent/brute/internal/session"
 )
 
-func TestSessionPromptCacheForAnthropicUsesFiveMinuteTTL(t *testing.T) {
+func TestSessionPromptCacheForAnthropicUsesReportedTTL(t *testing.T) {
 	lastRequestAt := time.Date(2026, time.July, 23, 12, 0, 0, 0, time.UTC)
 	sess := session.New("build")
 	sess.Metadata["last_llm_request_at"] = lastRequestAt.Format(time.RFC3339)
@@ -16,6 +16,7 @@ func TestSessionPromptCacheForAnthropicUsesFiveMinuteTTL(t *testing.T) {
 	sess.Metadata["last_llm_model"] = "claude-sonnet-4-5"
 	sess.Metadata["last_llm_input_tokens"] = float64(4000)
 	sess.Metadata["last_llm_cached_input_tokens"] = float64(3000)
+	sess.Metadata["last_llm_cache_ttl_seconds"] = float64(300)
 
 	cache := sessionPromptCache(sess, nil)
 	if cache == nil {
@@ -28,10 +29,15 @@ func TestSessionPromptCacheForAnthropicUsesFiveMinuteTTL(t *testing.T) {
 		t.Fatalf("cache expiry = %s ttl=%d", cache.ExpiresAt, cache.TTLSeconds)
 	}
 	if cache.Estimated {
-		t.Fatal("Anthropic's configured five-minute TTL should not be marked estimated")
+		t.Fatal("a TTL reported by Claude should not be marked estimated")
 	}
 	if !cache.HitObserved || cache.CachedInputTokens != 3000 {
 		t.Fatalf("observed cache = %#v", cache)
+	}
+
+	delete(sess.Metadata, "last_llm_cache_ttl_seconds")
+	if cache := sessionPromptCache(sess, nil); cache.TTLSeconds != 3600 || !cache.Estimated {
+		t.Fatalf("unreported Claude CLI TTL = %d estimated=%v, want the 1h estimate", cache.TTLSeconds, cache.Estimated)
 	}
 }
 

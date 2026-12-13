@@ -354,7 +354,7 @@ func TestAgentEventToStreamEventStreamsPromptCacheWindow(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s: expected mapped stream event", ev.Type)
 		}
-		if got.PromptCache == nil || got.PromptCache.TTLSeconds != 300 {
+		if got.PromptCache == nil || got.PromptCache.TTLSeconds != 3600 {
 			t.Fatalf("%s prompt cache = %#v", ev.Type, got.PromptCache)
 		}
 	}

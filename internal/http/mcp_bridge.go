@@ -421,6 +421,7 @@ func (s *Server) mcpBridgeCallToolResult(tokenCtx context.Context, sess *session
 		ctx = context.WithValue(ctx, "projectID", strings.TrimSpace(*sess.ProjectID))
 	}
 	ctx = s.withIntegrationScope(ctx, sess)
+	ctx = s.withPromptCacheWait(ctx, sess)
 	ctx = tools.WithProgressCallback(ctx, func(ev tools.ProgressEvent) {
 		toolCallID, turnID := strings.TrimSpace(ev.ToolCallID), ""
 		if toolCallID == "" {

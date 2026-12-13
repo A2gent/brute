@@ -13,6 +13,7 @@ import (
 	"github.com/A2gent/brute/internal/llm/claudecli"
 	"github.com/A2gent/brute/internal/llm/fallback"
 	"github.com/A2gent/brute/internal/logging"
+	"github.com/A2gent/brute/internal/promptcache"
 	"github.com/A2gent/brute/internal/session"
 	"github.com/A2gent/brute/internal/tools"
 	"github.com/google/uuid"
@@ -56,6 +57,8 @@ func (a *Agent) loop(ctx context.Context, sess *session.Session, onEvent func(Ev
 	if err := a.transitionBoundary(ctx, sess, onEvent); err != nil {
 		return "", totalUsage, err
 	}
+
+	promptcache.ResetSession(sess.ID)
 
 	// Clean up incomplete tool calls before starting
 	a.cleanupIncompleteToolCalls(sess)
@@ -308,7 +311,9 @@ func (a *Agent) loop(ctx context.Context, sess *session.Session, onEvent func(Ev
 				progressPersistence.record(progress)
 			})
 		}
+		toolCtx, keepalive := a.beginCacheKeepalive(ctx, toolCtx, sess, request)
 		toolResults := a.toolManager.ExecuteParallel(toolCtx, response.ToolCalls)
+		a.finishCacheKeepalive(sess, keepalive, &totalUsage)
 		if progressPersistence != nil {
 			progressPersistence.finish() // Final flush and join before modifying the live session.
 		}

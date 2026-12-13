@@ -2,9 +2,11 @@ package agent
 
 import (
 	"context"
+	"time"
 
 	"github.com/A2gent/brute/internal/contextcompress"
 	"github.com/A2gent/brute/internal/llm"
+	"github.com/A2gent/brute/internal/promptcache"
 	"github.com/A2gent/brute/internal/session"
 )
 
@@ -42,6 +44,9 @@ type Config struct {
 	StallDetector           *StallDetector
 	CompressToolResults     bool
 	PersistRuntimeReasoning bool
+	// PromptCachePolicy resolves the provider prompt-cache lifetime with host
+	// configuration (retention); nil uses the built-in defaults.
+	PromptCachePolicy func(provider, model string, observedTTL time.Duration) (promptcache.Policy, bool)
 }
 
 // EventType is emitted while the agent executes a run.
@@ -91,6 +96,7 @@ const (
 	metadataLastLLMModel                   = "last_llm_model"
 	metadataLastLLMInputTokens             = "last_llm_input_tokens"
 	metadataLastLLMCachedInputTokens       = "last_llm_cached_input_tokens"
+	metadataLastLLMCacheTTLSeconds         = promptcache.MetadataCacheTTLSeconds
 	messageMetadataCompaction              = "context_compaction"
 	messageMetadataLLMUsage                = "llm_usage"
 	messageMetadataReasoningItems          = "reasoning_items"

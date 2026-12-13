@@ -167,4 +167,7 @@ type TokenUsage struct {
 	OutputTokens      int
 	CachedInputTokens int
 	ReasoningTokens   int
+	// CacheTTLSeconds is the prompt-cache lifetime the provider reported for
+	// written entries (Claude: 300 or 3600); zero when not reported.
+	CacheTTLSeconds int
 }

@@ -145,6 +145,12 @@ func recordLLMRequestMetadata(sess *session.Session, requestAt time.Time, provid
 			}
 		}
 	}
+	if previous, _ := sess.Metadata[metadataLastLLMProvider].(string); previous != provider {
+		delete(sess.Metadata, metadataLastLLMCacheTTLSeconds)
+	}
+	if usage.CacheTTLSeconds > 0 {
+		metadataSetFloat(sess, metadataLastLLMCacheTTLSeconds, float64(usage.CacheTTLSeconds))
+	}
 	metadataSetString(sess, metadataLastLLMRequestAt, requestAt.UTC().Format(time.RFC3339Nano))
 	metadataSetString(sess, metadataLastLLMProvider, provider)
 	metadataSetString(sess, metadataLastLLMModel, model)

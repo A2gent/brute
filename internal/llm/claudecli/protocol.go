@@ -248,7 +248,22 @@ func mergeUsage(current, next llm.TokenUsage) llm.TokenUsage {
 	if next.ReasoningTokens != 0 {
 		current.ReasoningTokens = next.ReasoningTokens
 	}
+	if next.CacheTTLSeconds != 0 {
+		current.CacheTTLSeconds = next.CacheTTLSeconds
+	}
 	return current
+}
+
+func cacheTTLSeconds(values map[string]interface{}) int {
+	creation, _ := values["cache_creation"].(map[string]interface{})
+	switch {
+	case intFromMap(creation, "ephemeral_1h_input_tokens") > 0:
+		return 3600
+	case intFromMap(creation, "ephemeral_5m_input_tokens") > 0:
+		return 300
+	default:
+		return 0
+	}
 }
 
 func usageFromRaw(raw json.RawMessage) llm.TokenUsage {
@@ -268,6 +283,7 @@ func usageFromRaw(raw json.RawMessage) llm.TokenUsage {
 		OutputTokens:      intFromMap(values, "output_tokens"),
 		CachedInputTokens: cacheRead + intFromMap(values, "cached_input_tokens"),
 		ReasoningTokens:   intFromMap(values, "reasoning_tokens"),
+		CacheTTLSeconds:   cacheTTLSeconds(values),
 	}
 }
 

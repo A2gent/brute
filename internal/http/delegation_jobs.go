@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/A2gent/brute/internal/promptcache"
 	"github.com/A2gent/brute/internal/tools"
 	"github.com/google/uuid"
 )
@@ -210,7 +211,7 @@ type waitForAgentTool struct {
 func (t *waitForAgentTool) Name() string { return "wait_for_agent" }
 
 func (t *waitForAgentTool) Description() string {
-	return `Wait for a background delegate_to_agent job. Returns the agent's final response when the job finishes, or status "running" with recent progress when max_wait_seconds passes first; call again to keep waiting.`
+	return `Wait for a background delegate_to_agent job. Returns the agent's final response when the job finishes, or status "running" with recent progress when max_wait_seconds (or an earlier cache-keepalive slice) passes first; call again to keep waiting.`
 }
 
 func (t *waitForAgentTool) Schema() map[string]interface{} {
@@ -247,10 +248,14 @@ func (t *waitForAgentTool) Execute(ctx context.Context, params json.RawMessage) 
 	if p.MaxWaitSeconds > 0 {
 		wait = min(time.Duration(p.MaxWaitSeconds)*time.Second, delegationJobMaxWait)
 	}
+	// WHY: the "running" status makes the model re-poll, and that request
+	// refreshes the provider prompt cache before it expires.
+	wait, _ = promptcache.ClampWait(ctx, wait)
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	select {
 	case <-job.done:
+		promptcache.WaitDone(ctx)
 		t.server.delegationJobs.remove(job.id)
 		return job.finalResult()
 	case <-timer.C:
@@ -295,6 +300,7 @@ func (t *cancelAgentTool) Execute(ctx context.Context, params json.RawMessage) (
 		return &tools.Result{Success: false, Error: fmt.Sprintf("delegation job %q not found in this session", p.JobID)}, nil
 	}
 	job.cancel()
+	promptcache.WaitDone(ctx)
 	select {
 	case <-job.done:
 	case <-time.After(delegationJobCancelWait):

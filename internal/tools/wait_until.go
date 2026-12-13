@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/A2gent/brute/internal/promptcache"
 )
 
 const (
@@ -17,6 +19,7 @@ const (
 	maxWaitUntilTimeout      = 1800 * time.Second
 	maxWaitUntilCheckTimeout = 60 * time.Second
 	maxWaitUntilOutputTail   = 2048
+	waitUntilPendingStatus   = "pending"
 )
 
 // WaitUntilTool polls a shell condition in-process so waiting costs one LLM step
@@ -46,7 +49,7 @@ func (t *WaitUntilTool) Description() string {
 	return `Wait until a shell check succeeds (exit code 0), polling it without extra LLM steps.
 Use instead of repeated polling/sleep loops (new commit, file appears, server up, process done); for delegated agents use wait_for_agent.
 When waiting for output of a background job, always pass alive_command (and fail_command if errors are recognizable): otherwise a crashed job makes the wait run until timeout.
-Returns met/failed/exited/timeout, attempts, elapsed time and the tail of the last check output.`
+Returns met/failed/exited/timeout, attempts, elapsed time and the tail of the last check output. A long wait may return status "pending" early with the timeout_seconds to pass when calling again.`
 }
 
 func (t *WaitUntilTool) Schema() map[string]interface{} {
@@ -106,7 +109,10 @@ func (t *WaitUntilTool) Execute(ctx context.Context, params json.RawMessage) (*R
 		workDir = p.Cwd
 	}
 
-	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	// WHY: a long silent wait lets the provider prompt cache expire; returning
+	// "pending" after one cache-safe slice makes the model's next call refresh it.
+	block, clamped := promptcache.ClampWait(ctx, timeout)
+	waitCtx, cancel := context.WithTimeout(ctx, block)
 	defer cancel()
 	start := time.Now()
 	attempts := 0
@@ -117,15 +123,18 @@ func (t *WaitUntilTool) Execute(ctx context.Context, params json.RawMessage) (*R
 		output, exitCode = runWaitCheck(waitCtx, workDir, p.Command)
 		metadata := map[string]interface{}{"attempts": attempts, "elapsed_ms": time.Since(start).Milliseconds(), "exit_code": exitCode}
 		if exitCode == 0 {
+			promptcache.WaitDone(ctx)
 			return &Result{Success: true, Output: waitUntilSummary("condition met", attempts, start, output), Metadata: metadata}, nil
 		}
 		if p.FailCommand != "" {
 			if failOutput, failCode := runWaitCheck(waitCtx, workDir, p.FailCommand); failCode == 0 {
+				promptcache.WaitDone(ctx)
 				return &Result{Success: false, Error: "fail_command matched", Output: waitUntilSummary("failed", attempts, start, output+"\n"+failOutput), Metadata: metadata}, nil
 			}
 		}
 		if p.AliveCommand != "" {
 			if _, aliveCode := runWaitCheck(waitCtx, workDir, p.AliveCommand); aliveCode != 0 && waitCtx.Err() == nil {
+				promptcache.WaitDone(ctx)
 				// The job may finish between the condition check and the alive check, so look once more.
 				if output, exitCode = runWaitCheck(waitCtx, workDir, p.Command); exitCode == 0 {
 					return &Result{Success: true, Output: waitUntilSummary("condition met", attempts, start, output), Metadata: metadata}, nil
@@ -140,6 +149,15 @@ func (t *WaitUntilTool) Execute(ctx context.Context, params json.RawMessage) (*R
 			if ctx.Err() != nil {
 				return &Result{Success: false, Error: "wait canceled", Output: waitUntilSummary("canceled", attempts, start, output), Metadata: metadata}, nil
 			}
+			if remaining := timeout - time.Since(start); clamped && remaining > 0 {
+				seconds := max(int(remaining.Round(time.Second).Seconds()), 1)
+				metadata["status"] = waitUntilPendingStatus
+				metadata["remaining_seconds"] = seconds
+				summary := waitUntilSummary("still waiting", attempts, start, output)
+				summary += fmt.Sprintf("\nStatus: %s. The condition is not met yet and this is not a timeout: the wait was split to keep the prompt cache warm. Call wait_until again with the same arguments and timeout_seconds=%d.", waitUntilPendingStatus, seconds)
+				return &Result{Success: true, Output: summary, Metadata: metadata}, nil
+			}
+			promptcache.WaitDone(ctx)
 			summary := waitUntilSummary("timeout", attempts, start, output)
 			return &Result{Success: false, Error: fmt.Sprintf("condition not met within %v", timeout), Output: summary, Metadata: metadata}, nil
 		case <-timer.C:

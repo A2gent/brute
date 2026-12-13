@@ -35,6 +35,7 @@ type openRouterCatalogEntry struct {
 	Name             string
 	SupportedVoices  []string
 	ReasoningEfforts []string
+	Endpoints        []string
 }
 
 type openRouterModelsResponse struct {
@@ -44,6 +45,7 @@ type openRouterModelsResponse struct {
 		ContextLength       int      `json:"context_length"`
 		SupportedVoices     []string `json:"supported_voices"`
 		SupportedParameters []string `json:"supported_parameters"`
+		Endpoints           []string `json:"endpoints"`
 		Reasoning           *struct {
 			SupportedEfforts []string `json:"supported_efforts"`
 		} `json:"reasoning"`
@@ -172,6 +174,7 @@ func fetchOpenRouterCatalog(ctx context.Context, client openRouterModelsHTTPClie
 			Name:             strings.TrimSpace(model.Name),
 			SupportedVoices:  model.SupportedVoices,
 			ReasoningEfforts: normalizeOpenRouterReasoningEfforts(supportedEfforts, model.SupportedParameters),
+			Endpoints:        model.Endpoints,
 		})
 		if model.ContextLength > 0 {
 			contextCache[id] = model.ContextLength

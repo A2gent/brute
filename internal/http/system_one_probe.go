@@ -77,14 +77,11 @@ func (s *Server) handleTestSystemOne(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	backend := systemOneBackendJev
-	if strings.EqualFold(strings.TrimSpace(req.Backend), systemOneBackendLMStudio) {
-		backend = systemOneBackendLMStudio
-	}
+	backend := normalizeSystemOneBackend(req.Backend)
 	out := systemOneProbeResponse{Backend: backend, Model: strings.TrimSpace(req.Model)}
 	client, _ := s.systemOneClientFor(backend, out.Model)
 	if client == nil {
-		out.Error = "backend is not configured (missing Jev credentials or LM Studio model)"
+		out.Error = "backend is not configured (missing Jev credentials, OpenRouter API key or LM Studio model)"
 		s.jsonResponse(w, http.StatusOK, out)
 		return
 	}

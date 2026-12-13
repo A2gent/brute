@@ -13,10 +13,20 @@ const (
 	systemOneModelSettingKey   = "A2GENT_SYSTEM_ONE_MODEL"
 	systemOneBackendJev        = "jev"
 	systemOneBackendLMStudio   = "lmstudio"
+	systemOneBackendOpenRouter = "openrouter"
 )
 
+func normalizeSystemOneBackend(raw string) string {
+	switch backend := strings.ToLower(strings.TrimSpace(raw)); backend {
+	case systemOneBackendLMStudio, systemOneBackendOpenRouter:
+		return backend
+	}
+	return systemOneBackendJev
+}
+
 // systemOneSelection reads the backend/model chosen on the System One settings page.
-// An empty model keeps the backend default (pinned Jev model or the LM Studio provider model).
+// An empty model keeps the backend default (pinned Jev model, the LM Studio provider model
+// or the default OpenRouter decision model).
 func (s *Server) systemOneSelection() (backend, model string) {
 	backend = systemOneBackendJev
 	if s == nil || s.store == nil {
@@ -26,10 +36,7 @@ func (s *Server) systemOneSelection() (backend, model string) {
 	if err != nil {
 		return backend, ""
 	}
-	if strings.EqualFold(strings.TrimSpace(settings[systemOneBackendSettingKey]), systemOneBackendLMStudio) {
-		backend = systemOneBackendLMStudio
-	}
-	return backend, strings.TrimSpace(settings[systemOneModelSettingKey])
+	return normalizeSystemOneBackend(settings[systemOneBackendSettingKey]), strings.TrimSpace(settings[systemOneModelSettingKey])
 }
 
 // systemOneClient builds the classifier behind every Jev consumer (classify, relevance_gate,
@@ -55,6 +62,9 @@ func (s *Server) systemOneClientFor(backend, model string) (client *jev.Client, 
 			return nil, ""
 		}
 		return jev.NewLLMClient(chat, model), ""
+	}
+	if backend == systemOneBackendOpenRouter {
+		return s.openRouterSystemOneClient(model)
 	}
 	apiKey, providerModel, baseURL := s.resolveClassifyCredentials()
 	if apiKey == "" {

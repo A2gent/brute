@@ -165,11 +165,11 @@ func (s *Server) applyProviderTraceToSession(sess *session.Session, targetProvid
 	if sess == nil || trace == nil {
 		return
 	}
-	changed := false
+	patch := map[string]interface{}{}
 
 	if shouldPersistProviderFailure(trace.Phase) {
 		appendSessionProviderFailure(sess, trace)
-		changed = true
+		patch[providerFailuresMetadataKey] = sess.Metadata[providerFailuresMetadataKey]
 		// Retry-layer traces of a plain provider carry no provider name.
 		s.invalidateUsageOnLimitFailure(firstNonEmpty(trace.Provider, string(targetProvider)), trace.Reason)
 	}
@@ -178,31 +178,34 @@ func (s *Server) applyProviderTraceToSession(sess *session.Session, targetProvid
 		switch strings.TrimSpace(trace.Phase) {
 		case "provider_selected":
 			if setSessionFallbackActiveNode(sess, trace) {
-				changed = true
+				patch[fallbackActiveProviderMetadataKey] = sess.Metadata[fallbackActiveProviderMetadataKey]
+				patch[fallbackActiveModelMetadataKey] = sess.Metadata[fallbackActiveModelMetadataKey]
 			}
 		case "completed":
 			if trace.NodeIndex > 0 {
 				setSessionFallbackStartIndex(sess, targetProvider, trace.NodeIndex-1)
-				changed = true
+				patch[fallbackProgressMetadataKey] = sess.Metadata[fallbackProgressMetadataKey]
 			}
 			if setSessionFallbackActiveNode(sess, trace) {
-				changed = true
+				patch[fallbackActiveProviderMetadataKey] = sess.Metadata[fallbackActiveProviderMetadataKey]
+				patch[fallbackActiveModelMetadataKey] = sess.Metadata[fallbackActiveModelMetadataKey]
 			}
 		case "switching_provider":
 			if trace.NodeIndex > 0 {
-
 				setSessionFallbackStartIndex(sess, targetProvider, trace.NodeIndex)
-				changed = true
+				patch[fallbackProgressMetadataKey] = sess.Metadata[fallbackProgressMetadataKey]
 			}
 		case "skipped_usage_limit":
 			if recordSessionFallbackUsageSkip(sess, targetProvider, trace.NodeIndex-1) {
-				changed = true
+				patch[fallbackUsageSkippedMetadataKey] = sess.Metadata[fallbackUsageSkippedMetadataKey]
 			}
 		}
 	}
 
-	if changed {
-		if err := s.sessionManager.Save(sess); err != nil {
+	// Patch only trace keys: a full-row Save mid-call would overwrite out-of-band
+	// question/status writes (e.g. MCP question tool parking input_required).
+	if len(patch) > 0 && s.sessionManager != nil {
+		if err := s.sessionManager.SaveMetadataKeys(sess.ID, patch); err != nil {
 			logging.Warn("Failed to persist provider trace metadata: %v", err)
 		}
 	}

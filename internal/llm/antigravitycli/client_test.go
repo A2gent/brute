@@ -156,3 +156,35 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":"seen"}}'
 		t.Fatalf("caller request was modified: %+v", request.Messages[0])
 	}
 }
+
+func TestStreamUnwrapsA2gentMCPToolCalls(t *testing.T) {
+	var events []llm.StreamEvent
+	state := newStreamState(func(e llm.StreamEvent) error {
+		events = append(events, e)
+		return nil
+	})
+	lines := []string{
+		`{"event":"step_update","step_update":{"conversation_id":"c1","step_index":1,"state":"ACTIVE","step_type":"tool","tool_name":"call_mcp_tool","tool_info":{"name":"call_mcp_tool","parameters":{"ServerName":"a2gent","ToolName":"question","Arguments":{"header":"Upgrade","question":"Proceed?","options":[{"label":"Yes"}]}}}}}`,
+		`{"event":"step_update","step_update":{"conversation_id":"c1","step_index":1,"state":"DONE","step_type":"tool","tool_name":"call_mcp_tool","tool_info":{"name":"call_mcp_tool","parameters":{"ServerName":"a2gent","ToolName":"question","Arguments":{"header":"Upgrade","question":"Proceed?","options":[{"label":"Yes"}]}},"output":"Question delivered to the user."}}}`,
+		`{"event":"step_update","step_update":{"conversation_id":"c1","step_index":2,"state":"DONE","step_type":"tool","tool_name":"call_mcp_tool","tool_info":{"name":"call_mcp_tool","parameters":{"ServerName":"other","ToolName":"question","Arguments":{"k":"v"}},"output":"ok"}}}`,
+	}
+	for _, line := range lines {
+		if err := state.handleLine([]byte(line)); err != nil {
+			t.Fatalf("handleLine: %v", err)
+		}
+	}
+	if len(events) != 6 {
+		t.Fatalf("event count = %d, want 6", len(events))
+	}
+	for i := 0; i < 3; i++ {
+		if events[i].ToolCallName != "question" {
+			t.Fatalf("event[%d] ToolCallName = %q, want question", i, events[i].ToolCallName)
+		}
+	}
+	if got := events[2].ToolInputDelta; got != `{"header":"Upgrade","question":"Proceed?","options":[{"label":"Yes"}]}` {
+		t.Fatalf("unwrapped input = %q", got)
+	}
+	if events[3].ToolCallName != "call_mcp_tool" || events[5].ToolCallName != "call_mcp_tool" {
+		t.Fatalf("non-a2gent MCP tool should not be unwrapped: %+v / %+v", events[3], events[5])
+	}
+}

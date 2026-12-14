@@ -284,6 +284,7 @@ func (s *streamState) handleTool(step *stepUpdate) error {
 		name = firstNonEmpty(name, step.ToolInfo.Name)
 		input = string(step.ToolInfo.Parameters)
 	}
+	name, input = unwrapAntigravityMCPTool(name, input)
 	id := fmt.Sprintf("agy_step_%d", step.StepIndex)
 	index, started := s.tools[step.StepIndex]
 	if !started {
@@ -310,6 +311,32 @@ func (s *streamState) handleTool(step *stepUpdate) error {
 		return err
 	}
 	return s.send(llm.StreamEvent{Type: llm.StreamEventToolCompleted, ToolCallIndex: index, ToolCallID: id, ToolCallName: name, ToolInputDelta: input})
+}
+
+func unwrapAntigravityMCPTool(name, input string) (string, string) {
+	if name != "call_mcp_tool" || strings.TrimSpace(input) == "" {
+		return name, input
+	}
+	var call struct {
+		ServerName string          `json:"ServerName"`
+		ToolName   string          `json:"ToolName"`
+		Arguments  json.RawMessage `json:"Arguments"`
+	}
+	if json.Unmarshal([]byte(input), &call) != nil {
+		return name, input
+	}
+	if !strings.EqualFold(strings.TrimSpace(call.ServerName), mcpServerName) {
+		return name, input
+	}
+	toolName := strings.TrimSpace(call.ToolName)
+	if toolName == "" {
+		return name, input
+	}
+	args := strings.TrimSpace(string(call.Arguments))
+	if args == "" {
+		args = "{}"
+	}
+	return toolName, args
 }
 
 func (s *streamState) finish(waitErr error, stderr string) (*llm.ChatResponse, error) {

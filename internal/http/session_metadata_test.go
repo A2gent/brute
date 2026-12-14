@@ -294,6 +294,53 @@ func TestApplyProviderTraceToSessionIgnoresNonFallbackTargetProvider(t *testing.
 	}
 }
 
+func TestApplyProviderTraceToSessionPreservesParkedQuestion(t *testing.T) {
+	server, _ := newUnifiedAgentsTestServer(t)
+	sess, err := server.sessionManager.Create("build")
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	sess.SetStatus(session.StatusRunning)
+	if err := server.sessionManager.Save(sess); err != nil {
+		t.Fatalf("save running session: %v", err)
+	}
+
+	if err := server.sessionManager.SetPendingQuestion(sess.ID, &session.QuestionData{
+		Header:   "Upgrade",
+		Question: "Proceed?",
+		Options:  []session.QuestionOption{{Label: "Yes"}},
+	}); err != nil {
+		t.Fatalf("set pending question: %v", err)
+	}
+	if err := server.sessionManager.SetSessionStatus(sess.ID, string(session.StatusInputRequired)); err != nil {
+		t.Fatalf("set input_required: %v", err)
+	}
+
+	server.applyProviderTraceToSession(sess, config.ProviderFallback, &agent.ProviderTraceEvent{
+		Phase:      "completed",
+		Provider:   "google",
+		Model:      "gemini-4-neon-medium",
+		NodeIndex:  2,
+		TotalNodes: 2,
+	})
+
+	stored, err := server.sessionManager.Get(sess.ID)
+	if err != nil {
+		t.Fatalf("reload session: %v", err)
+	}
+	if stored.Status != session.StatusInputRequired {
+		t.Fatalf("status = %q, want %q", stored.Status, session.StatusInputRequired)
+	}
+	q, err := server.sessionManager.GetPendingQuestion(sess.ID)
+	if err != nil || q == nil || q.Question != "Proceed?" {
+		t.Fatalf("pending question lost: %+v, err=%v", q, err)
+	}
+	provider, model := sessionFallbackActiveProviderAndModel(stored)
+	if provider != "google" || model != "gemini-4-neon-medium" {
+		t.Fatalf("fallback active node = %q/%q, want google/gemini-4-neon-medium", provider, model)
+	}
+}
+
 func TestSessionToResponseIncludesFallbackActiveNode(t *testing.T) {
 	server, _ := newUnifiedAgentsTestServer(t)
 	sess := session.New("build")

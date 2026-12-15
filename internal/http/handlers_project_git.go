@@ -123,7 +123,9 @@ func (s *Server) handleProjectGitCommit(w http.ResponseWriter, r *http.Request) 
 	if req.NoVerify {
 		commitArgs = append(commitArgs, "--no-verify")
 	}
-	commitOutput, err := runGitCommand(targetRepoRoot, commitArgs...)
+	progressKey := projectGitProgressKey(targetRepoRoot)
+	defer startArchiveProgress(progressKey)()
+	commitOutput, err := runGitLoggedAs(progressKey, "git commit", targetRepoRoot, commitArgs...)
 	if err != nil {
 		lower := strings.ToLower(err.Error())
 		if strings.Contains(lower, "nothing to commit") || strings.Contains(lower, "no changes added to commit") {

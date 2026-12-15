@@ -98,7 +98,11 @@ func runLogged(sessionID string, label string, cmd *exec.Cmd) (string, error) {
 
 // runGitLogged is runGitCommand that also streams output into the archive log.
 func runGitLogged(sessionID string, dir string, args ...string) (string, error) {
-	out, err := runLogged(sessionID, "git "+strings.Join(args, " "), gitCommand(dir, args...))
+	return runGitLoggedAs(sessionID, "git "+strings.Join(args, " "), dir, args...)
+}
+
+func runGitLoggedAs(key string, label string, dir string, args ...string) (string, error) {
+	out, err := runLogged(key, label, gitCommand(dir, args...))
 	if err != nil {
 		if out == "" {
 			out = err.Error()
@@ -109,11 +113,15 @@ func runGitLogged(sessionID string, dir string, args ...string) (string, error) 
 }
 
 func (s *Server) handleArchiveProgress(w http.ResponseWriter, r *http.Request) {
+	s.writeProgressLog(w, chi.URLParam(r, "sessionID"))
+}
+
+func (s *Server) writeProgressLog(w http.ResponseWriter, key string) {
 	resp := struct {
 		Active bool     `json:"active"`
 		Lines  []string `json:"lines"`
 	}{Lines: []string{}}
-	if v, ok := archiveProgressStore.Load(chi.URLParam(r, "sessionID")); ok {
+	if v, ok := archiveProgressStore.Load(key); ok {
 		p := v.(*archiveProgress)
 		p.mu.Lock()
 		resp.Active = p.active

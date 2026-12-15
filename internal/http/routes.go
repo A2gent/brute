@@ -407,6 +407,7 @@ func (s *Server) registerProjectRoutes(r chi.Router) {
 		r.Get("/git/branch-diff", s.handleProjectGitBranchDiff)
 		r.Get("/git/history", s.handleProjectGitHistory)
 		r.Get("/git/events", s.handleProjectGitEvents)
+		r.Get("/git/progress", s.handleProjectGitProgress)
 		r.Get("/fs/events", s.handleProjectFsEvents)
 		r.Get("/git/commit-files", s.handleProjectGitCommitFiles)
 		r.Get("/git/commit-diff", s.handleProjectGitCommitDiff)

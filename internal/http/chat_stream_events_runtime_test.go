@@ -388,3 +388,19 @@ func TestAgentEventToStreamEventPreservesExistingMappings(t *testing.T) {
 func EventLLMRuntimeAlias() agent.EventType {
 	return agent.EventLLMRuntime
 }
+
+func TestAgentToolCompletedCarriesToolResultWhenUserNoteFollowsIt(t *testing.T) {
+	server := &Server{}
+	sess := &session.Session{Status: session.StatusRunning}
+	sess.AddToolResult([]session.ToolResult{{ToolCallID: "call-1", Content: "ok"}})
+	toolMessageID := sess.GetLastMessage().ID
+	sess.AddUserMessageWithImagesAndMetadata("note", nil, map[string]interface{}{"injected_during_run": true})
+
+	event, ok := server.agentEventToStreamEvent(sess, config.ProviderAnthropic, agent.Event{Type: agent.EventToolCompleted})
+	if !ok || event.Message == nil {
+		t.Fatalf("expected tool_completed with a message, got %#v", event)
+	}
+	if event.Message.ID != toolMessageID || len(event.Message.ToolResults) != 1 {
+		t.Fatalf("tool_completed message = %#v, want tool result %s", event.Message, toolMessageID)
+	}
+}

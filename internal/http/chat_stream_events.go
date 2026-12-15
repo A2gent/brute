@@ -62,9 +62,14 @@ func (s *Server) agentEventToStreamEvent(sess *session.Session, providerType con
 			Status:      string(sess.Status),
 			PromptCache: sessionPromptCache(sess, s.config),
 		}
-		if len(sess.Messages) > 0 {
-			msg := s.messageToResponse(sess.Messages[len(sess.Messages)-1])
-			event.Message = &msg
+		// A user note injected while tools ran is merged after their result, so the
+		// last message is not always the tool one.
+		for i := len(sess.Messages) - 1; i >= 0; i-- {
+			if sess.Messages[i].Role == "tool" {
+				msg := s.messageToResponse(sess.Messages[i])
+				event.Message = &msg
+				break
+			}
 		}
 		return event, true
 	case agent.EventStepCompleted:

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -229,20 +230,28 @@ func (h *providerUsageHistory) rewrite(path string, samples []ProviderUsageHisto
 	os.Rename(tmp, path)
 }
 
+func usageHistoryDays(r *http.Request) (int, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get("days"))
+	if raw == "" {
+		return providerUsageHistoryDefaultDays, nil
+	}
+	days, err := strconv.Atoi(raw)
+	if err != nil || days <= 0 {
+		return 0, errors.New("days must be a positive integer")
+	}
+	return days, nil
+}
+
 func (s *Server) handleProviderUsageHistory(w http.ResponseWriter, r *http.Request) {
 	providerRef := config.NormalizeProviderRef(chi.URLParam(r, "providerType"))
 	if config.GetProviderDefinitionForRef(providerRef) == nil {
 		s.errorResponse(w, http.StatusNotFound, "Unknown provider")
 		return
 	}
-	days := providerUsageHistoryDefaultDays
-	if raw := strings.TrimSpace(r.URL.Query().Get("days")); raw != "" {
-		parsed, err := strconv.Atoi(raw)
-		if err != nil || parsed <= 0 {
-			s.errorResponse(w, http.StatusBadRequest, "days must be a positive integer")
-			return
-		}
-		days = parsed
+	days, err := usageHistoryDays(r)
+	if err != nil {
+		s.errorResponse(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	now := time.Now()
 	samples := s.usageHistory.list(providerRef, now.Add(-time.Duration(days)*24*time.Hour), now)

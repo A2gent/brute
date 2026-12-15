@@ -139,6 +139,7 @@ func (s *Server) runDirectAgentSession(ctx context.Context, sess *session.Sessio
 		return ChatResponse{}, err
 	}
 	defer revoke()
+	defer recordDirectAgentModel(ctx, sess, client, baseURL, childID)
 	return postLocalDockerAgentChatStreamWithHeaders(ctx, client, baseURL+"/sessions/"+childID+"/chat/stream", ChatRequest{Message: prompt, Images: images}, headers, onEvent)
 }
 

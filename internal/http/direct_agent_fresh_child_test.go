@@ -82,7 +82,7 @@ func TestDirectAgentChildReceivesParentHistoryOnlyWhenFresh(t *testing.T) {
 					created++
 					_ = json.NewEncoder(w).Encode(CreateSessionResponse{ID: "direct-child"})
 				case "/sessions/direct-child":
-					_ = json.NewEncoder(w).Encode(SessionResponse{ID: "direct-child", Status: "completed", Metadata: map[string]interface{}{"source": "direct_agent_session"}})
+					_ = json.NewEncoder(w).Encode(SessionResponse{ID: "direct-child", Status: "completed", Metadata: map[string]interface{}{"source": "direct_agent_session", "last_llm_provider": "anthropic", "last_llm_model": "opus"}})
 				case "/sessions/direct-child/chat/stream":
 					_ = json.NewDecoder(r.Body).Decode(&posted)
 					_ = json.NewEncoder(w).Encode(ChatStreamEvent{Type: "done", Content: "ok", Status: "completed"})
@@ -108,6 +108,9 @@ func TestDirectAgentChildReceivesParentHistoryOnlyWhenFresh(t *testing.T) {
 
 			if _, err := s.runDirectAgentSession(context.Background(), stored, tc.task, nil); err != nil {
 				t.Fatal(err)
+			}
+			if stored.Metadata["last_llm_provider"] != "anthropic" || stored.Metadata["last_llm_model"] != "opus" {
+				t.Fatalf("parent did not record the child's model: %v", stored.Metadata)
 			}
 			if created != tc.wantCreated {
 				t.Fatalf("created %d children, want %d", created, tc.wantCreated)

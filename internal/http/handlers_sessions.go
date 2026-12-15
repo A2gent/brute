@@ -800,6 +800,7 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	s.hydrateDirectAgentModel(r.Context(), sess)
 	resp := s.sessionToResponse(sess)
 	if includeMessages || includeMetadata {
 		if samples, err := s.sessionManager.LLMLatencySamples(sessionID); err != nil {

@@ -351,9 +351,23 @@ func (m *Manager) InjectUserMessage(sessionID string, content string, images []I
 	sess.AddUserMessageWithImagesAndMetadata(content, images, map[string]interface{}{
 		"injected_during_run": true,
 	})
-	if err := m.Save(sess); err != nil {
+	store, ok := m.store.(interface {
+		AppendMessage(string, storage.Message) error
+	})
+	if !ok {
+		return sess, m.Save(sess)
+	}
+	unlock := m.lockSession(sessionID)
+	defer unlock()
+	if err := m.saveImages(sess); err != nil {
 		return nil, err
 	}
+	note := &sess.Messages[len(sess.Messages)-1]
+	note.Timestamp = time.Now()
+	if err := store.AppendMessage(sessionID, messageToStorage(*note)); err != nil {
+		return nil, err
+	}
+	m.notify(Change{Kind: ChangeUpdated, ID: sessionID})
 	return sess, nil
 }
 

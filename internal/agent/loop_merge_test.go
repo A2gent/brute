@@ -115,3 +115,46 @@ func TestMergeFreshLiveStateKeepsNotesBeforeUnsavedTail(t *testing.T) {
 		t.Fatalf("note lost after save: %#v, %v", fresh, err)
 	}
 }
+
+func TestNoteInjectedDuringToolKeepsCallAndResultAdjacent(t *testing.T) {
+	store, err := storage.NewSQLiteStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	sm := session.NewManager(store)
+	running, err := sm.Create("build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	running.AddUserMessage("task")
+	running.AddAssistantMessage("calling", []session.ToolCall{{ID: "call", Name: "read", Input: json.RawMessage(`{}`)}})
+	if err := sm.Save(running); err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		if _, err := sm.InjectUserMessage(running.ID, "steered", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	running.AddToolResult([]session.ToolResult{{ToolCallID: "call", Content: "result"}})
+	ag := New(Config{}, &MockLLM{}, nil, sm)
+	if !ag.mergeFreshSessionState(running) {
+		t.Fatal("injected note was not merged")
+	}
+	if err := sm.Save(running); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := sm.Get(running.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ag.cleanupIncompleteToolCalls(reloaded)
+	roles := make([]string, 0, len(reloaded.Messages))
+	for _, msg := range reloaded.Messages {
+		roles = append(roles, msg.Role)
+	}
+	if got := strings.Join(roles, ","); got != "user,assistant,tool"+strings.Repeat(",user", 5) {
+		t.Fatalf("reloaded transcript = %s", got)
+	}
+}

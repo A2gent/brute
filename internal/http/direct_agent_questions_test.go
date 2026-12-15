@@ -44,8 +44,9 @@ func (c *questionDirectChild) handler(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		c.mu.Lock()
 		c.injected = append(c.injected, body.Message)
+		status := c.status
 		c.mu.Unlock()
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"status": "ok", "session": map[string]string{"status": status}})
 	case "/sessions/direct-child/chat/stream":
 		var req ChatRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
@@ -218,5 +219,45 @@ func TestDirectAgentInjectionForwardedAndKeptOnSave(t *testing.T) {
 	}
 	if !note || !reply {
 		t.Fatalf("parent lost injected note (%v) or reply (%v): %+v", note, reply, got.Messages)
+	}
+}
+
+func TestDirectAgentSteerStaysQueuedWhenChildHasFinished(t *testing.T) {
+	child := &questionDirectChild{status: string(session.StatusRunning)}
+	child.stream = func(_ int, w http.ResponseWriter) {
+		writeQuestionStreamEvents(w, ChatStreamEvent{Type: "done", Content: "Done.", Status: "completed"})
+	}
+	s, sess := newDirectAgentQuestionTest(t, child)
+	runID := s.registerActiveSessionRun(sess.ID, func() {})
+	result, runErr := s.runSessionWithoutStreaming(context.Background(), sess, "pick a color")
+	steer := func(text string) int {
+		msg, err := s.sessionManager.QueuePendingMessage(sess.ID, text, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return postPendingTest(s, "/sessions/"+sess.ID+"/queue/"+msg.ID+"/steer", "").Code
+	}
+	if code := steer("in time"); code != http.StatusOK {
+		t.Fatalf("steer into a running child = %d", code)
+	}
+	child.mu.Lock()
+	child.status = string(session.StatusCompleted)
+	child.mu.Unlock()
+	if code := steer("too late"); code != http.StatusConflict {
+		t.Fatalf("steer into a finished child = %d, want 409", code)
+	}
+	pending, err := s.sessionManager.ListPendingMessages(sess.ID)
+	if err != nil || len(pending) != 1 || pending[0].Content != "too late" {
+		t.Fatalf("pending = %+v, err = %v", pending, err)
+	}
+	if err := s.finalizeSessionRunWithoutStreaming(context.Background(), sess, result, runErr); err != nil {
+		t.Fatal(err)
+	}
+	s.unregisterActiveSessionRun(sess.ID, runID)
+	fresh := waitPendingTestSession(t, s, sess.ID, func(got *session.Session) bool {
+		return countUserMessages(got, "too late") == 1 && lastMessageIs("assistant")(got)
+	})
+	if countUserMessages(fresh, "in time") != 1 {
+		t.Fatalf("steered note lost: %+v", fresh.Messages)
 	}
 }

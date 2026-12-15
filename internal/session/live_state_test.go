@@ -95,3 +95,77 @@ func TestManagerGetLiveStateFallbackFiltersWithoutChangingStore(t *testing.T) {
 		t.Fatal("fallback truncated stored transcript")
 	}
 }
+
+func TestSaveKeepsNoteInjectedAfterRunSnapshot(t *testing.T) {
+	store, err := storage.NewSQLiteStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	manager := NewManager(store)
+	running := New("build")
+	running.AddUserMessage("task")
+	if err := manager.Save(running); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.InjectUserMessage(running.ID, "steered", nil); err != nil {
+		t.Fatal(err)
+	}
+	running.AddAssistantMessage("", []ToolCall{{ID: "call", Name: "read", Input: json.RawMessage(`{}`)}})
+	if err := manager.Save(running); err != nil {
+		t.Fatal(err)
+	}
+	got, err := manager.Get(running.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Messages) != 3 || got.Messages[1].Content != "steered" {
+		t.Fatalf("injected note was erased by the running agent: %+v", got.Messages)
+	}
+}
+
+type saveAfterReadStore struct {
+	*storage.SQLiteStore
+	afterRead func()
+}
+
+func (s *saveAfterReadStore) GetSession(id string) (*storage.Session, error) {
+	sess, err := s.SQLiteStore.GetSession(id)
+	if hook := s.afterRead; hook != nil {
+		s.afterRead = nil
+		hook()
+	}
+	return sess, err
+}
+
+func TestInjectUserMessageKeepsConcurrentRunProgress(t *testing.T) {
+	sqlite, err := storage.NewSQLiteStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlite.Close()
+	store := &saveAfterReadStore{SQLiteStore: sqlite}
+	manager := NewManager(store)
+	running := New("build")
+	running.AddUserMessage("task")
+	if err := manager.Save(running); err != nil {
+		t.Fatal(err)
+	}
+	store.afterRead = func() {
+		running.AddAssistantMessage("answer", nil)
+		running.SetStatus(StatusCompleted)
+		if err := manager.Save(running); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := manager.InjectUserMessage(running.ID, "steered", nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := manager.Get(running.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != StatusCompleted || len(got.Messages) != 3 || got.Messages[1].Content != "answer" || got.Messages[2].Content != "steered" {
+		t.Fatalf("stale injection overwrote the run: status=%s messages=%+v", got.Status, got.Messages)
+	}
+}

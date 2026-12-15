@@ -120,7 +120,19 @@ func (s *Server) forwardDirectAgentInjection(ctx context.Context, sess *session.
 	ctx, cancel := context.WithTimeout(ctx, directAgentChildCallTimeout)
 	defer cancel()
 	payload := map[string]interface{}{"message": content, "images": inlineImagePayloads(sess.ID, images)}
-	return postLocalDockerAgentJSON(ctx, directAgentChildClient(), apiURL+"/sessions/"+childID+"/inject", payload, nil)
+	var reply struct {
+		Session struct {
+			Status string `json:"status"`
+		} `json:"session"`
+	}
+	if err := postLocalDockerAgentJSON(ctx, directAgentChildClient(), apiURL+"/sessions/"+childID+"/inject", payload, &reply); err != nil {
+		return err
+	}
+	// A child that has already finished stores the note but never answers it.
+	if status := reply.Session.Status; status != "" && status != string(session.StatusRunning) && status != string(session.StatusQueued) {
+		return fmt.Errorf("the agent is no longer running (%s)", status)
+	}
+	return nil
 }
 
 // steerDirectAgentInjection forwards an injected note when the session is a

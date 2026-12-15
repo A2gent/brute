@@ -2,6 +2,7 @@ package agent
 
 import (
 	"strings"
+	"time"
 
 	"github.com/A2gent/brute/internal/session"
 )
@@ -54,6 +55,12 @@ func mergeSessionLiveState(sess, fresh *session.Session) bool {
 				continue
 			}
 			existing[msg.ID] = struct{}{}
+			// Storage orders by timestamp: without this a reload puts the note between a
+			// tool call and its result, and the call is then dropped as incomplete.
+			if tail := sess.GetLastMessage(); tail != nil && !msg.Timestamp.After(tail.Timestamp) {
+				msg.Timestamp = time.Now()
+				sess.MarkMessageChanged(msg.ID)
+			}
 			sess.Messages = append(sess.Messages, msg)
 			changed = true
 		}

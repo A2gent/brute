@@ -49,9 +49,14 @@ func TestSessionPromptEdit(t *testing.T) {
 	if fresh.Metadata[promptEditTokenKey] == "owner" {
 		t.Fatal("raw lease token persisted")
 	}
-	server.pendingDrainMu.Lock()
-	if server.startPendingRunLocked(sess.ID, &session.PendingMessage{Content: "steer"}) {
-		t.Fatal("steer started during edit")
+	queued, err := manager.QueuePendingMessage(sess.ID, "steer", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	steer := httptest.NewRecorder()
+	server.router.ServeHTTP(steer, httptest.NewRequest(http.MethodPost, "/sessions/"+sess.ID+"/queue/"+queued.ID+"/steer", nil))
+	if pending, _ := manager.ListPendingMessages(sess.ID); steer.Code != http.StatusConflict || len(pending) != 1 {
+		t.Fatalf("steer during edit: status=%d pending=%d", steer.Code, len(pending))
 	}
 	if !sessionPromptEditing(fresh) {
 		t.Fatal("missing edit lease")

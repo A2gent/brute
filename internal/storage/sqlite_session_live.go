@@ -133,3 +133,34 @@ func (s *SQLiteStore) UpdateSessionMetadataKeys(sessionID string, patch map[stri
 	}
 	return tx.Commit()
 }
+
+// AppendMessage adds one message without rewriting session state or transcript
+// membership, so it cannot undo progress a live run saved meanwhile.
+func (s *SQLiteStore) AppendMessage(sessionID string, msg Message) error {
+	stored, _, err := externalizeMessageImages(s.dataPath, sessionID, msg.Metadata)
+	if err != nil {
+		return err
+	}
+	metadata, err := json.Marshal(stored)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	timestamp := msg.Timestamp.Round(0)
+	result, err := tx.Exec(`UPDATE sessions SET updated_at = max(updated_at, ?) WHERE id = ?`, timestamp, sessionID)
+	if err != nil {
+		return err
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return fmt.Errorf("session not found: %s", sessionID)
+	}
+	if _, err := tx.Exec(`INSERT INTO messages (id, session_id, role, content, tool_calls, tool_results, metadata, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		msg.ID, sessionID, msg.Role, msg.Content, msg.ToolCalls, msg.ToolResults, metadata, timestamp); err != nil {
+		return fmt.Errorf("failed to append message: %w", err)
+	}
+	return tx.Commit()
+}

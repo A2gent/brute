@@ -116,7 +116,9 @@ func (s *SQLiteStore) saveSessionMessages(sess *Session, ids []string, dirty map
 			if _, ok := currentMessageIDs[id]; ok || sess.MessagesPartial {
 				continue
 			}
-			if _, err := tx.Exec("DELETE FROM messages WHERE id = ? AND session_id = ?", id, sess.ID); err != nil {
+			// A run saves its own snapshot, which may predate a note the user steered in;
+			// erasing it would lose the text. Nothing removes injected notes on purpose.
+			if _, err := tx.Exec("DELETE FROM messages WHERE id = ? AND session_id = ? AND NOT COALESCE("+injectedUserMessageSQL+", 0)", id, sess.ID); err != nil {
 				return fmt.Errorf("failed to delete stale message: %w", err)
 			}
 		}

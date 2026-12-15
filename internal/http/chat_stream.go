@@ -89,7 +89,8 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	if lastUserMsg != req.Message || !sameMessageImages(lastUserMessageImages(sess), images) {
+	// Repeating the text of an unanswered turn is a retry; after a completed turn it is a new message.
+	if sess.Status == session.StatusCompleted || lastUserMsg != req.Message || !sameMessageImages(lastUserMessageImages(sess), images) {
 		sess.AddUserMessageWithImages(req.Message, images)
 	}
 	// A new message answers any parked question; keeping it re-showed the old

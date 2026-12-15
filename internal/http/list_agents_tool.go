@@ -26,7 +26,7 @@ func (t *listAgentsTool) Execute(ctx context.Context, args json.RawMessage) (*to
 		return nil, fmt.Errorf("invalid parameters: %w", err)
 	}
 	projectID := delegationParentProjectID(ctx, t.server)
-	entries, err := t.server.configuredDelegationAgents(projectID)
+	entries, err := t.server.enabledDelegationAgents(projectID)
 	if err != nil {
 		return nil, err
 	}

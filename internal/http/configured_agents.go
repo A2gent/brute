@@ -12,6 +12,7 @@ type configuredDelegationAgent struct {
 	Name        string                `json:"name"`
 	Description string                `json:"description,omitempty"`
 	Metrics     agentdef.AgentMetrics `json:"-"`
+	Scope       string                `json:"-"`
 }
 
 // configuredDelegationAgents shares the dispatcher's definition precedence and
@@ -34,7 +35,7 @@ func (s *Server) configuredDelegationAgents(projectID string) ([]configuredDeleg
 		if name == "" {
 			name = id
 		}
-		entries[id] = configuredDelegationAgent{ID: id, Name: name, Description: def.Agent.Description, Metrics: def.Metrics}
+		entries[id] = configuredDelegationAgent{ID: id, Name: name, Description: def.Agent.Description, Metrics: def.Metrics, Scope: scope}
 	}
 	settings, err := s.store.GetSettings()
 	if err != nil {

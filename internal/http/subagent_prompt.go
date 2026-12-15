@@ -22,7 +22,7 @@ const (
 )
 
 func (s *Server) resolveSubAgentsSection(sess *session.Session) (string, int) {
-	entries, err := s.configuredDelegationAgents(sessionProjectIDForPrompt(sess))
+	entries, err := s.enabledDelegationAgents(sessionProjectIDForPrompt(sess))
 	if err != nil {
 		logging.Warn("Failed to list configured agents for system prompt: %v", err)
 		return "", 0

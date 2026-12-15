@@ -56,6 +56,7 @@ func agentDescription(def *agentdef.Definition) string {
 func (s *Server) routableAgents(projectID string, allProjects bool) []routableAgent {
 	projectID = strings.TrimSpace(projectID)
 	seen := map[string]bool{}
+	disabled := s.projectDisabledAgents(projectID)
 	result := []routableAgent{}
 	add := func(id, name, description, agentProjectID string, def *agentdef.Definition) {
 		id = strings.TrimSpace(id)
@@ -74,7 +75,7 @@ func (s *Server) routableAgents(projectID string, allProjects bool) []routableAg
 			Name:        strings.TrimSpace(name),
 			Description: description,
 			ProjectID:   strings.TrimSpace(agentProjectID),
-			Enabled:     s.config.AgentRouter.AgentEnabled(id),
+			Enabled:     s.config.AgentRouter.AgentEnabled(id) && !disabled[id],
 			AvatarURL:   agentAvatarAPIPath(def, id, agentProjectID),
 		})
 	}

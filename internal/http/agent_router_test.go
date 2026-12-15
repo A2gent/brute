@@ -79,6 +79,22 @@ func TestRoutableAgentsDefaultEnabledAndProjectScoped(t *testing.T) {
 	if _, ok := routableAgentIDs(server.routableAgents("", true))["project-writer"]; !ok {
 		t.Fatal("settings listing must include project agents")
 	}
+
+	project, err := server.store.GetProject("proj-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	project.Settings = map[string]string{projectDisabledAgentsKey: `["global-coder"]`}
+	if err := server.store.SaveProject(project); err != nil {
+		t.Fatal(err)
+	}
+	candidates := routableAgentIDs(enabledRoutableAgents(server.routableAgents("proj-app", false)))
+	if candidates["global-coder"] || !candidates["project-writer"] {
+		t.Fatalf("auto-route must skip only agents disabled in the project, got %v", candidates)
+	}
+	if !routableAgentIDs(server.routableAgents("", true))["global-coder"] {
+		t.Fatal("a project switch must not affect the global router settings")
+	}
 }
 
 func TestAgentRouterPutGetRoundTrip(t *testing.T) {

@@ -39,10 +39,6 @@ func (t *WhisperSTTTool) Schema() map[string]interface{} {
 				"type":        "string",
 				"description": "Base64-encoded audio bytes. Use this when passing in-memory audio payloads instead of a file path.",
 			},
-			"audio_base64": map[string]interface{}{
-				"type":        "string",
-				"description": "Alias for audio_bytes_base64.",
-			},
 			"language": map[string]interface{}{
 				"type":        "string",
 				"description": "Optional language hint (`auto`, `en`, `ru`, etc). Defaults to AAGENT_WHISPER_LANGUAGE or auto-detect.",

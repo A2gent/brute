@@ -17,6 +17,8 @@ const (
 	DefaultRetryBackoff = 1 * time.Second
 )
 
+const nativeToolsFailureReason = "failed after its own tools already ran, so the request was not retried"
+
 // Node represents one provider node in fallback chain order.
 type Node struct {
 	Name            string
@@ -333,7 +335,18 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 			}
 
 			if nativeToolsStarted {
-				return nil, llm.UnsafeForRetry(fmt.Errorf("native tools observed before provider failure: %w", err))
+				emitProviderTrace(onEvent, llm.StreamEvent{
+					Type:        llm.StreamEventProviderTrace,
+					Provider:    node.Name,
+					Model:       strings.TrimSpace(node.Model),
+					Attempt:     attempt + 1,
+					MaxAttempts: c.maxRetries + 1,
+					NodeIndex:   i + 1,
+					TotalNodes:  len(c.nodes),
+					Phase:       "attempt_failed_partial",
+					Reason:      nativeToolsFailureReason + ": " + enrichTraceReason(ctx, err),
+				})
+				return nil, llm.UnsafeForRetry(fmt.Errorf("%s %s: %w", node.Name, nativeToolsFailureReason, err))
 			}
 			lastErr = err
 			reason := enrichTraceReason(ctx, err)

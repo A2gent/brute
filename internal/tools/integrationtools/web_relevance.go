@@ -53,7 +53,7 @@ func (t *WebRelevanceTool) Description() string {
 	if !t.options.Enabled {
 		return t.Tool.Description()
 	}
-	return t.Tool.Description() + " Optional Jev relevance filtering uses task_context (search defaults to query). Dropped titles/URLs are listed. Set filter_results=false to retrieve unfiltered content."
+	return t.Tool.Description() + " Results are relevance-filtered by task_context; set filter_results=false for unfiltered content."
 }
 
 func (t *WebRelevanceTool) Schema() map[string]interface{} {
@@ -71,8 +71,8 @@ func (t *WebRelevanceTool) Schema() map[string]interface{} {
 			properties[key] = value
 		}
 	}
-	properties["task_context"] = map[string]interface{}{"type": "string", "description": "Task/goal used to score relevance. Fetch requires this to filter; search defaults to query."}
-	properties["filter_results"] = map[string]interface{}{"type": "boolean", "description": "Set false to recover all dropped content without contacting Jev."}
+	properties["task_context"] = map[string]interface{}{"type": "string", "description": "Task/goal to score relevance against (search defaults to query)."}
+	properties["filter_results"] = map[string]interface{}{"type": "boolean", "description": "Set false to skip relevance filtering."}
 	schema["properties"] = properties
 	return schema
 }

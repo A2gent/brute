@@ -66,16 +66,18 @@ func NewBrowserActTool(chrome *BrowserChromeTool, client *jev.Client) *BrowserAc
 func (t *BrowserActTool) Name() string { return "browser_act" }
 
 func (t *BrowserActTool) Description() string {
-	return `Pursue one browser goal over multiple steps in ONE call (fast, cheap, no page dumps).
-USE for multi-step flows on a known site: fill a form, search then open a result, apply filters, click through menus.
-DO NOT use for reading or judging page content (use browser_chrome get_text), picking an item by meaning
-("the project about X"), single clicks, screenshots, or anything needing login/password fields.
+	return "Pursue one multi-step browser goal on a known site in ONE call (fill a form, search then open a result, apply filters, click through menus) using literal labels. Not for reading or judging content, single clicks, screenshots or logins; use browser_chrome for those and never both in one turn. See man browser_act."
+}
 
-How it works: a fast classifier picks an operation (CLICK, TYPE_TEXT, SELECT, SCROLL, WAIT, DONE, BLOCKED)
+func (t *BrowserActTool) Manual() string {
+	return `How it works: a fast classifier picks an operation (CLICK, TYPE_TEXT, SELECT, SCROLL, WAIT, DONE, BLOCKED)
 and an element index among the VISIBLE controls each step; it scrolls on its own when the target is below the
 fold. It cannot understand meaning, so phrase the goal with literal labels ("click Projects", "type golang in
 Search query"). It drives the same Chrome window as browser_chrome (the user sees it in the preview); never
 call both in one turn.
+
+DO NOT use for reading or judging page content (use browser_chrome get_text), picking an item by meaning
+("the project about X"), single clicks, screenshots, or anything needing login/password fields.
 
 Returns status done | blocked | low_confidence | needs_text | max_steps | error plus a compact step trace.
 On any non-done status the element table and page text are returned; continue with browser_chrome from the

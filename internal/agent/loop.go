@@ -33,9 +33,10 @@ func (a *Agent) loop(ctx context.Context, sess *session.Session, onEvent func(Ev
 		sess.Metadata[session.RunModeWriteRequestedKey] = false
 	}
 	stall := &stallTracker{}
+	repeats := &repeatGuard{}
 	var writeRequested atomic.Bool
 	if sess.IsAutoReadOnly() {
-		ctx = readOnlyExecutionContext(ctx, &writeRequested)
+		ctx = readOnlyExecutionContext(ctx, &writeRequested, a.config.ReadOnlyExtraTools)
 	}
 
 	// Add session ID to context for tools that need it (e.g., question tool)
@@ -312,7 +313,8 @@ func (a *Agent) loop(ctx context.Context, sess *session.Session, onEvent func(Ev
 			})
 		}
 		toolCtx, keepalive := a.beginCacheKeepalive(ctx, toolCtx, sess, request)
-		toolResults := a.toolManager.ExecuteParallel(toolCtx, response.ToolCalls)
+		repeatPlan := repeats.plan(response.ToolCalls)
+		toolResults := repeats.apply(response.ToolCalls, repeatPlan, a.toolManager.ExecuteParallel(toolCtx, repeatPlan.execute))
 		a.finishCacheKeepalive(sess, keepalive, &totalUsage)
 		if progressPersistence != nil {
 			progressPersistence.finish() // Final flush and join before modifying the live session.
@@ -390,7 +392,10 @@ func (a *Agent) loop(ctx context.Context, sess *session.Session, onEvent func(Ev
 			return "", totalUsage, nil
 		}
 
-		question := a.checkStall(ctx, sess, stall, step)
+		question, guarded := repeats.escalate(sess)
+		if !guarded {
+			question = a.checkStall(ctx, sess, stall, step)
+		}
 
 		// Save session after each step
 		if err := a.sessionManager.Save(sess); err != nil {

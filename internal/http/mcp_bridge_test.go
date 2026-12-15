@@ -147,16 +147,21 @@ func TestMCPBridgeInitializeAndToolsList(t *testing.T) {
 		t.Fatalf("tools missing: %#v", resp.Result)
 	}
 	names := map[string]bool{}
+	descriptions := map[string]string{}
 	for _, raw := range toolsList {
 		entry, _ := raw.(map[string]interface{})
 		name, _ := entry["name"].(string)
 		names[name] = true
+		descriptions[name], _ = entry["description"].(string)
 		if _, schemaOK := entry["inputSchema"]; !schemaOK {
 			t.Fatalf("tool %q has no inputSchema", name)
 		}
 	}
 	if !names["question"] {
 		t.Fatal("expected question tool to be exposed")
+	}
+	if manual := server.toolManager.Manual("question"); manual == "" || !strings.Contains(descriptions["question"], manual) {
+		t.Fatalf("bridge clients have no man tool, so the description must carry the manual: %q", descriptions["question"])
 	}
 	if names["bash"] {
 		t.Fatal("bash must not be exposed over the bridge")

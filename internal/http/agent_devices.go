@@ -223,19 +223,6 @@ func listRemoteDeviceAgents(ctx context.Context, devices []agentDevice) []remote
 	return out
 }
 
-func (s *Server) resolveAgentDevicesSection() (string, int) {
-	devices := s.remoteAgentDevices()
-	if len(devices) == 0 {
-		return "", 0
-	}
-	lines := []string{"Other devices of the user (list_agents shows their agents; delegate with delegate_to_agent and device=<name>, agent_id=main for the device's main agent):"}
-	for _, device := range devices {
-		lines = append(lines, fmt.Sprintf("- %s - %s", device.Name, device.URL))
-	}
-	section := strings.Join(lines, "\n")
-	return section, estimateTokensApprox(section)
-}
-
 const remoteDeviceMainAgentID = "main"
 
 func (s *Server) runRemoteDeviceDelegation(ctx context.Context, device *agentDevice, agentID, task string) (*tools.Result, error) {

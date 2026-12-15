@@ -63,7 +63,7 @@ func (s *Server) handleCompactSessionContext(w http.ResponseWriter, r *http.Requ
 	}
 
 	compactAgent := s.newAgentFromConfig(
-		s.agentConfigFromTarget(sess, target, systemPrompt, s.config.MaxSteps, s.config.Temperature),
+		s.withSessionPromptTools(s.agentConfigFromTarget(sess, target, systemPrompt, s.config.MaxSteps, s.config.Temperature)),
 		target.Client,
 		s.toolManagerForSession(sess),
 	)

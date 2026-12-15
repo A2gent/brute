@@ -403,9 +403,11 @@ func (t *chromeExtensionTool) Name() string {
 }
 
 func (t *chromeExtensionTool) Description() string {
-	return `Control a user-opened Chrome page through the A2gent Chrome extension.
+	return "Control a user-opened Chrome page through the A2gent Chrome extension: manage tabs, read, click, type, run JavaScript, fetch diagnostics. Call list_pages first unless page_id is known."
+}
 
-Actions:
+func (t *chromeExtensionTool) Manual() string {
+	return `Actions:
 - list_pages: list extension-connected pages and their page_id values
 - open_tab: open an HTTP(S) URL in a new active tab (requires url)
 - navigate: navigate the target page to an HTTP(S) URL (requires url)
@@ -425,7 +427,9 @@ Actions:
 - get_diagnostics: fetch page, DOM, console, and network diagnostics on demand
 - screenshot: capture the visible tab through the extension
 
-Use list_pages first unless the page_id is already known. Commands require an extension-connected source page, including open_tab. open_tab, navigate and close_tab use the extension tabs API, not page eval, so CSP and popup blockers do not apply. Their results confirm the tab operation, not page load. After open_tab or navigate, use list_pages to discover the destination page_id before reading its content. close_tab removes the tab associated with the selected page_id.`
+Use list_pages first unless the page_id is already known. Commands require an extension-connected source page, including open_tab. open_tab, navigate and close_tab use the extension tabs API, not page eval, so CSP and popup blockers do not apply. Their results confirm the tab operation, not page load. After open_tab or navigate, use list_pages to discover the destination page_id before reading its content. close_tab removes the tab associated with the selected page_id.
+
+Optional extra parameters: timeout_ms (command timeout in milliseconds, max 120000) and page_size (page size for list actions).`
 }
 
 func (t *chromeExtensionTool) Schema() map[string]interface{} {
@@ -438,7 +442,6 @@ func (t *chromeExtensionTool) Schema() map[string]interface{} {
 				"description": "Operation to perform.",
 			},
 			"page_id":      map[string]interface{}{"type": "string", "description": "Target page from list_pages. Defaults to the most recently visible extension page."},
-			"timeout_ms":   map[string]interface{}{"type": "integer", "description": "Optional command timeout in milliseconds (max 120000)."},
 			"url":          map[string]interface{}{"type": "string", "description": "Absolute HTTP(S) URL for open_tab or navigate."},
 			"script":       map[string]interface{}{"type": "string", "description": "JavaScript for action=eval."},
 			"selector":     map[string]interface{}{"type": "string", "description": "CSS selector for click/type/scroll."},
@@ -447,7 +450,6 @@ func (t *chromeExtensionTool) Schema() map[string]interface{} {
 			"x":            map[string]interface{}{"type": "number", "description": "Viewport X coordinate for click_at/move_mouse/scroll."},
 			"y":            map[string]interface{}{"type": "number", "description": "Viewport Y coordinate for click_at/move_mouse/scroll."},
 			"page":         map[string]interface{}{"type": "integer", "description": "Page number for get_interactive_elements."},
-			"page_size":    map[string]interface{}{"type": "integer", "description": "Page size for list actions."},
 			"detail_level": map[string]interface{}{"type": "string", "enum": []string{"compact", "full"}, "description": "Diagnostics detail level; full is intended for on-demand logs."},
 		},
 		"required": []string{"action"},

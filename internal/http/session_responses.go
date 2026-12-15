@@ -45,6 +45,7 @@ func (s *Server) sessionToResponse(sess *session.Session) SessionResponse {
 			CombinedPrompt:    snapshot.CombinedPrompt,
 			BaseEstimated:     snapshot.BaseEstimated,
 			CombinedEstimated: snapshot.CombinedEstimated,
+			ToolsEstimated:    snapshot.ToolsEstimated,
 			Blocks:            blocks,
 		}
 	}

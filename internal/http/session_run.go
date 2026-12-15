@@ -94,7 +94,7 @@ func (s *Server) runSessionWithoutStreaming(ctx context.Context, sess *session.S
 	if err != nil {
 		return result, err
 	}
-	agentConfig := s.agentConfigFromTarget(sess, target, systemPrompt, s.config.MaxSteps, s.config.Temperature)
+	agentConfig := s.withSessionPromptTools(s.agentConfigFromTarget(sess, target, systemPrompt, s.config.MaxSteps, s.config.Temperature))
 
 	ag := s.newAgentFromConfig(agentConfig, target.Client, s.toolManagerForSession(sess))
 	content, usage, err := ag.RunWithEvents(ctx, sess, userMessage, func(ev agent.Event) {
@@ -143,7 +143,7 @@ func (s *Server) finalizeSessionRunWithoutStreaming(ctx context.Context, sess *s
 		}
 		if result.DirectAgent {
 			s.persistInterruptedDirectAgentTurn(sess, result.DirectReply, false)
-			sess.AddAssistantMessage(fmt.Sprintf("Agent failed: %s", runErr.Error()), nil)
+			addDirectAgentFailedAssistantMessage(sess, runErr)
 			sess.SetStatus(session.StatusFailed)
 			_ = s.sessionManager.Save(sess)
 			s.refreshSessionSummaryAsync(sess)

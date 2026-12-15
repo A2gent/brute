@@ -45,6 +45,10 @@ func (t *WaitUntilTool) Name() string {
 	return "wait_until"
 }
 
+func (t *WaitUntilTool) PromptHint() string {
+	return "Do not poll state manually with repeated checks or sleep loops; use wait_until."
+}
+
 func (t *WaitUntilTool) Description() string {
 	return `Wait until a shell check succeeds (exit code 0), polling it without extra LLM steps.
 Use instead of repeated polling/sleep loops (new commit, file appears, server up, process done); for delegated agents use wait_for_agent.

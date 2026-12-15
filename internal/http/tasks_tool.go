@@ -97,7 +97,7 @@ func newTasksTool(server *Server) *tasksTool {
 func (t *tasksTool) Name() string { return "tasks" }
 
 func (t *tasksTool) Description() string {
-	return `Read and manage the project task board (the database that replaced TODO.md). Actions: list (filter by status/tag/exclude_tag/priority/complexity/hours/text, sort, offset paging), next (pick the next open task using the same filters, optionally claim it), get (full task with body), create, update, delete, stats (counts per status). Tasks are scoped to the current session's project and identified by a short ref like AG-42. Use this instead of reading or writing TODO.md.`
+	return `Read and manage the project task board; use it instead of reading or writing TODO.md. Actions: list (filters, sort, offset paging), next (pick the next open task with the same filters, optionally claim it), get (full task with body), create, update, delete, stats (counts per status). Tasks belong to the session's project and have short refs like AG-42.`
 }
 
 func (t *tasksTool) Schema() map[string]interface{} {
@@ -136,7 +136,7 @@ func (t *tasksTool) Schema() map[string]interface{} {
 			"exclude_tag":    map[string]interface{}{"type": "string", "description": "Skip tasks carrying any of these comma-separated tags (list and next)."},
 			"exclude_tags":   map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}, "description": "Array form of exclude_tag."},
 			"max_priority":   map[string]interface{}{"type": "integer", "description": "List/next filter: only tasks with priority <= this (0 highest)."},
-			"max_complexity": map[string]interface{}{"type": "integer", "description": "List/next filter: only tasks with complexity 1..N (unknown c0 rows are excluded). `complexity` is a create/update field, NOT a list filter; use max_complexity."},
+			"max_complexity": map[string]interface{}{"type": "integer", "description": "List/next filter: complexity 1..N (unknown c0 excluded). Use this, not complexity, to filter."},
 			"min_complexity": map[string]interface{}{"type": "integer", "description": "List/next filter: only tasks with complexity >= this (use 1 to drop unknown c0 rows)."},
 			"max_hours":      map[string]interface{}{"type": "integer", "description": "List/next filter: only tasks with a 1..N hour estimate."},
 			"sort":           map[string]interface{}{"type": "string", "enum": []string{"priority"}, "description": "List ordering: priority = priority, then complexity, then board order. Default is board order."},

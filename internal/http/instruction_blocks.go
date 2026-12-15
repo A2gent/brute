@@ -47,9 +47,10 @@ const defaultDynamicInstructionFile = "AGENTS.md"
 const maxDynamicInstructionBytes = 32 * 1024
 
 type configuredInstructionBlock struct {
-	Type    string `json:"type"`
-	Value   string `json:"value"`
-	Enabled *bool  `json:"enabled,omitempty"`
+	Type          string   `json:"type"`
+	Value         string   `json:"value"`
+	Enabled       *bool    `json:"enabled,omitempty"`
+	RequiresTools []string `json:"requires_tools,omitempty"`
 }
 
 func absoluteCleanPath(path string, base string) string {

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,7 +16,7 @@ import (
 
 func TestAutoReadOnlyToolDefinitions(t *testing.T) {
 	ag := newSelectionAgent(t, nil)
-	for _, name := range []string{"git_commit", "git_push", "bitbucket_create_pull_request", "telegram_send_message"} {
+	for _, name := range []string{"git_commit", "git_push", "bitbucket_create_pull_request", "telegram_send_message", "fetch_url", "classify", "relevance_gate", "project_session_history"} {
 		ag.toolManager.Register(namedTool{name})
 	}
 	sess := session.New("test")
@@ -23,19 +24,41 @@ func TestAutoReadOnlyToolDefinitions(t *testing.T) {
 	// Group expansion, including unknown MCP tools, must not broaden write permissions.
 	sess.Metadata[metadataToolGroups] = tools.ToolGroupNames()
 	names := toolNames(ag, sess)
-	for _, name := range []string{"read", "grep", "parallel", "pipeline", requestWriteToolName} {
+	want := map[string]bool{"read": true, "grep": true, "find_files": true, "man": true, "context_retrieve": true, requestWriteToolName: true}
+	for name := range want {
 		if !names[name] {
 			t.Errorf("read-only tool missing: %s", name)
 		}
 	}
-	for _, name := range []string{"edit", "write", "replace_lines", "insert_lines", "bash", "code_execution", "git_commit", "git_push", "telegram_send_message", "bitbucket_create_pull_request", "custom_mcp_tool", tools.EnableToolsToolName} {
-		if names[name] {
-			t.Errorf("unsafe tool exposed: %s", name)
+	for name := range names {
+		if !want[name] {
+			t.Errorf("read-only set must stay minimal, got extra tool: %s", name)
 		}
 	}
 	delete(sess.Metadata, session.RunModeReadOnlyKey)
-	if names := toolNames(ag, sess); names[requestWriteToolName] || !names["write"] || !names["bash"] {
+	if names := toolNames(ag, sess); names[requestWriteToolName] || !names["write"] || !names["bash"] || !names["parallel"] {
 		t.Fatalf("manual tools changed: %v", names)
+	}
+}
+
+func TestAutoReadOnlyExtraToolsComeFromAgentAllowlist(t *testing.T) {
+	ag := newSelectionAgent(t, nil)
+	for _, name := range []string{"fetch_url", "classify", "git_commit"} {
+		ag.toolManager.Register(namedTool{name})
+	}
+	ag.config.ReadOnlyExtraTools = []string{"fetch_url", "parallel", "bash", "git_commit"}
+	sess := session.New("test")
+	sess.Metadata[session.RunModeReadOnlyKey] = true
+	names := toolNames(ag, sess)
+	for _, name := range []string{"fetch_url", "parallel", "read"} {
+		if !names[name] {
+			t.Errorf("allowlisted read-only tool missing: %s", name)
+		}
+	}
+	for _, name := range []string{"classify", "pipeline", "bash", "git_commit", "write"} {
+		if names[name] {
+			t.Errorf("allowlist must not expose %s in read-only mode", name)
+		}
 	}
 }
 
@@ -43,7 +66,7 @@ func TestReadOnlyExecutionGuardBlocksHiddenAndNestedWrites(t *testing.T) {
 	manager := tools.NewManager(t.TempDir())
 	manager.Register(requestWriteTool{})
 	var requested atomic.Bool
-	ctx := readOnlyExecutionContext(context.Background(), &requested)
+	ctx := readOnlyExecutionContext(context.Background(), &requested, []string{"parallel", "pipeline"})
 	for _, call := range []struct{ name, input string }{
 		{"write", `{"path":"unsafe","content":"oops"}`},
 		{"functions.write", `{"path":"unsafe","content":"oops"}`},
@@ -253,5 +276,98 @@ func TestAutoReadOnlyEscalationPreservesLiveState(t *testing.T) {
 			}
 			t.Fatal("user note injected during request_write was lost")
 		})
+	}
+}
+
+func TestReadOnlyGuardPointsToReadAlternativesFirst(t *testing.T) {
+	var requested atomic.Bool
+	ctx := readOnlyExecutionContext(context.Background(), &requested, nil)
+	_, err := tools.NewManager(t.TempDir()).Execute(ctx, "bash", json.RawMessage(`{"command":"ls"}`))
+	if err == nil {
+		t.Fatal("bash must be blocked in read-only mode")
+	}
+	message := err.Error()
+	alternatives := strings.Index(message, "find_files, grep, read")
+	escalation := strings.Index(message, "request_write")
+	if !strings.HasPrefix(message, "bash is unavailable in read-only mode") || alternatives < 0 || escalation < alternatives {
+		t.Fatalf("guard must name read-only alternatives before request_write: %q", message)
+	}
+}
+
+func TestSystemPromptForToolsReceivesFinalDefinitions(t *testing.T) {
+	var seen []string
+	ag := newSelectionAgent(t, nil)
+	ag.config.SystemPrompt = "static prompt"
+	ag.config.SystemPromptForTools = func(_ *session.Session, defs []llm.ToolDefinition) string {
+		seen = seen[:0]
+		for _, def := range defs {
+			seen = append(seen, def.Name)
+		}
+		return "prompt for " + strings.Join(seen, ",")
+	}
+	sess := session.New("test")
+	sess.Metadata[session.RunModeReadOnlyKey] = true
+	request := ag.buildRequest(context.Background(), sess)
+	sent := make([]string, 0, len(request.Tools))
+	for _, def := range request.Tools {
+		sent = append(sent, def.Name)
+	}
+	if strings.Join(seen, ",") != strings.Join(sent, ",") {
+		t.Fatalf("prompt saw %v, model received %v", seen, sent)
+	}
+	if !strings.HasPrefix(request.SystemPrompt, "prompt for "+strings.Join(sent, ",")) {
+		t.Fatalf("system prompt not rendered from final tools: %q", request.SystemPrompt)
+	}
+	for _, name := range seen {
+		if name == "bash" || name == "write" {
+			t.Fatalf("read-only prompt received write tool %s", name)
+		}
+	}
+
+	if estimated := ag.currentSystemPrompt(sess); estimated != "prompt for "+strings.Join(sent, ",") {
+		t.Fatalf("context estimates must use the prompt the model receives, got %q", estimated)
+	}
+
+	ag.config.SystemPromptForTools = func(*session.Session, []llm.ToolDefinition) string { return " " }
+	if prompt := ag.buildRequest(context.Background(), sess).SystemPrompt; !strings.HasPrefix(prompt, "static prompt") || strings.Contains(prompt, "prompt for") {
+		t.Fatalf("empty tool prompt must fall back to static prompt, got %q", prompt)
+	}
+	ag.config.SystemPromptForTools = nil
+	if estimated := ag.currentSystemPrompt(sess); estimated != "static prompt" {
+		t.Fatalf("agents without a tool-derived prompt must estimate with the static one, got %q", estimated)
+	}
+}
+
+func TestReadOnlyGuardBlocksOptInToolsByDefault(t *testing.T) {
+	var requested atomic.Bool
+	ctx := readOnlyExecutionContext(context.Background(), &requested, nil)
+	for _, name := range []string{"parallel", "pipeline", "classify", "glob", "fetch_url"} {
+		if _, err := tools.NewManager(t.TempDir()).Execute(ctx, name, json.RawMessage(`{}`)); err == nil || !strings.Contains(err.Error(), "unavailable in read-only mode") {
+			t.Errorf("%s must be blocked without an agent allowlist, got %v", name, err)
+		}
+	}
+}
+
+func TestAutoReadOnlySkipsToolGroupSelectionUntilEscalation(t *testing.T) {
+	client, calls := fakeJev(t, http.StatusOK, "browser")
+	ag := newSelectionAgent(t, client)
+	sess := session.New("test")
+	sess.Metadata[session.RunModeReadOnlyKey] = true
+	sess.AddUserMessage("open example.com")
+	ag.ensureToolGroups(context.Background(), sess)
+	if *calls != 0 {
+		t.Fatalf("read-only run must not call the tool-group classifier, calls=%d", *calls)
+	}
+	if _, ok := sess.Metadata[metadataToolGroups]; ok {
+		t.Fatalf("read-only run must not store tool groups: %v", sess.Metadata[metadataToolGroups])
+	}
+	sess.AddAssistantMessage("Need write access", nil)
+	delete(sess.Metadata, session.RunModeReadOnlyKey)
+	ag.ensureToolGroups(context.Background(), sess)
+	if *calls != 1 {
+		t.Fatalf("escalated run must select tool groups once, calls=%d", *calls)
+	}
+	if groups := stringList(sess.Metadata[metadataToolGroups]); strings.Join(groups, ",") != "browser" {
+		t.Fatalf("escalated run groups = %v", groups)
 	}
 }

@@ -146,6 +146,7 @@ type SystemPromptSnapshotPayload struct {
 	CombinedPrompt    string                             `json:"combined_prompt"`
 	BaseEstimated     int                                `json:"base_estimated_tokens"`
 	CombinedEstimated int                                `json:"combined_estimated_tokens"`
+	ToolsEstimated    int                                `json:"tools_estimated_tokens,omitempty"`
 	Blocks            []SystemPromptBlockSnapshotPayload `json:"blocks"`
 }
 

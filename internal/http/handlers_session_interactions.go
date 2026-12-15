@@ -211,7 +211,7 @@ func (s *Server) resumeSessionAfterQuestionAnswer(leaseCtx context.Context, rele
 			s.publishSessionEvent(sess.ID, ChatStreamEvent{Type: "error", Error: err.Error(), Status: string(sess.Status)})
 			return
 		}
-		agentConfig := s.agentConfigFromTarget(sess, target, systemPrompt, s.config.MaxSteps, s.config.Temperature)
+		agentConfig := s.withSessionPromptTools(s.agentConfigFromTarget(sess, target, systemPrompt, s.config.MaxSteps, s.config.Temperature))
 		ag := s.newAgentFromConfig(agentConfig, target.Client, s.toolManagerForSession(sess))
 		_, _, err = ag.RunWithEvents(runCtx, sess, userAnswer, func(ev agent.Event) {
 			if ev.Type == agent.EventProviderTrace && ev.Provider != nil {

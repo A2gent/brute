@@ -29,8 +29,12 @@ func (t *ManTool) Name() string {
 	return "man"
 }
 
+func (t *ManTool) PromptHint() string {
+	return "Use `man` with a tool name to read detailed usage and input schema only when needed."
+}
+
 func (t *ManTool) Description() string {
-	return "Show the manual for an available tool. Use this when you need a tool's detailed description or input schema. If no tool is provided, lists available tool names."
+	return "Show the manual for an available tool. Use this when you need a tool's detailed usage, examples or input schema. If no tool is provided, lists available tool names."
 }
 
 func (t *ManTool) Schema() map[string]interface{} {
@@ -40,10 +44,6 @@ func (t *ManTool) Schema() map[string]interface{} {
 			"tool": map[string]interface{}{
 				"type":        "string",
 				"description": "Tool name to document. Omit to list available tool names.",
-			},
-			"name": map[string]interface{}{
-				"type":        "string",
-				"description": "Alias for tool.",
 			},
 		},
 	}
@@ -111,10 +111,15 @@ func renderToolManual(tool Tool) string {
 		"## Description",
 		strings.TrimSpace(tool.Description()),
 		"",
+	}
+	if manual := ToolManual(tool); manual != "" {
+		parts = append(parts, "## Usage", manual, "")
+	}
+	parts = append(parts,
 		"## Input schema",
 		"```json",
 		string(schema),
 		"```",
-	}
+	)
 	return strings.Join(parts, "\n")
 }

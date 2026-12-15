@@ -379,7 +379,10 @@ func incompleteResponseError(parsed responsesResponse, result *llm.ChatResponse)
 	if parsed.IncompleteDetails != nil && parsed.IncompleteDetails.Reason != "" {
 		reason = parsed.IncompleteDetails.Reason
 	}
-	return fmt.Errorf("OpenAI response incomplete with no content (reason: %s)", reason)
+	return &llm.IncompleteResponseError{
+		Message: fmt.Sprintf("OpenAI response incomplete with no content (reason: %s)", reason),
+		Usage:   result.Usage,
+	}
 }
 
 func parseStreamResponse(body []byte) (*llm.ChatResponse, error) {

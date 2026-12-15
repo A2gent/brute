@@ -185,9 +185,39 @@ func parseMeetingHistoryFromMarkdown(content string) meetingHistoryItem {
 	if item.EndedAt == "" {
 		item.EndedAt = parseMeetingLineValue(body, "- Ended:")
 	}
+	item.Participants = parseMeetingParticipants(frontmatter, body)
 	item.SummaryMarkdown = parseMeetingSection(body, "Summary")
 	item.TranscriptMarkdown = parseMeetingSection(body, "Transcript")
 	return item
+}
+
+func parseMeetingParticipants(frontmatter map[string]string, body string) []string {
+	values := parseFrontmatterList(frontmatter, "participants")
+	if len(values) == 0 {
+		raw := parseMeetingLineValue(body, "- Participants:")
+		if raw != "" {
+			for _, part := range strings.Split(raw, ",") {
+				trimmed := strings.TrimSpace(part)
+				if trimmed != "" {
+					values = append(values, trimmed)
+				}
+			}
+		}
+	}
+	if len(values) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(values))
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		key := strings.ToLower(value)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		result = append(result, value)
+	}
+	return result
 }
 
 func parseMeetingFrontmatter(content string) (map[string]string, string) {

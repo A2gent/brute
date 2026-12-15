@@ -83,8 +83,8 @@ func TestSessionWorktreeOnDemandCreatedByAgentTool(t *testing.T) {
 	if got := server.resolveSessionWorkDir(sess); got != repoDir {
 		t.Fatalf("workdir before the tool = %q, want main folder %q", got, repoDir)
 	}
-	if section, _ := server.resolveEnvironmentContextSection(sess); !strings.Contains(section, "call the `session_worktree_create` tool once") {
-		t.Fatalf("environment section misses the on-demand worktree rule: %s", section)
+	if section := server.resolveWorktreeOnDemandSection(sess); !strings.Contains(section, "call the `session_worktree_create` tool once") {
+		t.Fatalf("worktree section misses the on-demand worktree rule: %s", section)
 	}
 
 	manager := server.toolManagerForSession(sess)

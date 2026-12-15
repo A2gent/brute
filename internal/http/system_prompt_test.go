@@ -75,8 +75,7 @@ func TestEnvironmentContextListsConfiguredProjectDatabases(t *testing.T) {
 	server := NewServer(config.DefaultConfig(), nil, tools.NewManager("."), session.NewManager(store), store, speechcache.New(0), 0)
 	sess := &session.Session{ProjectID: &projectID, CreatedAt: now}
 
-	empty, _ := server.resolveEnvironmentContextSection(sess)
-	if strings.Contains(empty, "Configured Project Databases:") {
+	if empty := server.resolveProjectDatabasesSection(sess); empty != "" {
 		t.Fatalf("project without databases must not list a database section:\n%s", empty)
 	}
 
@@ -89,32 +88,51 @@ func TestEnvironmentContextListsConfiguredProjectDatabases(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	content, tokens := server.resolveEnvironmentContextSection(sess)
+	content := server.resolveProjectDatabasesSection(sess)
 	for _, want := range []string{"Configured Project Databases:", "Name: orders", "Environment: staging", "Engine: postgres", "(Read-only)"} {
 		if !strings.Contains(content, want) {
-			t.Fatalf("environment context missing %q:\n%s", want, content)
+			t.Fatalf("database section missing %q:\n%s", want, content)
 		}
 	}
 	if strings.Contains(content, secret) || strings.Contains(content, "super-secret") {
-		t.Fatal("environment context must not include the database DSN")
+		t.Fatal("database section must not include the database DSN")
 	}
-	prefix := content[:strings.Index(content, "Configured Project Databases:")]
-	if tokens != estimateTokensApprox(content) || tokens <= estimateTokensApprox(prefix) {
-		t.Fatalf("token estimate %d ignored the database list (prefix %d)", tokens, estimateTokensApprox(prefix))
+	if environment, _ := server.resolveEnvironmentContextSection(sess); strings.Contains(environment, "Configured Project Databases:") {
+		t.Fatalf("database list must stay out of the session-layer environment context:\n%s", environment)
 	}
+
+	settings := map[string]string{}
+	withSQL := server.composeSystemPromptSnapshotForTools(sess, settings, newPromptToolSet(promptDefs("read", "sql_query"), false))
+	block := snapshotBlockOfType(withSQL, projectDatabasesBlockType)
+	if block == nil || !strings.Contains(withSQL.CombinedPrompt, "Name: orders") || block.EstimatedTokens != estimateTokensApprox(content) {
+		t.Fatalf("sql_query run must list databases with their own token estimate: %+v", block)
+	}
+	withoutSQL := server.composeSystemPromptSnapshotForTools(sess, settings, newPromptToolSet(promptDefs("read"), false))
+	if snapshotBlockOfType(withoutSQL, projectDatabasesBlockType) != nil || strings.Contains(withoutSQL.CombinedPrompt, "Configured Project Databases:") {
+		t.Fatalf("database list must follow the sql_query tool:\n%s", withoutSQL.CombinedPrompt)
+	}
+}
+
+func snapshotBlockOfType(snapshot *systemPromptSnapshot, blockType string) *systemPromptBlockSnapshot {
+	for i := range snapshot.Blocks {
+		if snapshot.Blocks[i].Type == blockType {
+			return &snapshot.Blocks[i]
+		}
+	}
+	return nil
 }
 
 func TestEnvironmentContextPointsToAutoRouterRules(t *testing.T) {
 	cfg := config.DefaultConfig()
 	server := &Server{config: cfg}
-	if content, _ := server.resolveEnvironmentContextSection(nil); strings.Contains(content, "router_rules") {
+	if content := server.resolveRouterRulesSection(); content != "" {
 		t.Fatal("hint must be omitted while the router is not configured")
 	}
 	cfg.Providers[string(config.ProviderAutoRouter)] = config.Provider{RouterProvider: "lmstudio"}
-	content, _ := server.resolveEnvironmentContextSection(nil)
+	content := server.resolveRouterRulesSection()
 	for _, want := range []string{config.GetConfigPath(), "providers.automatic_router.router_rules", "/providers/automatic_router"} {
 		if !strings.Contains(content, want) {
-			t.Fatalf("environment context missing %q:\n%s", want, content)
+			t.Fatalf("router rules section missing %q:\n%s", want, content)
 		}
 	}
 }

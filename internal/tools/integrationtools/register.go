@@ -2,6 +2,7 @@ package integrationtools
 
 import (
 	"path/filepath"
+	"strings"
 
 	"github.com/A2gent/brute/internal/session"
 	"github.com/A2gent/brute/internal/speechcache"
@@ -27,6 +28,39 @@ func IsIntegrationBackedTool(name string) bool {
 		return true
 	}
 	return false
+}
+
+var providerToolNames = map[string][]string{
+	"telegram":        {"telegram_send_message"},
+	"telegram_user":   {"telegram_user_list_chats", "telegram_user_read_messages"},
+	"discord":         {"discord_send_message"},
+	"elevenlabs":      {"tts"},
+	"google_calendar": {"google_calendar_query", "google_calendar_create_event"},
+	"gmail":           {"gmail_query", "gmail_create_draft"},
+	"jira":            {"jira_query", "jira_create_issue"},
+	"jev":             {"classify", "relevance_gate"},
+	"circleci":        {"circleci_query"},
+	"bitbucket":       {"code_review", "bitbucket_create_pull_request"},
+	"appsignal":       {"appsignal_query"},
+	"sentry":          {"sentry_query"},
+	"cloudflare":      {"cloudflare_query"},
+	"perplexity":      {"perplexity_search"},
+	"brave_search":    {"brave_search_query"},
+	"exa":             {"exa_search"},
+	"tavily":          {"tavily_search"},
+	"leonardo":        {"leonardo_generate_image"},
+	"openai_images":   {"openai_generate_image"},
+	"comfyui":         {"comfyui_generate_image", "comfyui_run_workflow"},
+	"blender":         {"blender_render", "blender_run_script"},
+	"meshy":           {"meshy_generate_3d"},
+	"tripo":           {"tripo_generate_3d"},
+	"minimax":         {"minimax_generate_video"},
+	"youtube":         {"youtube_transcript"},
+	"a2_registry":     {"delegate_to_external_agent", "discover_external_agents"},
+}
+
+func ProviderToolNames(provider string) []string {
+	return append([]string(nil), providerToolNames[strings.TrimSpace(provider)]...)
 }
 
 // Register wires integration-backed tools into the tool manager.

@@ -48,7 +48,17 @@ func (t *PipelineTool) Name() string {
 }
 
 func (t *PipelineTool) Description() string {
-	return `Run tools sequentially, keeping intermediate output out of LLM context. Set per_item:true to run a step concurrently for each previous JSON-array item or nonempty line (max_items defaults to 12, cannot exceed 12; uses parallel restrictions/timeouts). Items are injected into input_key (default input). Without a predicate, forwards a JSON array of output strings. keep_if or drop_if tests a top-level JSON output field with eq or gte; passing items forward preserves the ORIGINAL input, not the verdict. Tool/predicate errors stop the pipeline. Example: find_files(args:{pattern:"**/*.go",page_size:12}) -> classify(per_item:true,input_key:"path",args:{type:"choice",question:"Relevant?",criteria:{include:"Relevant",skip:"Unrelated"}},keep_if:{field:"answer",op:"eq",value:"include"}) -> read(per_item:true,input_key:"path"). For score use keep_if:{field:"answer",op:"gte",value:2}; for grep paths use args.mode:"files". Native search paths resolve against args.path; find_files pagination text is ignored.`
+	return "Run tools sequentially, keeping intermediate output out of LLM context. Steps can fan out per item of the previous output and filter items with keep_if/drop_if, e.g. find_files -> classify per file -> read the relevant ones. See man pipeline for semantics and examples."
+}
+
+func (t *PipelineTool) Manual() string {
+	return `Set per_item:true to run a step concurrently for each previous JSON-array item or nonempty line (max_items defaults to 12, cannot exceed 12; uses parallel restrictions/timeouts). Items are injected into input_key (default input). Without a predicate, forwards a JSON array of output strings. keep_if or drop_if tests a top-level JSON output field with eq or gte; passing items forward preserves the ORIGINAL input, not the verdict. Tool/predicate errors stop the pipeline.
+
+Example: find_files(args:{pattern:"**/*.go",page_size:12}) -> classify(per_item:true,input_key:"path",args:{type:"choice",question:"Relevant?",criteria:{include:"Relevant",skip:"Unrelated"}},keep_if:{field:"answer",op:"eq",value:"include"}) -> read(per_item:true,input_key:"path").
+
+For score use keep_if:{field:"answer",op:"gte",value:2}; for grep paths use args.mode:"files". Native search paths resolve against args.path; find_files pagination text is ignored.
+
+per_item injects each item into input_key even without input_from_prev and requires a previous step. Excess items beyond max_items fail rather than silently dropping candidates. max_output_chars caps per-item outputs within array strings, preserving valid JSON; final per-item gates and relevance_gate verdicts are lossless.`
 }
 
 func (t *PipelineTool) Schema() map[string]interface{} {
@@ -73,8 +83,8 @@ func (t *PipelineTool) Schema() map[string]interface{} {
 							"type":        "boolean",
 							"description": "If true, inject previous stage output into args[input_key] (or args.input by default).",
 						},
-						"per_item":  map[string]interface{}{"type": "boolean", "description": "Run once per previous JSON-array item or nonempty line. Inject each item into input_key, even without input_from_prev. Requires a previous step; uses parallel restrictions/timeouts. Output is an ordered JSON array."},
-						"max_items": map[string]interface{}{"type": "integer", "minimum": 1, "maximum": parallelMaxSteps, "description": "Per-item bound (default/max 12). Excess items fail rather than silently dropping candidates."},
+						"per_item":  map[string]interface{}{"type": "boolean", "description": "Run once per previous JSON-array item or nonempty line, injected into input_key. Output is an ordered JSON array."},
+						"max_items": map[string]interface{}{"type": "integer", "minimum": 1, "maximum": parallelMaxSteps, "description": "Per-item bound (default/max 12); excess items fail."},
 						"keep_if":   pipelinePredicateSchema("Keep original items whose tool output matches this predicate. Requires per_item; cannot combine with drop_if."),
 						"drop_if":   pipelinePredicateSchema("Drop original items whose tool output matches this predicate. Requires per_item; cannot combine with keep_if."),
 						"input_key": map[string]interface{}{
@@ -87,7 +97,7 @@ func (t *PipelineTool) Schema() map[string]interface{} {
 			},
 			"max_output_chars": map[string]interface{}{
 				"type":        "integer",
-				"description": "Max characters returned from the final stage output (default: 12000, max: 200000). Per-item outputs are capped within array strings, preserving valid JSON. Final per-item gates and relevance_gate verdicts are lossless.",
+				"description": "Max characters of the final stage output (default 12000, max 200000).",
 			},
 		},
 		"required": []string{"steps"},

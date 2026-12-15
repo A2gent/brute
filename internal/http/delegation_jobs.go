@@ -210,6 +210,10 @@ type waitForAgentTool struct {
 
 func (t *waitForAgentTool) Name() string { return "wait_for_agent" }
 
+func (t *waitForAgentTool) PromptHint() string {
+	return "Wait for delegated agents with wait_for_agent instead of polling their sessions."
+}
+
 func (t *waitForAgentTool) Description() string {
 	return `Wait for a background delegate_to_agent job. Returns the agent's final response when the job finishes, or status "running" with recent progress when max_wait_seconds (or an earlier cache-keepalive slice) passes first; call again to keep waiting.`
 }

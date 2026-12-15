@@ -192,7 +192,7 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		}
 		if runErr != nil {
 			s.persistInterruptedDirectAgentTurn(sess, chatResp, false)
-			sess.AddAssistantMessage(fmt.Sprintf("Agent failed: %s", runErr.Error()), nil)
+			addDirectAgentFailedAssistantMessage(sess, runErr)
 			sess.SetStatus(session.StatusFailed)
 			_ = s.sessionManager.Save(sess)
 			s.refreshSessionSummaryAsync(sess)
@@ -252,7 +252,7 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		_ = writeEvent(ChatStreamEvent{Type: "error", Error: err.Error(), Status: string(sess.Status)})
 		return
 	}
-	agentConfig := s.agentConfigFromTarget(sess, target, systemPrompt, s.config.MaxSteps, s.config.Temperature)
+	agentConfig := s.withSessionPromptTools(s.agentConfigFromTarget(sess, target, systemPrompt, s.config.MaxSteps, s.config.Temperature))
 	ag := s.newAgentFromConfig(agentConfig, target.Client, s.toolManagerForSession(sess))
 
 	content, usage, err := ag.RunWithEvents(runCtx, sess, req.Message, func(ev agent.Event) {

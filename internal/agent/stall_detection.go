@@ -66,21 +66,12 @@ func (s *stallTracker) observe(d *StallDetector, calls []session.ToolCall, resul
 			if call.ID != result.ToolCallID {
 				continue
 			}
-			args := string(call.Input)
-			// Canonical JSON avoids missing repeats due only to whitespace/key order.
-			var value any
-			decoder := json.NewDecoder(strings.NewReader(args))
-			decoder.UseNumber()
-			if decoder.Decode(&value) == nil {
-				if canonical, err := json.Marshal(value); err == nil {
-					args = string(canonical)
-				}
-			}
+			args := canonicalToolArgs(string(call.Input))
 			firstLine, _, _ := strings.Cut(strings.TrimSpace(result.Content), "\n")
 			entry := stallCall{
 				Name: stallHead(call.Name, 80), Args: stallHead(args, 256),
 				Status: "ok", Result: stallHead(firstLine, 256),
-				callKey: sha256.Sum256([]byte(call.Name + "\x00" + args)),
+				callKey: stallCallKey(call.Name, args),
 			}
 			if result.IsError {
 				entry.Status = "error"
@@ -164,24 +155,51 @@ func (a *Agent) checkStall(ctx context.Context, sess *session.Session, tracker *
 	}
 	switch verdict.Choice {
 	case "repeating":
-		last := tracker.calls[len(tracker.calls)-1]
-		sess.AddMessage(session.Message{Role: "system", Content: fmt.Sprintf("You are repeating recent tool work (latest tool: %s); change approach or ask the user.", last.Name), Metadata: map[string]interface{}{"stall_nudge": true}})
+		addStallNudge(sess, tracker.calls[len(tracker.calls)-1].Name, nil)
 	case "blocked_needs_user":
 		if verdict.Confidence >= 0.85 {
-			question := "I am blocked and need your input to continue. Can you provide the missing information or permission, or choose a different approach?"
-			sess.AddAssistantMessage(question, nil)
-			sess.Metadata["pending_question"] = &session.QuestionData{
-				Question: question, Header: "Input needed to continue", Custom: true,
-				Options: []session.QuestionOption{
-					{Label: "Provide details", Description: "Provide the missing information or permission."},
-					{Label: "Change approach", Description: "Describe a different approach or revise the task."},
-				},
-			}
-			sess.SetStatus(session.StatusInputRequired)
-			return question
+			return askUserToUnblock(sess, "I am blocked and need your input to continue. Can you provide the missing information or permission, or choose a different approach?", nil)
 		}
 	}
 	return ""
+}
+
+func addStallNudge(sess *session.Session, toolName string, metadata map[string]interface{}) {
+	merged := map[string]interface{}{"stall_nudge": true}
+	for key, value := range metadata {
+		merged[key] = value
+	}
+	sess.AddMessage(session.Message{Role: "system", Content: fmt.Sprintf("You are repeating recent tool work (latest tool: %s); change approach or ask the user.", toolName), Metadata: merged})
+}
+
+func askUserToUnblock(sess *session.Session, question string, metadata map[string]interface{}) string {
+	sess.AddAssistantMessageWithMetadata(question, nil, metadata)
+	sess.Metadata["pending_question"] = &session.QuestionData{
+		Question: question, Header: "Input needed to continue", Custom: true,
+		Options: []session.QuestionOption{
+			{Label: "Provide details", Description: "Provide the missing information or permission."},
+			{Label: "Change approach", Description: "Describe a different approach or revise the task."},
+		},
+	}
+	sess.SetStatus(session.StatusInputRequired)
+	return question
+}
+
+// canonicalToolArgs avoids missing repeats due only to whitespace/key order.
+func canonicalToolArgs(args string) string {
+	var value any
+	decoder := json.NewDecoder(strings.NewReader(args))
+	decoder.UseNumber()
+	if decoder.Decode(&value) == nil {
+		if canonical, err := json.Marshal(value); err == nil {
+			return string(canonical)
+		}
+	}
+	return args
+}
+
+func stallCallKey(name, canonicalArgs string) [32]byte {
+	return sha256.Sum256([]byte(name + "\x00" + canonicalArgs))
 }
 
 func stallProbability(value float64) bool {

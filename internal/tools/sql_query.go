@@ -23,11 +23,7 @@ func (t *SQLQueryTool) Name() string {
 }
 
 func (t *SQLQueryTool) Description() string {
-	return `Execute a query against a configured project database.
-Use connection_name to reference a pre-configured database from the project context, OR provide a raw dsn.
-SQL engines take SQL. redis takes a command (e.g. GET key). elasticsearch takes a REST request, for example: POST logs/_search {"query":{"match_all":{}}}.
-You must use limit and offset parameters to paginate results safely to avoid context overflow.
-Output can be in csv or json format (default csv).`
+	return `Query a configured project database by connection_name, or a raw dsn. SQL engines take SQL, redis a command (GET key), elasticsearch a REST request (POST logs/_search {"query":{"match_all":{}}}). Always paginate with limit and offset to avoid context overflow.`
 }
 
 func (t *SQLQueryTool) Schema() map[string]interface{} {

@@ -33,12 +33,11 @@ func (t *SuggestSessionTool) Name() string {
 }
 
 func (t *SuggestSessionTool) Description() string {
-	return `Suggest one quick branch-off into a new UI session by producing an a2gent-session action card.
+	return "Suggest a follow-up as a Create Session card (a2gent-session block) for actionable work the user may want to do in a separate session. One card per distinct finding; include the returned block verbatim right after that finding. See man suggest_session for card guidelines."
+}
 
-Use this for any actionable follow-up that the user may want to implement or investigate in a separate session instead of immediately changing the current session scope.
-
-Important usage:
-- Create at most one card per distinct follow-up, but call this tool multiple times when your answer contains multiple independent actionable findings that deserve separate sessions.
+func (t *SuggestSessionTool) Manual() string {
+	return `- Create at most one card per distinct follow-up, but call this tool multiple times when your answer contains multiple independent actionable findings that deserve separate sessions.
 - Place each returned fenced block immediately after the specific finding it belongs to; do not collect all cards at the end.
 - Do not merge unrelated findings into one broad card. Prefer a narrow, actionable title/files/prompt for each card.
 - Assign the follow-up to a specialist via agent_id (a configured agent ID) when one fits the work; the new session then runs as that agent. Leave it empty only for general work.

@@ -336,7 +336,7 @@ func (s *Server) handleTelegramInboundMessage(
 		_ = s.sessionManager.Save(sess)
 		return nil, err
 	}
-	agentConfig := s.agentConfigFromTarget(sess, target, systemPrompt, s.config.MaxSteps, s.config.Temperature)
+	agentConfig := s.withSessionPromptTools(s.agentConfigFromTarget(sess, target, systemPrompt, s.config.MaxSteps, s.config.Temperature))
 	ag := s.newAgentFromConfig(agentConfig, target.Client, s.toolManagerForSession(sess))
 
 	releaseSlot, err := s.waitForSessionSlot(ctx, sess)

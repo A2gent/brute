@@ -66,11 +66,11 @@ func stallLoop(t *testing.T, detector *StallDetector, count int, repeat bool) (*
 			pattern = fmt.Sprintf("parser_%d", i)
 		}
 		mock.Responses = append(mock.Responses, &llm.ChatResponse{ToolCalls: []llm.ToolCall{{
-			ID: fmt.Sprintf("grep-%d", i), Name: "grep", Input: fmt.Sprintf(`{"pattern":%q}`, pattern),
+			ID: fmt.Sprintf("poll-%d", i), Name: "wait_for_agent", Input: fmt.Sprintf(`{"pattern":%q}`, pattern),
 		}}})
 	}
 	manager := tools.NewManager(t.TempDir())
-	manager.Register(namedTool{"grep"})
+	manager.Register(namedTool{"wait_for_agent"})
 	ag := New(Config{StallDetector: detector, MaxSteps: count + 2}, mock, manager, sm)
 	if _, _, err := ag.Run(context.Background(), sess, ""); err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func stallNudges(request *llm.ChatRequest) int {
 	return count
 }
 
-func TestStallLoopRepeatingGrepInjectsNudge(t *testing.T) {
+func TestStallLoopRepeatingPollInjectsNudge(t *testing.T) {
 	client, calls, requests := stallJev(t, http.StatusOK, "repeating", .95, .05)
 	sess, mock, sm := stallLoop(t, &StallDetector{Client: client}, 4, true)
 	if calls.Load() != 2 || len(mock.CapturedRequests) != 5 {
@@ -112,7 +112,7 @@ func TestStallLoopRepeatingGrepInjectsNudge(t *testing.T) {
 	if len(request.Questions) != 2 || request.Questions["progress"].Type != "noul" || request.Questions["state"].Type != "choice" {
 		t.Fatalf("both questions must share one request: %+v", request)
 	}
-	for _, text := range []string{"Find the parser definition", "grep", "args_head", "result_first_line", "status"} {
+	for _, text := range []string{"Find the parser definition", "wait_for_agent", "args_head", "result_first_line", "status"} {
 		if !strings.Contains(request.StateString(), text) {
 			t.Errorf("digest missing %q: %s", text, request.StateString())
 		}

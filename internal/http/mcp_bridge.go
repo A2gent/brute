@@ -360,9 +360,13 @@ func (s *Server) mcpBridgeToolListContext(ctx context.Context, sess *session.Ses
 		if name == "" || !mcpBridgeToolExposedContext(ctx, name) {
 			continue
 		}
+		description := def.Description
+		if manual := manager.Manual(name); manual != "" {
+			description += "\n\n" + manual
+		}
 		out = append(out, map[string]interface{}{
 			"name":        name,
-			"description": def.Description,
+			"description": description,
 			"inputSchema": def.InputSchema,
 		})
 	}

@@ -17,28 +17,51 @@ import (
 	"github.com/A2gent/brute/internal/tools/integrationtools"
 )
 
-const waitToolsGuidance = "Do not poll state manually with repeated checks or sleep loops; use wait_until (or wait_for_agent for delegated agents)."
+const (
+	delegateToolName       = "delegate_to_agent"
+	mcpListToolsToolName   = "mcp_list_tools"
+	mcpCallToolName        = "mcp_call"
+	externalDelegateToolID = "delegate_to_external_agent"
+	externalDiscoverToolID = "discover_external_agents"
+)
 
 func (s *Server) resolveBuiltInToolsGuidance(settings map[string]string) (string, bool) {
-	definitions := s.resolveEnabledToolDefinitions(settings)
-	if len(definitions) == 0 {
-		return "", true
-	}
+	return s.resolveBuiltInToolsGuidanceForTools(settings, nil)
+}
 
-	lines := make([]string, 0, len(definitions)+3)
-	lines = append(lines, "Available built-in tools:")
-	for _, definition := range definitions {
-		name := strings.TrimSpace(definition.Name)
-		if name == "" {
-			continue
+func (s *Server) resolveBuiltInToolsGuidanceForTools(settings map[string]string, toolSet *promptToolSet) (string, bool) {
+	return s.builtInToolsGuidance(settings, toolSet, s.toolManager.PromptHint)
+}
+
+func (s *Server) builtInToolsGuidance(settings map[string]string, toolSet *promptToolSet, hint func(string) string) (string, bool) {
+	return strings.Join(toolPromptHints(s.promptToolNames(settings, toolSet), hint), "\n"), true
+}
+
+func toolPromptHints(names []string, hint func(string) string) []string {
+	if hint == nil {
+		return nil
+	}
+	hints := make([]string, 0)
+	for _, name := range names {
+		if text := strings.TrimSpace(hint(name)); text != "" {
+			hints = append(hints, text)
 		}
-		lines = append(lines, fmt.Sprintf("- %s", name))
 	}
-	if len(lines) <= 1 {
-		return "", true
+	return hints
+}
+
+func (s *Server) promptToolNames(settings map[string]string, toolSet *promptToolSet) []string {
+	if toolSet != nil {
+		return toolSet.names
 	}
-	lines = append(lines, "", "Use `man` with a tool name to read detailed usage and input schema only when needed.", waitToolsGuidance)
-	return strings.Join(lines, "\n"), true
+	definitions := s.resolveEnabledToolDefinitions(settings)
+	names := make([]string, 0, len(definitions))
+	for _, definition := range definitions {
+		if name := strings.TrimSpace(definition.Name); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 func (s *Server) resolveEnabledToolDefinitions(settings map[string]string) []llm.ToolDefinition {
@@ -96,13 +119,11 @@ func builtInToolsEstimatedTokens(enabled bool, usingBuiltInDefault bool, rendere
 	return 0
 }
 
-func (s *Server) resolveIntegrationSkillsSection(sess *session.Session, blockNumber int) (string, string) {
+func (s *Server) resolveIntegrationSkillsSection(sess *session.Session, toolSet *promptToolSet) (string, string) {
 	integrations, err := s.store.ListIntegrations()
 	if err != nil {
 		return "", "Failed to list integrations: " + err.Error()
 	}
-	// List only integrations the session's tools can actually use. Without a
-	// session (draft estimates) there is no scope, matching the tools.
 	if sess != nil {
 		integrations = integrationtools.FilterIntegrations(integrations, s.integrationScopeForSession(sess))
 	}
@@ -114,7 +135,7 @@ func (s *Server) resolveIntegrationSkillsSection(sess *session.Session, blockNum
 	}
 	entries := make([]skillEntry, 0, len(integrations))
 	for _, integration := range integrations {
-		if integration == nil || !integration.Enabled {
+		if integration == nil || !integration.Enabled || !toolSet.integrationProviderVisible(integration.Provider) {
 			continue
 		}
 		entries = append(entries, skillEntry{
@@ -133,22 +154,37 @@ func (s *Server) resolveIntegrationSkillsSection(sess *session.Session, blockNum
 		right := []string{entries[j].provider, entries[j].name, entries[j].mode}
 		return promptFieldsLess(left, right)
 	})
-	lines := make([]string, 0, len(entries)+2)
-	lines = append(lines, fmt.Sprintf("Instruction block %d (integration-backed skills):", blockNumber))
-	lines = append(lines, "Enabled integrations available to the agent (integration mode controls channel behavior, not tool availability):")
+	items := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		label := entry.name
-		if label == "" {
-			label = entry.provider
-		}
-		mode := entry.mode
-		if mode == "" {
-			mode = "unknown"
-		}
-		lines = append(lines, fmt.Sprintf("- %s (%s/%s)", label, entry.provider, mode))
+		items = append(items, formatIntegrationSkillEntry(entry.name, entry.provider, entry.mode))
 	}
 
-	return strings.Join(lines, "\n"), ""
+	return "Enabled integrations: " + strings.Join(items, ", "), ""
+}
+
+func normalizeIntegrationLabel(value string) string {
+	var b strings.Builder
+	b.Grow(len(value))
+	for _, r := range strings.ToLower(value) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func formatIntegrationSkillEntry(name, provider, mode string) string {
+	showMode := mode != "" && mode != "notify_only"
+	if name == "" || normalizeIntegrationLabel(name) == normalizeIntegrationLabel(provider) {
+		if showMode {
+			return fmt.Sprintf("%s (%s)", provider, mode)
+		}
+		return provider
+	}
+	if showMode {
+		return fmt.Sprintf("%s (%s/%s)", name, provider, mode)
+	}
+	return fmt.Sprintf("%s (%s)", name, provider)
 }
 
 func (s *Server) resolveMCPServersSection(blockNumber int, projectID string) (string, int, string) {

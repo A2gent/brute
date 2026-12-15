@@ -39,6 +39,7 @@ type meetingHistoryItem struct {
 	EndedAt            string   `json:"ended_at,omitempty"`
 	NotesPath          string   `json:"notes_path"`
 	AudioPaths         []string `json:"audio_paths"`
+	Participants       []string `json:"participants,omitempty"`
 	SummaryMarkdown    string   `json:"summary_markdown"`
 	TranscriptMarkdown string   `json:"transcript_markdown"`
 	UpdatedAt          string   `json:"updated_at,omitempty"`

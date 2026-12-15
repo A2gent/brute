@@ -55,10 +55,7 @@ func (t *TakeScreenshotTool) Name() string {
 }
 
 func (t *TakeScreenshotTool) Description() string {
-	return `Capture a screenshot of the current display setup.
-Supports: main display, all displays, a specific display index, or a rectangular area.
-You can control where the screenshot file is stored via output_path/output_dir/filename.
-If not provided, it uses the default screenshot settings configured in the Tools UI.`
+	return "Capture a screenshot of the main display, all displays, a specific display index, or a rectangular area. Output location defaults to the Tools UI screenshot settings."
 }
 
 func (t *TakeScreenshotTool) Schema() map[string]interface{} {
@@ -67,7 +64,7 @@ func (t *TakeScreenshotTool) Schema() map[string]interface{} {
 		"properties": map[string]interface{}{
 			"output_path": map[string]interface{}{
 				"type":        "string",
-				"description": "Optional output file path, or directory path if no extension is provided. Relative paths are resolved from project workdir.",
+				"description": "Output file path, or a directory when it has no extension. Relative to the project workdir.",
 			},
 			"output_dir": map[string]interface{}{
 				"type":        "string",
@@ -90,18 +87,6 @@ func (t *TakeScreenshotTool) Schema() map[string]interface{} {
 			"display_index": map[string]interface{}{
 				"type":        "integer",
 				"description": "1-based display index. Used when target=display (falls back to the configured default display when available).",
-			},
-			"display": map[string]interface{}{
-				"type":        "integer",
-				"description": "Alias of display_index.",
-			},
-			"monitor": map[string]interface{}{
-				"type":        "integer",
-				"description": "Alias of display_index.",
-			},
-			"monitor_index": map[string]interface{}{
-				"type":        "integer",
-				"description": "Alias of display_index.",
 			},
 			"area": map[string]interface{}{
 				"type":        "object",

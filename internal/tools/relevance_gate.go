@@ -344,7 +344,8 @@ var _ Tool = (*RelevanceGateTool)(nil)
 // enter API state; one native content hit per path is sufficient for the gate.
 func relevanceSearchPaths(input string) []string {
 	paths := make([]string, 0)
-	if strings.TrimSpace(input) == "No files found" || strings.TrimSpace(input) == "No matches found" {
+	head := strings.TrimSpace(strings.SplitN(input, "\n\n", 2)[0])
+	if head == "No files found" || head == "No matches found" {
 		return paths
 	}
 	seen := make(map[string]bool)

@@ -144,9 +144,11 @@ func (t *BrowserChromeTool) Name() string {
 }
 
 func (t *BrowserChromeTool) Description() string {
-	return `Control a Chrome browser instance with a dedicated agent profile.
+	return "Control a Chrome browser with a dedicated agent profile: navigate, inspect interactive elements, click, type, scroll, read text, screenshot or run JavaScript. Use for single browser actions and reading pages; one call at a time, never in parallel. See man browser_chrome for the workflow."
+}
 
-Actions:
+func (t *BrowserChromeTool) Manual() string {
+	return `Actions:
 - navigate: Go to a URL (requires 'url')
 - get_interactive_elements: Compact paginated DOM snapshot of clickable/typeable/visually clickable elements with selectors, text, state, and viewport coordinates. USE THIS FIRST to find controls.
 - get_text: Get page text content (simplified, no HTML)

@@ -64,7 +64,11 @@ func (t *delegateToAgentTool) Name() string {
 }
 
 func (t *delegateToAgentTool) Description() string {
-	return `Delegate a task to a configured agent. Local configured agents start automatically on demand as host processes or isolated Docker containers, according to their runtime configuration, and are reused while running. Remote agents run through external A2A. The dispatcher resolves the agent by ID and routes the task to the right runtime.
+	return "Delegate a well-scoped task to a configured agent (local host/Docker agents start on demand; remote agents run via A2A) to offload work and save context. Returns the response and child session ID; if status is `running` with a job_id, call wait_for_agent with it."
+}
+
+func (t *delegateToAgentTool) Manual() string {
+	return `Local configured agents start automatically on demand as host processes or isolated Docker containers, according to their runtime configuration, and are reused while running. Remote agents run through external A2A. The dispatcher resolves the agent by ID and routes the task to the right runtime.
 
 Use this to offload well-scoped tasks and reduce context usage in your main session. Returns the agent's response and the child session ID. When the result has status "running" and a job_id, the agent works in the background: call wait_for_agent with that job_id until it returns the response.`
 }

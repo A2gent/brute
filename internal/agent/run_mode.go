@@ -3,28 +3,45 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"sync/atomic"
 
 	"github.com/A2gent/brute/internal/config"
-	"github.com/A2gent/brute/internal/llm"
 	"github.com/A2gent/brute/internal/session"
 	"github.com/A2gent/brute/internal/tools"
 )
 
 const requestWriteToolName = "request_write"
 
+const ReadOnlyRunPromptNotice = "Read-only run: you can read and search files; call request_write before editing, running commands or external effects."
+
+func readOnlyToolUnavailableMessage(name string) string {
+	return fmt.Sprintf("%s is unavailable in read-only mode. To list or search files use find_files, grep, read. Call request_write only if you must modify something or run commands.", name)
+}
+
 // Use an allowlist: shell, arbitrary code, SQL, delegation and unknown integration
 // tools can all write, even when their names do not look like file-editing tools.
-func readOnlyToolAllowed(name string) bool {
-	switch name {
-	case "read", "grep", "glob", "find_files", "file_search", "content_search", "filter", "context_retrieve",
-		"classify", "relevance_gate", "current_time", "random_number", "man", "parallel", "pipeline",
-		"project_session_history", "archived_sessions", "brave_search_query", "exa_search", "tavily_search",
-		"perplexity_search", "fetch_url", "youtube_transcript", requestWriteToolName:
+var readOnlyDefaultTools = map[string]struct{}{
+	"read": {}, "grep": {}, "find_files": {}, "man": {}, "context_retrieve": {}, requestWriteToolName: {},
+}
+
+var readOnlyOptInTools = map[string]struct{}{
+	"glob": {}, "file_search": {}, "content_search": {}, "filter": {}, "classify": {}, "relevance_gate": {},
+	"current_time": {}, "random_number": {}, "parallel": {}, "pipeline": {}, "project_session_history": {},
+	"archived_sessions": {}, "brave_search_query": {}, "exa_search": {}, "tavily_search": {},
+	"perplexity_search": {}, "fetch_url": {}, "youtube_transcript": {},
+}
+
+func readOnlyToolAllowed(name string, extras []string) bool {
+	if _, ok := readOnlyDefaultTools[name]; ok {
 		return true
 	}
-	return false
+	if _, ok := readOnlyOptInTools[name]; !ok {
+		return false
+	}
+	return slices.Contains(extras, name)
 }
 
 type requestWriteTool struct{}
@@ -40,10 +57,10 @@ func (requestWriteTool) Execute(context.Context, json.RawMessage) (*tools.Result
 	return &tools.Result{Success: true, Output: "Write access requested. This session will resume in the project serial queue."}, nil
 }
 
-func readOnlyExecutionContext(ctx context.Context, requested *atomic.Bool) context.Context {
+func readOnlyExecutionContext(ctx context.Context, requested *atomic.Bool, extras []string) context.Context {
 	return tools.WithExecutionGuard(ctx, func(name string) error {
-		if !readOnlyToolAllowed(name) {
-			return fmt.Errorf("tool %s is unavailable in auto read-only mode; call request_write to continue in the project serial queue", name)
+		if !readOnlyToolAllowed(name, extras) {
+			return errors.New(readOnlyToolUnavailableMessage(name))
 		}
 		if name == requestWriteToolName {
 			requested.Store(true)
@@ -58,16 +75,6 @@ func (a *Agent) queueReadOnlyEscalation(sess *session.Session) error {
 	sess.Metadata[session.RunModeWriteRequestedKey] = true
 	sess.SetStatus(session.StatusQueued)
 	return a.sessionManager.Save(sess)
-}
-
-func readOnlyDefinitions(defs []llm.ToolDefinition) []llm.ToolDefinition {
-	out := defs[:0]
-	for _, def := range defs {
-		if readOnlyToolAllowed(def.Name) {
-			out = append(out, def)
-		}
-	}
-	return out
 }
 
 // Native CLI tools bypass the manager guard; run those providers serially.

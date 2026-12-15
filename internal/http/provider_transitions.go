@@ -340,7 +340,7 @@ func (s *Server) startTransitionRun(ctx context.Context, release func(), sess *s
 				return
 			}
 			cfg := agent.Config{Name: sess.AgentID, Provider: t.Source.Provider, Model: t.Source.Model, ContextWindow: window, SystemPrompt: systemPrompt, MaxSteps: s.config.MaxSteps, Temperature: s.config.Temperature}
-			ag := s.newAgentFromConfig(cfg, client, s.toolManagerForSession(sess))
+			ag := s.newAgentFromConfig(s.withSessionPromptTools(cfg), client, s.toolManagerForSession(sess))
 			_, _, err = ag.RunWithEvents(ctx, sess, "", func(ev agent.Event) {
 				if event, ok := s.agentEventToStreamEvent(sess, config.ProviderType(t.Target.Provider), ev); ok {
 					s.publishSessionEvent(sess.ID, event)

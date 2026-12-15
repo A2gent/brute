@@ -94,7 +94,7 @@ func pipelineLines(output string) []interface{} {
 	return items
 }
 
-var pipelineInvalidPage = regexp.MustCompile(`^Page [0-9]+ does not exist\. Total pages: [0-9]+$`)
+var pipelineInvalidPage = regexp.MustCompile(`^Page [0-9]+ does not exist\. Total pages: [0-9]+(\n.*)?$`)
 
 func (t *PipelineTool) executePipelineItems(ctx context.Context, stage, previous PipelineStep, searchArgs map[string]interface{}, output string, args map[string]interface{}) (*Result, error) {
 	// Search tools decorate their text output. Strip only known decorations and
@@ -106,11 +106,11 @@ func (t *PipelineTool) executePipelineItems(ctx context.Context, stage, previous
 		if name == "find_files" && pipelineInvalidPage.MatchString(output) {
 			return nil, fmt.Errorf("search page contains no items: %s", output)
 		}
-		if strings.TrimSpace(output) == "No files found" || strings.TrimSpace(output) == "No matches found" {
-			output = ""
-		}
 		if name == "find_files" {
 			output = strings.SplitN(output, "\n\n", 2)[0]
+		}
+		if strings.TrimSpace(output) == "No files found" || strings.TrimSpace(output) == "No matches found" {
+			output = ""
 		}
 	}
 	var items []interface{}

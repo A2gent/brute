@@ -217,6 +217,7 @@ func (s *Server) handleEstimateInstructionPrompt(w http.ResponseWriter, r *http.
 			CombinedPrompt:    snapshot.CombinedPrompt,
 			BaseEstimated:     snapshot.BaseEstimated,
 			CombinedEstimated: snapshot.CombinedEstimated,
+			ToolsEstimated:    newPromptToolSet(s.resolveEnabledToolDefinitions(settings), false).schemaTokens,
 			Blocks:            blocks,
 		},
 	})

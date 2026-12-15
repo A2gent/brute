@@ -26,6 +26,8 @@ type Config struct {
 	Model                    string
 	ReasoningEffort          string
 	SystemPrompt             string
+	SystemPromptForTools     func(*session.Session, []llm.ToolDefinition) string
+	ReadOnlyExtraTools       []string
 	Temperature              float64
 	MaxSteps                 int
 	ContextWindow            int

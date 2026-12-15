@@ -182,3 +182,28 @@ func TestRenderMeetingSummaryPromptUsesEntireTranscript(t *testing.T) {
 		}
 	}
 }
+
+func TestParseMeetingHistoryFromMarkdownExtractsParticipants(t *testing.T) {
+	raw := strings.Join([]string{
+		"# Meeting: Weekly sync",
+		"",
+		"- Started: 2026-07-17T10:00:00Z",
+		"- Ended: 2026-07-17T10:30:00Z",
+		"- Participants: Artjom, Андрей, Дмитрий, андрей",
+		"",
+		"## Transcript",
+		"",
+		"- [00:00:01] **Artjom:** hello",
+	}, "\n")
+
+	item := parseMeetingHistoryFromMarkdown(raw)
+	want := []string{"Artjom", "Андрей", "Дмитрий"}
+	if len(item.Participants) != len(want) {
+		t.Fatalf("Participants = %#v, want %#v", item.Participants, want)
+	}
+	for i := range want {
+		if item.Participants[i] != want[i] {
+			t.Fatalf("Participants[%d] = %q, want %q", i, item.Participants[i], want[i])
+		}
+	}
+}

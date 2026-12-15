@@ -41,9 +41,11 @@ func (t *QuestionTool) Name() string {
 }
 
 func (t *QuestionTool) Description() string {
-	return `Ask the user a question when you need their input to decide how to proceed.
+	return "Ask the user a question and pause until they answer. Use when you need their decision: ambiguous requirements, several valid approaches, a failed or hanging operation, or picking between generated assets. Offer 2-4 short, actionable options."
+}
 
-Use this when:
+func (t *QuestionTool) Manual() string {
+	return `Use this when:
 - A tool operation times out or hangs (e.g., browser page loading)
 - Multiple valid approaches exist and you need user preference
 - You encounter an ambiguous situation requiring human judgment

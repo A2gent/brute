@@ -42,9 +42,14 @@ func TestAgentDevicesPutValidatesAndRoundTrips(t *testing.T) {
 	if device, err := server.findRemoteAgentDevice("mini"); err != nil || device.URL != "http://10.0.0.2:5445" {
 		t.Fatalf("find by name = %+v, %v", device, err)
 	}
-	section, _ := server.resolveAgentDevicesSection()
-	if !strings.Contains(section, "- Mini - http://10.0.0.2:5445") || strings.Contains(section, "Self") {
-		t.Fatalf("prompt section = %q", section)
+	sess, err := server.sessionManager.Create("build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, _ := server.store.GetSettings()
+	snapshot := server.composeSystemPromptSnapshotForTools(sess, settings, newPromptToolSet(promptDefs("delegate_to_agent", "list_agents"), false))
+	if strings.Contains(snapshot.CombinedPrompt, "http://10.0.0.2:5445") || strings.Contains(snapshot.CombinedPrompt, "Other devices of the user") {
+		t.Fatalf("agent devices must not be embedded in system prompt:\n%s", snapshot.CombinedPrompt)
 	}
 }
 

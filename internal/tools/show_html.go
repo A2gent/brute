@@ -33,10 +33,11 @@ func (t *ShowHTMLTool) Name() string {
 }
 
 func (t *ShowHTMLTool) Description() string {
-	return `Show an inline HTML block to the user in the Caesar session view. Use it for UI prototypes, diagrams, tables, small interactive demos and other visual explanations that are clearer rendered than described.
+	return "Render a self-contained HTML block inline in the Caesar session view, for UI prototypes, diagrams, tables or small demos that are clearer rendered than described. It runs in a sandboxed iframe without network access; do not repeat the HTML in your reply."
+}
 
-Important usage:
-- Pass a complete, self-contained HTML document or fragment. Inline all CSS and JavaScript.
+func (t *ShowHTMLTool) Manual() string {
+	return `- Pass a complete, self-contained HTML document or fragment. Inline all CSS and JavaScript.
 - The block runs in a sandboxed iframe with no network access: external scripts, stylesheets, fonts, images and fetch calls are blocked. Use inline SVG, CSS and data: URIs.
 - Caesar renders the block directly from this call. Do not repeat the HTML in your reply; describe it briefly instead.
 - Prefer a neutral light or dark friendly design with explicit colors, since the page background is not inherited.

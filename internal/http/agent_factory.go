@@ -33,6 +33,7 @@ func (s *Server) agentConfigFromTarget(sess *session.Session, target *executionT
 		UsePreviousResponse:     target.StatefulResponses,
 		UseProviderSession:      target.ProviderSessions,
 		ProviderSessionIdentity: target.ProviderSessionIdentity,
+		ReadOnlyExtraTools:      s.readOnlyExtraTools(sess),
 	}
 	if target.ProviderType == config.ProviderAnthropic {
 		cfg.PersistRuntimeReasoning = s.runtimeReasoningPersistenceEnabled()

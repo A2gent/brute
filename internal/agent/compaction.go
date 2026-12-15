@@ -249,16 +249,17 @@ func (a *Agent) compactContext(
 	if pendingUser != nil {
 		beforeMessages = append(append([]session.Message(nil), activeMessages...), *pendingUser)
 	}
+	systemPrompt := a.currentSystemPrompt(sess)
 	beforeContextTokens := currentTokens
 	if beforeContextTokens <= 0 {
-		beforeContextTokens = float64(estimateCompactedContextTokens(beforeMessages, a.config.SystemPrompt))
+		beforeContextTokens = float64(estimateCompactedContextTokens(beforeMessages, systemPrompt))
 	}
 
 	// Persist the pre-compaction measurement and a text-based estimate of the rebuilt active context.
 	activeContext := a.getActiveConversationMessages(sess)
 	for key, value := range compactionContextUsageMetadata(
 		beforeContextTokens,
-		estimateCompactedContextTokens(activeContext, a.config.SystemPrompt),
+		estimateCompactedContextTokens(activeContext, systemPrompt),
 		cfg.ContextWindow,
 	) {
 		sess.Messages[insertionIdx].Metadata[key] = value

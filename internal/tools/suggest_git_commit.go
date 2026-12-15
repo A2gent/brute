@@ -29,11 +29,12 @@ func (t *SuggestGitCommitTool) Name() string {
 }
 
 func (t *SuggestGitCommitTool) Description() string {
-	return `Suggest a Git commit for the current session by producing an a2gent-git-commit card.
+	return "Suggest a Git commit for this session's changes as an a2gent-git-commit card. Call once near the end of a task with changed files; include the returned block verbatim in your final message. Never claim the files were staged or committed."
+}
 
-Use this once near the end of a task after you have made or verified changes that the user may want to commit. The suggestion should use your session context, not a fresh guess from the diff.
+func (t *SuggestGitCommitTool) Manual() string {
+	return `Use this once near the end of a task after you have made or verified changes that the user may want to commit. The suggestion should use your session context, not a fresh guess from the diff.
 
-Important usage:
 - Include a commit message that accurately summarizes why the session changed the code.
 - Include only project-relative files that belong to this session's logical change set.
 - Exclude unrelated files, generated noise, and files changed by other concurrent sessions.

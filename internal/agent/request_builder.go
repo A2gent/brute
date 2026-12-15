@@ -150,13 +150,14 @@ func (a *Agent) buildRequest(ctx context.Context, sess *session.Session) *llm.Ch
 	}
 	messages := convert(activeMessages)
 
+	toolDefs := a.toolDefinitions(sess)
 	request := &llm.ChatRequest{
 		Model:                 a.config.Model,
 		ReasoningEffort:       strings.TrimSpace(a.config.ReasoningEffort),
 		Messages:              messages,
-		Tools:                 a.toolDefinitions(sess),
+		Tools:                 toolDefs,
 		Temperature:           a.config.Temperature,
-		SystemPrompt:          a.config.SystemPrompt,
+		SystemPrompt:          a.systemPromptForTools(sess, toolDefs),
 		SessionID:             sess.ID,
 		PreviousResponseID:    previousResponseID,
 		ProviderSessionCursor: providerSessionCursor,
@@ -281,30 +282,6 @@ Guidelines:
 - If a task is unclear, ask for clarification
 - If you encounter errors, try to understand and fix them
 
-Available built-in tools:
-- man
-- bash
-- wait_until
-- code_execution
-- pipeline
-- parallel
-- read
-- write
-- edit
-- replace_lines
-- insert_lines
-- file_search
-- content_search
-- glob
-- find_files
-- grep
-- filter
-- suggest_session
-- suggest_git_commit
-
-Use man with a tool name to read detailed usage and input schema only when needed.
-Do not poll state manually with repeated checks or sleep loops; use wait_until (or wait_for_agent for delegated agents).
-
 Output/widget conventions:
 - Reference project files as plain text paths with optional line ranges, e.g. src/app.ts:42 or src/app.ts:42-48. Avoid wrapping file references in code when they should be clickable in UI.
 - When you finish a task that changed files and the changes are ready for the user to commit, call suggest_git_commit exactly once with the commit message and project-relative files that belong to this session. Include the returned a2gent-git-commit block in your final answer. Do not include unrelated files from other concurrent sessions, and do not claim the files were staged or committed.
@@ -328,31 +305,7 @@ Guidelines:
 
 Be concise but thorough. Complete the user's task step by step.`
 
-const defaultBuiltInToolsGuidance = `Available built-in tools:
-- man
-- bash
-- wait_until
-- code_execution
-- pipeline
-- parallel
-- read
-- write
-- edit
-- replace_lines
-- insert_lines
-- file_search
-- content_search
-- glob
-- find_files
-- grep
-- filter
-- suggest_session
-- suggest_git_commit
-
-Use man with a tool name to read detailed usage and input schema only when needed.
-Do not poll state manually with repeated checks or sleep loops; use wait_until (or wait_for_agent for delegated agents).
-
-Output/widget conventions:
+const defaultBuiltInToolsGuidance = `Output/widget conventions:
 - Reference project files as plain text paths with optional line ranges, e.g. src/app.ts:42 or src/app.ts:42-48. Avoid wrapping file references in code when they should be clickable in UI.
 - When you finish a task that changed files and the changes are ready for the user to commit, call suggest_git_commit exactly once with the commit message and project-relative files that belong to this session. Include the returned a2gent-git-commit block in your final answer. Do not include unrelated files from other concurrent sessions, and do not claim the files were staged or committed.
 - For location results, include normal readable addresses first, then add an optional fenced a2gent-map JSON block with {"title":"...","points":[{"label":"...","address":"...","lat":0,"lng":0}]}. The terminal fallback is the address list; Caesar renders the map when coordinates or addresses are present.

@@ -28,7 +28,17 @@ func (t *importAgentDefinitionYAMLTool) Name() string {
 }
 
 func (t *importAgentDefinitionYAMLTool) Description() string {
-	return `Create or update a unified local agent definition from YAML. Use this for reusable Agents-page definitions, not one-off containers. Local definitions run in Docker by default (runtime.type=docker); set runtime.type=host to run the agent as a process directly on the host, e.g. for tasks that need native host tools such as Godot. Host agents have no Docker isolation and workspace.mount is not enforced. Provide either config_yaml or config_path. When run from a project session, the current project is used unless project_id is explicitly set. Prefer a reusable Soul folder such as agents/<agent-id>/agent.yaml for global definitions, or a project-local agents/<agent-id>/agent.yaml folder for project-specific definitions, optionally with adjacent skills/ and settings files. Passing the folder path is supported. Updating an existing definition removes stale managed Docker containers and host processes so the next run uses the new definition.`
+	return "Create or update a reusable local agent definition (Agents page) from inline YAML or a YAML file/folder path. Not for one-off containers. Updating a definition restarts its managed runtimes. See man import_agent_definition_yaml for runtime and folder conventions."
+}
+
+func (t *importAgentDefinitionYAMLTool) Manual() string {
+	return `Local definitions run in Docker by default (runtime.type=docker); set runtime.type=host to run the agent as a process directly on the host, e.g. for tasks that need native host tools such as Godot. Host agents have no Docker isolation and workspace.mount is not enforced.
+
+Provide either config_yaml or config_path. When run from a project session, the current project is used unless project_id is explicitly set.
+
+Prefer a reusable Soul folder such as agents/<agent-id>/agent.yaml for global definitions, or a project-local agents/<agent-id>/agent.yaml folder for project-specific definitions, optionally with adjacent skills/ and settings files. Passing the folder path is supported.
+
+Updating an existing definition removes stale managed Docker containers and host processes so the next run uses the new definition.`
 }
 
 func (t *importAgentDefinitionYAMLTool) Schema() map[string]interface{} {

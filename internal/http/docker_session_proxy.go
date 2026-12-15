@@ -143,9 +143,9 @@ func (s *Server) findDockerSessionOwner(ctx context.Context, sessionID string) (
 	return dockerSessionCandidate{}, false
 }
 
-// proxyDockerDelegatedGET forwards a read-only session sub-resource (events, queue, approval)
-// to the agent that owns the child session. It reports false when no agent owns the session.
-func (s *Server) proxyDockerDelegatedGET(w nethttp.ResponseWriter, r *nethttp.Request, sessionID, suffix string) bool {
+// proxyDockerDelegatedSubresource forwards a session sub-resource to the agent that owns the child session.
+// It reports false when no agent owns the session.
+func (s *Server) proxyDockerDelegatedSubresource(w nethttp.ResponseWriter, r *nethttp.Request, sessionID, suffix string) bool {
 	owner, ok := s.findDockerSessionOwner(r.Context(), sessionID)
 	if !ok {
 		return false

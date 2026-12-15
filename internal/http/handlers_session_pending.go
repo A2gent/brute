@@ -46,7 +46,7 @@ func (s *Server) publishPendingMessages(sessionID string) []PendingMessageRespon
 func (s *Server) handleListPendingMessages(w http.ResponseWriter, r *http.Request) {
 	sessionID := chi.URLParam(r, "sessionID")
 	if _, err := s.sessionManager.Get(sessionID); err != nil {
-		if s.proxyDockerDelegatedGET(w, r, sessionID, "/queue") {
+		if s.proxyDockerDelegatedSubresource(w, r, sessionID, "/queue") {
 			return
 		}
 		s.errorResponse(w, http.StatusNotFound, "Session not found: "+err.Error())
@@ -57,6 +57,11 @@ func (s *Server) handleListPendingMessages(w http.ResponseWriter, r *http.Reques
 
 func (s *Server) handleQueuePendingMessage(w http.ResponseWriter, r *http.Request) {
 	sessionID := chi.URLParam(r, "sessionID")
+	if _, err := s.sessionManager.Get(sessionID); err != nil {
+		if s.proxyDockerDelegatedSubresource(w, r, sessionID, "/queue") {
+			return
+		}
+	}
 
 	var req ChatRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -87,6 +92,13 @@ func (s *Server) handleQueuePendingMessage(w http.ResponseWriter, r *http.Reques
 func (s *Server) handleDeletePendingMessage(w http.ResponseWriter, r *http.Request) {
 	sessionID := chi.URLParam(r, "sessionID")
 	messageID := chi.URLParam(r, "messageID")
+	if _, err := s.sessionManager.Get(sessionID); err != nil {
+		if s.proxyDockerDelegatedSubresource(w, r, sessionID, "/queue/"+messageID) {
+			return
+		}
+		s.errorResponse(w, http.StatusNotFound, "Session not found: "+err.Error())
+		return
+	}
 
 	if _, err := s.sessionManager.TakePendingMessage(sessionID, messageID); err != nil {
 		s.errorResponse(w, http.StatusInternalServerError, "Failed to delete queued message: "+err.Error())
@@ -106,6 +118,9 @@ func (s *Server) handleSteerPendingMessage(w http.ResponseWriter, r *http.Reques
 	messageID := chi.URLParam(r, "messageID")
 	sess, err := s.sessionManager.Get(sessionID)
 	if err != nil {
+		if s.proxyDockerDelegatedSubresource(w, r, sessionID, "/queue/"+messageID+"/steer") {
+			return
+		}
 		s.errorResponse(w, http.StatusNotFound, "Session not found: "+err.Error())
 		return
 	}

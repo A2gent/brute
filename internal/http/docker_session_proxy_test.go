@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	stdhttp "net/http"
 	"net/http/httptest"
 	neturl "net/url"
@@ -275,5 +276,113 @@ func TestDockerChildSessionSubResourcesAreProxied(t *testing.T) {
 	server.router.ServeHTTP(rec, httptest.NewRequest(stdhttp.MethodGet, "/sessions/unknown-session/queue", nil))
 	if rec.Code != stdhttp.StatusNotFound {
 		t.Fatalf("expected 404 for unknown session, got %d", rec.Code)
+	}
+}
+
+func TestDockerChildSessionQueueMutationsAreProxied(t *testing.T) {
+	server, _ := newUnifiedAgentsTestServer(t)
+
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	type forwardedRequest struct {
+		method string
+		path   string
+		body   string
+	}
+	var forwarded []forwardedRequest
+	child := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		if r.Method == stdhttp.MethodGet && r.URL.Path == "/sessions/docker-child" {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"id": "docker-child", "agent_id": "build", "status": "running",
+				"created_at": now, "updated_at": now,
+			})
+			return
+		}
+		if r.URL.Path == "/sessions/unknown-session" {
+			stdhttp.NotFound(w, r)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		forwarded = append(forwarded, forwardedRequest{method: r.Method, path: r.URL.Path, body: string(body)})
+		_, _ = w.Write([]byte(`{"status":"ok","messages":[{"content":"remote response"}]}`))
+	}))
+	defer child.Close()
+	stubDockerPS(t, child.URL, "agent-dev-architecture-planner")
+
+	const queueBody = `{"message":"hey","images":[]}`
+	cases := []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{method: stdhttp.MethodPost, path: "/sessions/docker-child/queue", body: queueBody},
+		{method: stdhttp.MethodDelete, path: "/sessions/docker-child/queue/remote-message"},
+		{method: stdhttp.MethodPost, path: "/sessions/docker-child/queue/remote-message/steer"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+			rec := httptest.NewRecorder()
+			server.router.ServeHTTP(rec, req)
+			if rec.Code != stdhttp.StatusOK || !strings.Contains(rec.Body.String(), "remote response") {
+				t.Fatalf("expected successful proxied response, got %d: %s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+
+	if len(forwarded) != len(cases) {
+		t.Fatalf("expected %d forwarded mutations, got %+v", len(cases), forwarded)
+	}
+	for i, tc := range cases {
+		got := forwarded[i]
+		if got.method != tc.method || got.path != tc.path || got.body != tc.body {
+			t.Fatalf("mutation %d forwarded incorrectly: got %+v, want method=%s path=%s body=%q", i, got, tc.method, tc.path, tc.body)
+		}
+	}
+
+	unknownCases := []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{method: stdhttp.MethodPost, path: "/sessions/unknown-session/queue", body: queueBody},
+		{method: stdhttp.MethodDelete, path: "/sessions/unknown-session/queue/remote-message"},
+		{method: stdhttp.MethodPost, path: "/sessions/unknown-session/queue/remote-message/steer"},
+	}
+	for _, tc := range unknownCases {
+		rec := httptest.NewRecorder()
+		server.router.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body)))
+		if rec.Code != stdhttp.StatusNotFound {
+			t.Fatalf("expected 404 for unknown session %s %s, got %d: %s", tc.method, tc.path, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestDockerChildSessionQueueMutationsFailWhenOwnerUnavailable(t *testing.T) {
+	server, _ := newUnifiedAgentsTestServer(t)
+	child := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		if r.Method == stdhttp.MethodGet && r.URL.Path == "/sessions/docker-child" {
+			w.WriteHeader(stdhttp.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(stdhttp.StatusAccepted)
+	}))
+	defer child.Close()
+	stubDockerPS(t, child.URL, "agent-dev-architecture-planner")
+
+	cases := []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{method: stdhttp.MethodPost, path: "/sessions/docker-child/queue", body: `{"message":"hey","images":[]}`},
+		{method: stdhttp.MethodDelete, path: "/sessions/docker-child/queue/remote-message"},
+		{method: stdhttp.MethodPost, path: "/sessions/docker-child/queue/remote-message/steer"},
+	}
+	for _, tc := range cases {
+		rec := httptest.NewRecorder()
+		server.router.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body)))
+		if rec.Code != stdhttp.StatusNotFound {
+			t.Fatalf("expected 404 when owner is unavailable for %s %s, got %d: %s", tc.method, tc.path, rec.Code, rec.Body.String())
+		}
 	}
 }

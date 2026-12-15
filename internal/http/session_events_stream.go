@@ -14,7 +14,7 @@ func (s *Server) handleSessionEvents(w http.ResponseWriter, r *http.Request) {
 	sessionID := chi.URLParam(r, "sessionID")
 	sess, err := s.sessionManager.GetForDisplay(sessionID, true)
 	if err != nil {
-		if s.proxyDockerDelegatedGET(w, r, sessionID, "/events") {
+		if s.proxyDockerDelegatedSubresource(w, r, sessionID, "/events") {
 			return
 		}
 		s.errorResponse(w, http.StatusNotFound, "Session not found: "+err.Error())

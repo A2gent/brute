@@ -625,52 +625,10 @@ func (s *Server) handleDeleteSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.SkillPath == "" {
-		s.errorResponse(w, http.StatusBadRequest, "skill_path is required")
-		return
-	}
-
-	// Get skills folder from settings to validate the path
-	settings, err := s.store.GetSettings()
+	deletePath, err := s.installedSkillTarget(req.SkillPath)
 	if err != nil {
-		s.errorResponse(w, http.StatusInternalServerError, "Failed to get settings")
+		s.errorResponse(w, http.StatusBadRequest, err.Error())
 		return
-	}
-
-	folder := s.getSkillsFolder(settings)
-	if folder == "" {
-		s.errorResponse(w, http.StatusBadRequest, "Skills folder is not configured")
-		return
-	}
-
-	resolvedFolder, err := filepath.Abs(folder)
-	if err != nil {
-		s.errorResponse(w, http.StatusBadRequest, "Invalid skills folder path")
-		return
-	}
-
-	// Resolve the skill path
-	resolvedPath, err := filepath.Abs(req.SkillPath)
-	if err != nil {
-		s.errorResponse(w, http.StatusBadRequest, "Invalid skill path")
-		return
-	}
-
-	// Security check: ensure the path is inside the configured skills folder.
-	relativePath, err := filepath.Rel(resolvedFolder, resolvedPath)
-	if err != nil || relativePath == ".." || strings.HasPrefix(relativePath, ".."+string(filepath.Separator)) || filepath.IsAbs(relativePath) {
-		s.errorResponse(w, http.StatusBadRequest, "Skill path is outside the skills folder")
-		return
-	}
-
-	if _, ok := skills.DiscoverableSkillRelativePath(resolvedFolder, resolvedPath); !ok {
-		s.errorResponse(w, http.StatusBadRequest, "Path is not a discoverable skill")
-		return
-	}
-
-	deletePath := resolvedPath
-	if skills.IsPackagedSkillManifest(resolvedFolder, resolvedPath) {
-		deletePath = filepath.Dir(resolvedPath)
 	}
 
 	if err := os.RemoveAll(deletePath); err != nil {

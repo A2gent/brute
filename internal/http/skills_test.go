@@ -155,3 +155,14 @@ func equalHTTPStringSlices(a, b []string) bool {
 	}
 	return true
 }
+
+func TestResolveSkillRegistryProvider(t *testing.T) {
+	for input, want := range map[string]string{"": "clawhub", "clawhub": "clawhub", "skills.sh": "skills.sh"} {
+		if got, err := resolveSkillRegistryProvider(input); err != nil || got != want {
+			t.Errorf("provider %q: got %q, %v; want %q", input, got, err, want)
+		}
+	}
+	if _, err := resolveSkillRegistryProvider("npm"); err == nil {
+		t.Error("expected an error for an unknown provider")
+	}
+}

@@ -389,7 +389,7 @@ func deriveSkillNameFromHeading(content []byte, path string) string {
 	return defaultName
 }
 
-// RegistrySkill represents a skill from clawhub.ai (for API responses)
+// RegistrySkill represents a skill from an external registry (for API responses)
 type RegistrySkill struct {
 	ID          string            `json:"id"`
 	Name        string            `json:"name"`
@@ -421,7 +421,8 @@ type SkillSearchResponse struct {
 
 // SkillInstallRequest represents an install request
 type SkillInstallRequest struct {
-	SkillID string `json:"skill_id"`
+	SkillID  string `json:"skill_id"`
+	Provider string `json:"provider"`
 }
 
 // SkillInstallResponse represents install result
@@ -432,9 +433,50 @@ type SkillInstallResponse struct {
 	Path    string `json:"path"`
 }
 
-// handleSearchRegistry searches/lists clawhub.ai skills using real API
+func resolveSkillRegistryProvider(provider string) (string, error) {
+	switch provider = strings.TrimSpace(provider); provider {
+	case "": // Clients released before the provider choice existed only know Clawhub.
+		return skills.ProviderClawhub, nil
+	case skills.ProviderSkillsSh, skills.ProviderClawhub:
+		return provider, nil
+	default:
+		return "", fmt.Errorf("unknown skill registry provider %q", provider)
+	}
+}
+
+func searchSkillsSh(query, sort string, limit int) ([]RegistrySkill, error) {
+	client := skills.NewSkillsShClient("")
+	var found []skills.SkillsShSkill
+	var err error
+	if query != "" {
+		found, err = client.Search(query, limit)
+	} else {
+		found, err = client.List(sort, limit)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]RegistrySkill, len(found))
+	for i, skill := range found {
+		result[i] = RegistrySkill{
+			ID:        skill.ID(),
+			Name:      skill.Name,
+			Author:    skill.Source,
+			Downloads: skill.Installs,
+		}
+	}
+	return result, nil
+}
+
+// handleSearchRegistry searches/lists skills in the selected registry
 func (s *Server) handleSearchRegistry(w http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	provider, err := resolveSkillRegistryProvider(r.URL.Query().Get("provider"))
+	if err != nil {
+		s.errorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
 
 	limit := 20
 	if limitStr := r.URL.Query().Get("limit"); limitStr != "" {
@@ -451,7 +493,13 @@ func (s *Server) handleSearchRegistry(w http.ResponseWriter, r *http.Request) {
 	client := skills.NewRegistryClient("")
 	var resultSkills []RegistrySkill
 
-	if query != "" {
+	if provider == skills.ProviderSkillsSh {
+		resultSkills, err = searchSkillsSh(query, sort, limit)
+		if err != nil {
+			s.errorResponse(w, http.StatusBadGateway, fmt.Sprintf("Failed to load skills: %v", err))
+			return
+		}
+	} else if query != "" {
 		// Use search API for queries
 		searchResp, err := client.SearchSkills(query, limit)
 		if err != nil {
@@ -508,7 +556,7 @@ func (s *Server) handleSearchRegistry(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleInstallSkill installs a skill from clawhub.ai
+// handleInstallSkill installs a skill from the selected registry
 func (s *Server) handleInstallSkill(w http.ResponseWriter, r *http.Request) {
 	var req SkillInstallRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -518,6 +566,11 @@ func (s *Server) handleInstallSkill(w http.ResponseWriter, r *http.Request) {
 
 	if req.SkillID == "" {
 		s.errorResponse(w, http.StatusBadRequest, "skill_id is required")
+		return
+	}
+	provider, err := resolveSkillRegistryProvider(req.Provider)
+	if err != nil {
+		s.errorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -540,8 +593,14 @@ func (s *Server) handleInstallSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Install skill using real ClawHub API v1
-	_, err = skills.InstallSkill("", req.SkillID, resolvedFolder)
+	installedPath := filepath.Join(resolvedFolder, req.SkillID)
+	if provider == skills.ProviderSkillsSh {
+		installedPath, err = skills.InstallSkillsSh(req.SkillID, resolvedFolder, func(repositoryURL, folder string) error {
+			return cloneRepository(r, repositoryURL, folder, "--depth=1", "-c", "core.symlinks=false")
+		})
+	} else {
+		_, err = skills.InstallSkill("", req.SkillID, resolvedFolder)
+	}
 	if err != nil {
 		s.errorResponse(w, http.StatusInternalServerError, fmt.Sprintf("Failed to install skill: %v", err))
 		return
@@ -551,7 +610,7 @@ func (s *Server) handleInstallSkill(w http.ResponseWriter, r *http.Request) {
 		Success: true,
 		Message: fmt.Sprintf("Skill '%s' installed successfully", req.SkillID),
 		Name:    req.SkillID,
-		Path:    filepath.Join(resolvedFolder, req.SkillID),
+		Path:    installedPath,
 	})
 }
 

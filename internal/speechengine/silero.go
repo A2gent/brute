@@ -44,7 +44,7 @@ func synthesizeSilero(ctx context.Context, cfg runtimeConfig, text, language str
 	prefetchPronunciations(ctx, text)
 	text = normalizeRussianText(text)
 	args := []string{
-		scriptPath, "silero-tts", "--text", text, "--output", outputPath,
+		scriptPath, "silero-tts", "--text=" + text, "--output", outputPath,
 		"--model", cfg.silero.model, "--voice", cfg.silero.voice,
 		"--language", lang, "--sample-rate", strconv.Itoa(sampleRate),
 	}

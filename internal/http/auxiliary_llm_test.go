@@ -217,6 +217,7 @@ func TestAuxiliaryReasoningEffort(t *testing.T) {
 		{config.ProviderOpenRouter, "openai/gpt-5.4-mini", ""},
 		{config.ProviderAnthropic, "claude-sonnet-5-5", "low"},
 		{config.ProviderAnthropic, "", "low"},
+		{config.ProviderDeepSeek, "deepseek-flash", "none"},
 		{config.ProviderType("anthropic:work"), "claude-opus-5-5", "low"},
 	} {
 		t.Run(string(tc.provider)+"/"+tc.model, func(t *testing.T) {

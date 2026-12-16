@@ -176,6 +176,7 @@ func (s *Server) registerProviderRoutes(r chi.Router) {
 		r.Get("/grok/models", s.handleListGrokModels)
 		r.Get("/meta/models", s.handleListMetaModels)
 		r.Get("/subq/models", s.handleListSubQModels)
+		r.Get("/deepseek/models", s.handleListDeepSeekModels)
 		r.Get("/jev/models", s.handleListJevModels)
 		r.Get("/anthropic/models", s.handleListAnthropicModels)
 		r.Get("/cursor/models", s.handleListCursorModels)

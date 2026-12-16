@@ -29,6 +29,9 @@ type Client struct {
 	// ErrorLabel names the real upstream in errors when this client only proxies
 	// it (e.g. a child agent's parent proxy), instead of the URL-derived "LM Studio".
 	ErrorLabel string
+	// RelayReasoning exchanges reasoning_content with a parent proxy, whose real
+	// upstream may require it back.
+	RelayReasoning bool
 
 	apiKey     string
 	baseURL    string
@@ -70,6 +73,8 @@ func (c *Client) providerName() string {
 		return "Grok"
 	case strings.Contains(base, "api.subq.ai"):
 		return "SubQ"
+	case strings.Contains(base, "api.deepseek.com"):
+		return "DeepSeek"
 	}
 	return "LM Studio"
 }
@@ -170,8 +175,8 @@ type openAIMessage struct {
 	Refusal    string           `json:"refusal,omitempty"`
 	ToolCalls  []openAIToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string           `json:"tool_call_id,omitempty"`
-	// ReasoningContent is response-only; omitempty keeps it out of requests.
-	ReasoningContent string `json:"reasoning_content,omitempty"`
+	// ReasoningContent is sent only when replayedReasoning asks for it.
+	ReasoningContent *string `json:"reasoning_content,omitempty"`
 }
 
 type openAIExtraContent struct {
@@ -374,9 +379,13 @@ func (c *Client) Chat(ctx context.Context, request *llm.ChatRequest) (*llm.ChatR
 	if responseText == "" && choice.Message.Refusal != "" {
 		responseText = choice.Message.Refusal
 	}
+	reasoning := ""
+	if choice.Message.ReasoningContent != nil {
+		reasoning = *choice.Message.ReasoningContent
+	}
 	// LM Studio routes schema-constrained output of reasoning models into reasoning_content.
 	if responseText == "" && request.JSONSchema != nil {
-		responseText = strings.TrimSpace(choice.Message.ReasoningContent)
+		responseText = strings.TrimSpace(reasoning)
 	}
 
 	// If response is completely empty but finish reason indicates length or error
@@ -385,11 +394,12 @@ func (c *Client) Chat(ctx context.Context, request *llm.ChatRequest) (*llm.ChatR
 	}
 
 	response := &llm.ChatResponse{
-		Provenance: oaiResp.Provenance,
-		Model:      oaiResp.Model,
-		Content:    responseText,
-		Images:     responseImages,
-		StopReason: choice.FinishReason,
+		Provenance:     oaiResp.Provenance,
+		Model:          oaiResp.Model,
+		Content:        responseText,
+		Images:         responseImages,
+		ReasoningItems: c.reasoningItems(reasoning),
+		StopReason:     choice.FinishReason,
 		Usage: llm.TokenUsage{
 			InputTokens:       oaiResp.Usage.PromptTokens,
 			OutputTokens:      oaiResp.Usage.CompletionTokens,
@@ -483,9 +493,10 @@ func (c *Client) convertMessage(msg llm.Message) []openAIMessage {
 			toolCalls = append(toolCalls, toolCall)
 		}
 		return []openAIMessage{{
-			Role:      "assistant",
-			Content:   msg.Content,
-			ToolCalls: toolCalls,
+			Role:             "assistant",
+			Content:          msg.Content,
+			ToolCalls:        toolCalls,
+			ReasoningContent: c.replayedReasoning(msg),
 		}}
 	}
 
@@ -497,8 +508,9 @@ func (c *Client) convertMessage(msg llm.Message) []openAIMessage {
 		}}
 	}
 	return []openAIMessage{{
-		Role:    msg.Role,
-		Content: msg.Content,
+		Role:             msg.Role,
+		Content:          msg.Content,
+		ReasoningContent: c.replayedReasoning(msg),
 	}}
 }
 

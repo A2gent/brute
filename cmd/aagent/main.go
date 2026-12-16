@@ -542,6 +542,8 @@ func initLLMClient(cfg *config.Config) (llm.Client, error) {
 			return []string{"META_API_KEY", "MODEL_API_KEY"}
 		case config.ProviderSubQ:
 			return []string{"SUBQ_API_KEY"}
+		case config.ProviderDeepSeek:
+			return []string{"DEEPSEEK_API_KEY"}
 		case config.ProviderJev:
 			return []string{"TYPESAFE_API_KEY"}
 		default:
@@ -633,7 +635,7 @@ func initLLMClient(cfg *config.Config) (llm.Client, error) {
 			return kimicli.NewClient(model, cfg.WorkDir), model, nil
 		case config.ProviderCursor:
 			return cursorcli.NewClientWithOptions(model, cursorcli.Options{WorkDir: cfg.WorkDir, APIKey: apiKey}), model, nil
-		case config.ProviderA2gent, config.ProviderLMStudio, config.ProviderOpenRouter, config.ProviderGoogle, config.ProviderOpenCodeZen, config.ProviderGrok, config.ProviderMeta, config.ProviderSubQ:
+		case config.ProviderA2gent, config.ProviderLMStudio, config.ProviderOpenRouter, config.ProviderGoogle, config.ProviderOpenCodeZen, config.ProviderGrok, config.ProviderMeta, config.ProviderSubQ, config.ProviderDeepSeek:
 			return lmstudio.NewClient(apiKey, model, baseURL), model, nil
 		case config.ProviderOpenAI:
 			return openaicodex.NewClientWithOptions(apiKey, model, baseURL, openaicodex.Options{

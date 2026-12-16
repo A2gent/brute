@@ -160,6 +160,7 @@ const (
 	ProviderGrok        ProviderType = "grok"
 	ProviderMeta        ProviderType = "meta"
 	ProviderSubQ        ProviderType = "subq"
+	ProviderDeepSeek    ProviderType = "deepseek"
 	ProviderJev         ProviderType = "jev"
 	ProviderChromeNano  ProviderType = "chrome_nano"
 	ProviderFallback    ProviderType = "fallback_chain"
@@ -307,6 +308,14 @@ func SupportedProviders() []ProviderDefinition {
 			RequiresKey:   true,
 			DefaultModel:  "subq-savant-1.4",
 			ContextWindow: 4000000,
+		},
+		{
+			Type:          ProviderDeepSeek,
+			DisplayName:   "DeepSeek",
+			DefaultURL:    "https://api.deepseek.com",
+			RequiresKey:   true,
+			DefaultModel:  "deepseek-flash",
+			ContextWindow: 1048576,
 		},
 		{
 			Type:          ProviderJev,

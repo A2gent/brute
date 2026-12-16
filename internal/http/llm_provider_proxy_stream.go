@@ -27,6 +27,7 @@ func (s *Server) handleLLMProxyChatCompletionsStream(
 	createdAt := time.Now().Unix()
 	usage := llm.TokenUsage{}
 	finishReason := "stop"
+	reasoning := ""
 	var provenance *llm.Provenance
 
 	writeChunk := func(chunk proxyChatStreamChunk) error {
@@ -95,8 +96,9 @@ func (s *Server) handleLLMProxyChatCompletionsStream(
 				{
 					Index: 0,
 					Delta: proxyChatMessageDelta{
-						Role:    "assistant",
-						Content: resp.Content,
+						Role:             "assistant",
+						Content:          resp.Content,
+						ReasoningContent: llm.ReasoningContent(resp.ReasoningItems),
 					},
 				},
 			},
@@ -204,6 +206,7 @@ func (s *Server) handleLLMProxyChatCompletionsStream(
 
 	if finalResp != nil {
 		provenance = finalResp.Provenance
+		reasoning = llm.ReasoningContent(finalResp.ReasoningItems)
 		if len(finalResp.ToolCalls) > 0 {
 			finishReason = "tool_calls"
 		} else if strings.TrimSpace(finalResp.StopReason) != "" {
@@ -271,7 +274,7 @@ func (s *Server) handleLLMProxyChatCompletionsStream(
 		Choices: []proxyChatStreamDelta{
 			{
 				Index:        0,
-				Delta:        proxyChatMessageDelta{},
+				Delta:        proxyChatMessageDelta{ReasoningContent: reasoning},
 				FinishReason: &finishReason,
 			},
 		},

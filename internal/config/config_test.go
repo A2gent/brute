@@ -160,6 +160,22 @@ func TestSubQProviderDefinition(t *testing.T) {
 	}
 }
 
+func TestDeepSeekProviderDefinition(t *testing.T) {
+	t.Parallel()
+
+	want := ProviderDefinition{
+		Type:          "deepseek",
+		DisplayName:   "DeepSeek",
+		DefaultURL:    "https://api.deepseek.com",
+		RequiresKey:   true,
+		DefaultModel:  "deepseek-flash",
+		ContextWindow: 1048576,
+	}
+	if def := GetProviderDefinition(ProviderDeepSeek); def == nil || *def != want {
+		t.Fatalf("definition = %#v, want %#v", def, want)
+	}
+}
+
 func TestMetaProviderDefinition(t *testing.T) {
 	t.Parallel()
 

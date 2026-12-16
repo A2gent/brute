@@ -417,7 +417,7 @@ func (s *Server) createBaseLLMClient(providerType config.ProviderType, model str
 
 		baseURL = normalizeOpenAIBaseURL(baseURL)
 		return gemini.NewClient(apiKey, modelName, baseURL), nil
-	case config.ProviderA2gent, config.ProviderLMStudio, config.ProviderOpenRouter, config.ProviderOpenCodeZen, config.ProviderGrok, config.ProviderMeta, config.ProviderSubQ:
+	case config.ProviderA2gent, config.ProviderLMStudio, config.ProviderOpenRouter, config.ProviderOpenCodeZen, config.ProviderGrok, config.ProviderMeta, config.ProviderSubQ, config.ProviderDeepSeek:
 
 		baseURL = normalizeOpenAIBaseURL(baseURL)
 		return lmstudio.NewClient(apiKey, modelName, baseURL), nil
@@ -512,6 +512,7 @@ func (s *Server) createParentProxyLLMClient(providerType config.ProviderType, mo
 	}
 	client := lmstudio.NewClient(proxyAPIKey, modelName, proxyBaseURL)
 	client.ErrorLabel = string(providerType) + " (via parent proxy)"
+	client.RelayReasoning = true
 	s.configureParentMCPRelay(client, parentProxyURL)
 	return client, true
 }
@@ -573,6 +574,8 @@ func (s *Server) apiKeyEnvName(providerType config.ProviderType) string {
 		return "META_API_KEY"
 	case config.ProviderSubQ:
 		return "SUBQ_API_KEY"
+	case config.ProviderDeepSeek:
+		return "DEEPSEEK_API_KEY"
 	case config.ProviderJev:
 		return "TYPESAFE_API_KEY"
 	default:

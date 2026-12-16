@@ -154,7 +154,7 @@ func (s *Server) handleLLMProxyChatCompletionsStream(
 		}
 		switch event.Type {
 		case llm.StreamEventContentDelta:
-			if strings.TrimSpace(event.ContentDelta) == "" {
+			if event.ContentDelta == "" {
 				return nil
 			}
 			err := writeChunk(proxyChatStreamChunk{
@@ -171,13 +171,13 @@ func (s *Server) handleLLMProxyChatCompletionsStream(
 					},
 				},
 			})
-			if err == nil {
+			if err == nil && strings.TrimSpace(event.ContentDelta) != "" {
 				streamedContent = true
 			}
 			return err
 		case llm.StreamEventToolCallDelta:
 			tc := proxyToolCallFromStreamEvent(event)
-			if strings.TrimSpace(event.ToolInputDelta) != "" {
+			if event.ToolInputDelta != "" {
 				streamedToolArguments[event.ToolCallIndex] = true
 			}
 			return writeChunk(proxyChatStreamChunk{

@@ -92,7 +92,7 @@ func proxyToolCallFromStreamEvent(event llm.StreamEvent) proxyToolCall {
 		Type:  "function",
 	}
 	item.Function.Name = strings.TrimSpace(event.ToolCallName)
-	item.Function.Arguments = strings.TrimSpace(event.ToolInputDelta)
+	item.Function.Arguments = event.ToolInputDelta
 	setProxyToolCallThoughtSignature(&item, event.ToolCallThoughtSignature)
 	return item
 }

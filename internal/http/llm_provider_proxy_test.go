@@ -157,6 +157,45 @@ func TestLLMProxyStreamFinalToolCallDoesNotDuplicateStreamedArguments(t *testing
 	}
 }
 
+func TestLLMProxyStreamPreservesWhitespaceInDeltas(t *testing.T) {
+	const wantArguments = `{"command": "git status | head -5"}`
+	const wantContent = "First line\n\nsecond line"
+	events := []llm.StreamEvent{}
+	for _, delta := range []string{"First", " line", "\n\n", "second", " ", "line"} {
+		events = append(events, llm.StreamEvent{Type: llm.StreamEventContentDelta, ContentDelta: delta})
+	}
+	for _, delta := range []string{`{"command":`, " ", `"git`, " status", " |", " head", " -", `5"}`} {
+		events = append(events, llm.StreamEvent{Type: llm.StreamEventToolCallDelta, ToolInputDelta: delta})
+	}
+	client := proxyTestStreamingClient{
+		events: events,
+		final: &llm.ChatResponse{
+			Content:   wantContent,
+			ToolCalls: []llm.ToolCall{{ID: "call_bash", Name: "bash", Input: wantArguments}},
+		},
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/v1/providers/deepseek/chat/completions", nil)
+
+	(&Server{}).handleLLMProxyChatCompletionsStream(rec, req, client, &llm.ChatRequest{}, "deepseek-flash")
+
+	var content, arguments strings.Builder
+	for _, chunk := range proxyStreamChunksFromBody(t, rec.Body.String()) {
+		for _, choice := range chunk.Choices {
+			content.WriteString(choice.Delta.Content)
+			for _, toolCall := range choice.Delta.ToolCalls {
+				arguments.WriteString(toolCall.Function.Arguments)
+			}
+		}
+	}
+	if arguments.String() != wantArguments {
+		t.Errorf("arguments = %q, want %q", arguments.String(), wantArguments)
+	}
+	if content.String() != wantContent {
+		t.Errorf("content = %q, want %q", content.String(), wantContent)
+	}
+}
+
 func TestLLMProxyProviderCreditsForOpenRouter(t *testing.T) {
 	creditsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/credits" {

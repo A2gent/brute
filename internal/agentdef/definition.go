@@ -45,11 +45,14 @@ const CurrentVersion = "1"
 
 // Definition is the canonical unified agent definition.
 type Definition struct {
-	Extends string    `yaml:"extends,omitempty" json:"extends,omitempty"`
-	Version string    `yaml:"version" json:"version"`
-	Agent   AgentMeta `yaml:"agent" json:"agent"`
-	Runtime Runtime   `yaml:"runtime" json:"runtime"`
-	LLM     LLM       `yaml:"llm,omitempty" json:"llm,omitempty"`
+	Extends string `yaml:"extends,omitempty" json:"extends,omitempty"`
+	// Replaces lists former IDs of a renamed agent, so loops and sessions that
+	// still reference them resolve to this definition.
+	Replaces []string  `yaml:"replaces,omitempty" json:"replaces,omitempty"`
+	Version  string    `yaml:"version" json:"version"`
+	Agent    AgentMeta `yaml:"agent" json:"agent"`
+	Runtime  Runtime   `yaml:"runtime" json:"runtime"`
+	LLM      LLM       `yaml:"llm,omitempty" json:"llm,omitempty"`
 	// Metrics are compact orchestration hints for parent agents. Cost is a
 	// relative expense score where lower is cheaper; speed and intelligence are
 	// relative capability scores where higher is better.

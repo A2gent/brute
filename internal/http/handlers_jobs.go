@@ -2,6 +2,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/A2gent/brute/internal/jobs"
@@ -105,6 +106,13 @@ func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 			s.errorResponse(w, http.StatusBadRequest, "Unsupported LLM provider: "+llmProvider+" ("+err.Error()+")")
 			return
 		}
+	}
+
+	probe := &storage.RecurringJob{ProjectID: projectID, LLMProvider: llmProvider}
+	applyCreateJobRunConfig(probe, req)
+	if cfgErr := s.validateJobLaunchConfig(r.Context(), probe, jobModelCatalogFetch); cfgErr != nil {
+		s.jobConfigErrorResponse(w, http.StatusBadRequest, cfgErr)
+		return
 	}
 
 	// Webhook-triggered loops have no cron; the scheduler skips them.
@@ -240,6 +248,12 @@ func (s *Server) handleUpdateJob(w http.ResponseWriter, r *http.Request) {
 	job.TaskPromptFile = strings.TrimSpace(taskPromptFile)
 	job.TaskPrompt = strings.TrimSpace(taskPrompt)
 	applyUpdateJobRunConfig(job, req)
+	if jobUpdateNeedsLaunchValidation(req) {
+		if cfgErr := s.validateJobLaunchConfig(r.Context(), job, jobModelCatalogFetch); cfgErr != nil {
+			s.jobConfigErrorResponse(w, http.StatusBadRequest, cfgErr)
+			return
+		}
+	}
 	// Also revalidate when the loop moves projects: the old queue may not exist in the new one.
 	if req.QueueName != nil || req.ProjectID != nil {
 		queueName, queueErr := s.validateJobQueueName(job.ProjectID, job.QueueName)
@@ -314,6 +328,11 @@ func (s *Server) handleRunJobNow(w http.ResponseWriter, r *http.Request) {
 	job, err := s.store.GetJob(jobID)
 	if err != nil {
 		s.errorResponse(w, http.StatusNotFound, "Job not found: "+err.Error())
+		return
+	}
+
+	if cfgErr := s.validateJobLaunchConfig(r.Context(), job, jobModelCatalogFetch); cfgErr != nil {
+		s.jobConfigErrorResponse(w, http.StatusUnprocessableEntity, cfgErr)
 		return
 	}
 
@@ -406,6 +425,10 @@ func (s *Server) jobToResponse(job *storage.RecurringJob) JobResponse {
 	if job.ProjectID != nil {
 		projectID = strings.TrimSpace(*job.ProjectID)
 	}
+	unifiedAgentID, launchAgentID := s.currentAgentID(job.UnifiedAgentID, projectID), strings.TrimSpace(job.LaunchAgentID)
+	if launchAgentID == strings.TrimSpace(job.UnifiedAgentID) {
+		launchAgentID = unifiedAgentID
+	}
 	return JobResponse{
 		ID:                 job.ID,
 		ProjectID:          projectID,
@@ -416,10 +439,10 @@ func (s *Server) jobToResponse(job *storage.RecurringJob) JobResponse {
 		TaskPromptSource:   jobs.NormalizeTaskPromptSource(job.TaskPromptSource),
 		TaskPromptFile:     strings.TrimSpace(job.TaskPromptFile),
 		RunTarget:          jobs.NormalizeRunTarget(job.RunTarget),
-		LaunchAgentID:      strings.TrimSpace(job.LaunchAgentID),
+		LaunchAgentID:      launchAgentID,
 		LaunchAgentName:    strings.TrimSpace(job.LaunchAgentName),
 		LaunchAgentRuntime: strings.TrimSpace(job.LaunchAgentRun),
-		UnifiedAgentID:     strings.TrimSpace(job.UnifiedAgentID),
+		UnifiedAgentID:     unifiedAgentID,
 		DockerAgentID:      strings.TrimSpace(job.DockerAgentID),
 		LLMProvider:        job.LLMProvider,
 		LLMModel:           strings.TrimSpace(job.LLMModel),
@@ -433,6 +456,7 @@ func (s *Server) jobToResponse(job *storage.RecurringJob) JobResponse {
 		NextRunAt:          job.NextRunAt,
 		CreatedAt:          job.CreatedAt,
 		UpdatedAt:          job.UpdatedAt,
+		JobConfigStatus:    JobConfigStatus{ConfigError: s.validateJobLaunchConfig(context.Background(), job, jobModelCatalogCachedOnly)},
 		JobTriggerFields:   jobTriggerFieldsFromJob(job),
 		JobWebhookFields: JobWebhookFields{
 			WebhookConnected:     job.WebhookEndpointID != "",

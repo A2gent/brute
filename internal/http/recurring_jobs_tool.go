@@ -256,6 +256,9 @@ func (t *recurringJobsTool) handleCreate(ctx context.Context, p recurringJobsPar
 		QueueName:          queueName,
 	})
 	t.applyParentScopeAgentDefault(ctx, job)
+	if cfgErr := t.server.validateJobLaunchConfig(ctx, job, jobModelCatalogFetch); cfgErr != nil {
+		return &tools.Result{Success: false, Error: cfgErr.Error()}, nil
+	}
 
 	if nextRun, err := t.server.calculateNextRun(cronExpr, now); err == nil {
 		job.NextRunAt = &nextRun

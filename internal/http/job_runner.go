@@ -149,6 +149,12 @@ func (s *Server) prepareJobExecution(job *storage.RecurringJob, extraContext str
 		return nil, fmt.Errorf("failed to create execution record: %w", err)
 	}
 
+	if cfgErr := s.validateJobLaunchConfigNow(job); cfgErr != nil {
+		logging.Warn("Recurring job %s (%s) not launched: %v", job.Name, job.ID, cfgErr)
+		s.failJobExecution(exec, nil, cfgErr.Error())
+		return &preparedJobExecution{exec: exec, startedAt: now}, nil
+	}
+
 	sess, err := s.sessionManager.CreateWithJob("build", job.ID)
 	if err != nil {
 		exec.Status = "failed"

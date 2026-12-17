@@ -73,10 +73,11 @@ func (t *toolEmitter) handleToolCall(event cliStreamEnvelope) error {
 		t.next++
 		t.started[event.CallID] = info
 		if err := t.emit(llm.StreamEvent{
-			Type:          llm.StreamEventToolStarted,
-			ToolCallIndex: info.index,
-			ToolCallID:    event.CallID,
-			ToolCallName:  info.name,
+			Type:           llm.StreamEventToolStarted,
+			ToolCallIndex:  info.index,
+			ToolCallID:     event.CallID,
+			ToolCallName:   info.name,
+			ToolInputDelta: info.input,
 		}); err != nil {
 			return err
 		}

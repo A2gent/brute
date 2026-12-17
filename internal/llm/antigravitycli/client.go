@@ -218,11 +218,12 @@ type streamState struct {
 	responseID string
 	model      string
 	tools      map[int]int
+	toolInputs map[int]string
 	plainLines []string
 }
 
 func newStreamState(onEvent func(llm.StreamEvent) error) *streamState {
-	return &streamState{emit: onEvent, tools: map[int]int{}}
+	return &streamState{emit: onEvent, tools: map[int]int{}, toolInputs: map[int]string{}}
 }
 
 func (s *streamState) send(event llm.StreamEvent) error {
@@ -290,12 +291,21 @@ func (s *streamState) handleTool(step *stepUpdate) error {
 	if !started {
 		index = len(s.tools)
 		s.tools[step.StepIndex] = index
-		if err := s.send(llm.StreamEvent{Type: llm.StreamEventToolStarted, ToolCallIndex: index, ToolCallID: id, ToolCallName: name}); err != nil {
+		s.toolInputs[step.StepIndex] = input
+		if err := s.send(llm.StreamEvent{Type: llm.StreamEventToolStarted, ToolCallIndex: index, ToolCallID: id, ToolCallName: name, ToolInputDelta: input}); err != nil {
+			return err
+		}
+	} else if step.State != "DONE" && step.State != "ERROR" && input != "" && input != s.toolInputs[step.StepIndex] {
+		s.toolInputs[step.StepIndex] = input
+		if err := s.send(llm.StreamEvent{Type: llm.StreamEventToolUpdated, ToolCallIndex: index, ToolCallID: id, ToolCallName: name, ToolInputDelta: input}); err != nil {
 			return err
 		}
 	}
 	if step.State != "DONE" && step.State != "ERROR" {
 		return nil
+	}
+	if input == "" {
+		input = s.toolInputs[step.StepIndex]
 	}
 	output, isErr := "", step.State == "ERROR"
 	if step.ToolInfo != nil {

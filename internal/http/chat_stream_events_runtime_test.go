@@ -45,6 +45,7 @@ func TestAgentEventToStreamEventMapsRuntimeEvents(t *testing.T) {
 					ToolCallID:    "toolu_1",
 					ToolCallName:  "Read",
 					ToolCallIndex: 2,
+					ToolStartedAt: "2026-12-17T11:49:00Z",
 				},
 			},
 			want: ChatStreamEvent{
@@ -52,7 +53,7 @@ func TestAgentEventToStreamEventMapsRuntimeEvents(t *testing.T) {
 				TurnID: turnID,
 				Step:   2,
 				RuntimeTool: &StreamRuntimeToolEvent{
-					ID: "toolu_1", Name: "Read", Index: 2,
+					ID: "toolu_1", Name: "Read", Index: 2, StartedAt: "2026-12-17T11:49:00Z",
 				},
 			},
 		},

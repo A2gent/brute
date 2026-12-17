@@ -194,6 +194,18 @@ func (a *runtimeObservabilityAccumulator) toolDurationMS(toolID string) (int64, 
 	return d, ok
 }
 
+func (a *runtimeObservabilityAccumulator) toolStartedAt(toolID string) string {
+	if a == nil || toolID == "" {
+		return ""
+	}
+	entry := a.tools[toolID]
+	if entry == nil {
+		return ""
+	}
+	startedAt, _ := entry["started_at"].(string)
+	return startedAt
+}
+
 func (a *runtimeObservabilityAccumulator) hasDurablePayload() bool {
 	if a == nil {
 		return false

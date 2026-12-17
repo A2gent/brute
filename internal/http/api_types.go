@@ -338,6 +338,7 @@ type StreamRuntimeToolEvent struct {
 	Name      string `json:"name"`
 	Index     int    `json:"index"`
 	InputJSON string `json:"input_json"`
+	StartedAt string `json:"started_at,omitempty"`
 }
 
 // StreamRuntimeCostEvent describes provider runtime cost metadata.

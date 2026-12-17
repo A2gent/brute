@@ -134,6 +134,7 @@ type StreamEvent struct {
 	ToolOutput               string
 	ToolIsError              bool
 	ToolDurationMS           *int64
+	ToolStartedAt            string
 
 	TotalCostUSD  float64
 	DurationMS    int64

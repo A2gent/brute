@@ -652,6 +652,12 @@ func (a *Agent) callLLM(ctx context.Context, sess *session.Session, request *llm
 					runtime.ToolDurationMS = &d
 				}
 			}
+			if runtime.ToolStartedAt == "" && runtime.ToolCallID != "" {
+				switch runtime.Type {
+				case llm.StreamEventToolStarted, llm.StreamEventToolUpdated, llm.StreamEventToolInputCompleted, llm.StreamEventToolCompleted:
+					runtime.ToolStartedAt = acc.toolStartedAt(runtime.ToolCallID)
+				}
+			}
 			onEvent(Event{
 				Type:       EventLLMRuntime,
 				Provenance: ev.Provenance,

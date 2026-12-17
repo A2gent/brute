@@ -48,6 +48,9 @@ func TestToolEmitterFromFixture(t *testing.T) {
 		if ev.Type == llm.StreamEventToolOutput && ev.ToolCallName == "shell" && !ev.ToolIsError {
 			shellOK = true
 		}
+		if ev.Type == llm.StreamEventToolStarted && ev.ToolInputDelta == "" {
+			t.Errorf("tool_started for %q missing input", ev.ToolCallName)
+		}
 	}
 	if counts[llm.StreamEventToolStarted] == 0 || counts[llm.StreamEventToolStarted] != counts[llm.StreamEventToolCompleted] {
 		t.Fatalf("started/completed mismatch: %v", counts)

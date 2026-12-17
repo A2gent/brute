@@ -146,3 +146,27 @@ func TestRegisterCurrentA2AAgentRequiresOwnerEmail(t *testing.T) {
 		t.Fatalf("registry should not be called when owner_email is missing")
 	}
 }
+
+func TestRegisterCurrentA2AAgentSendsItsKeyOnlyToItsOwnRegistry(t *testing.T) {
+	var authorization string
+	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authorization = r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusConflict)
+	}))
+	defer registry.Close()
+
+	for savedURL, want := range map[string]string{registry.URL + "/": "Bearer sq_agent", "https://other.example": ""} {
+		store, err := storage.NewSQLiteStore(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		server := &Server{store: store}
+		saveRegistryIntegration(t, server, savedURL, true)
+		if _, _, err := server.registerCurrentA2AAgent(context.Background(), registerCurrentA2AAgentRequest{RegistryURL: registry.URL, OwnerEmail: "owner@example.com"}); err == nil {
+			t.Fatal("expected the registry conflict to be reported")
+		}
+		if authorization != want {
+			t.Fatalf("saved registry %s: authorization = %q, want %q", savedURL, authorization, want)
+		}
+	}
+}

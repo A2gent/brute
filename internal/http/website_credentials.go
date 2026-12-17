@@ -77,9 +77,10 @@ func (s *Server) websiteCredentialsRequestAllowed(r *http.Request) bool {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
-	if !isLoopbackRemoteAddr(r.RemoteAddr) || !isLoopbackHostname(host) {
-		return false
-	}
+	return isLoopbackRemoteAddr(r.RemoteAddr) && isLoopbackHostname(host) && s.browserOriginAllowed(r)
+}
+
+func (s *Server) browserOriginAllowed(r *http.Request) bool {
 	if r.Method == http.MethodPost || r.Method == http.MethodPut {
 		mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if err != nil || mediaType != "application/json" {

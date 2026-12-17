@@ -180,6 +180,16 @@ func (s *Server) localDockerAgentRegistryDefaults() localDockerAgentRegistryDefa
 	return defaults
 }
 
+// WHY: registryURL can come from a request or YAML, and the key must only reach
+// the registry that issued it.
+func (d localDockerAgentRegistryDefaults) apiKeyFor(registryURL string) string {
+	issuer := strings.TrimRight(firstNonEmpty(d.RegistryURL, defaultLocalRegistryURL), "/")
+	if strings.TrimRight(registryURL, "/") != issuer {
+		return ""
+	}
+	return d.APIKey
+}
+
 func resolveLocalDockerAgentOwnerEmailFromRegistry(ctx context.Context, registryURL string, apiKey string) string {
 	registryURL = strings.TrimRight(strings.TrimSpace(registryURL), "/")
 	apiKey = strings.TrimSpace(apiKey)
@@ -235,7 +245,7 @@ func (s *Server) registerLocalDockerAgent(ctx context.Context, agent *LocalDocke
 		ownerEmail = strings.TrimSpace(defaults.OwnerEmail)
 	}
 	if ownerEmail == "" {
-		ownerEmail = resolveLocalDockerAgentOwnerEmailFromRegistry(ctx, registryURL, defaults.APIKey)
+		ownerEmail = resolveLocalDockerAgentOwnerEmailFromRegistry(ctx, registryURL, defaults.apiKeyFor(registryURL))
 	}
 	if ownerEmail == "" {
 		return nil, http.StatusBadRequest, fmt.Errorf("owner_email is required; configure the parent a2_registry integration, let its API key resolve /agents/me owner_email, or set registry.owner_email in YAML")
@@ -344,7 +354,7 @@ func (s *Server) registerLocalDockerAgent(ctx context.Context, agent *LocalDocke
 		SupportsVideo:      &supportsVideo,
 	}
 
-	registerResp, _, statusCode, err := postSquareAgentRegistration(ctx, registryURL, registerReq, defaults.APIKey)
+	registerResp, _, statusCode, err := postSquareAgentRegistration(ctx, registryURL, registerReq, defaults.apiKeyFor(registryURL))
 	if err != nil {
 		return nil, statusCode, err
 	}

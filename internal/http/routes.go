@@ -136,6 +136,7 @@ func (s *Server) registerSettingsRoutes(r chi.Router) {
 	r.Post("/settings/instruction-estimate", s.handleEstimateInstructionPrompt)
 	r.Get("/concurrency", s.handleGetConcurrency)
 	r.Put("/concurrency", s.handleUpdateConcurrency)
+	s.registerCloudSyncRoutes(r)
 }
 
 func (s *Server) registerLLMProxyRoutes(r chi.Router) {

@@ -87,6 +87,22 @@ func addDockerChildSessionEntry(sess *session.Session, agent *LocalDockerAgent, 
 	sess.Metadata["docker_child_sessions"] = next
 }
 
+// refreshDockerChildAPIURL points a reused child at its agent's current address.
+// WHY: a restarted agent may get another port, and Stop, recovery and live
+// activity would keep calling the old one, possibly a different agent by now.
+func refreshDockerChildAPIURL(sess *session.Session, childSessionID string, apiURL string) bool {
+	apiURL = strings.TrimRight(strings.TrimSpace(apiURL), "/")
+	entries := dockerChildSessionEntries(sess.Metadata["docker_child_sessions"])
+	for _, entry := range entries {
+		if metadataString(entry["child_session_id"]) == childSessionID && metadataString(entry["agent_api_url"]) != apiURL {
+			entry["agent_api_url"] = apiURL
+			sess.Metadata["docker_child_sessions"] = entries
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) getDockerDelegatedSession(ctx context.Context, sessionID string, includeMessages bool, includeMetadata bool) (SessionResponse, bool, error) {
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {

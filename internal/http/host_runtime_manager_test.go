@@ -41,6 +41,11 @@ func runHostAgentHelperIfRequested() {
 			"globalPrompt": os.Getenv(globalSystemPromptSettingKey),
 		})
 	})
+	status := "completed"
+	mux.HandleFunc("/set-status/{status}", func(_ nethttp.ResponseWriter, r *nethttp.Request) { status = r.PathValue("status") })
+	mux.HandleFunc("/sessions", func(w nethttp.ResponseWriter, _ *nethttp.Request) {
+		_ = json.NewEncoder(w).Encode([]map[string]string{{"status": status}})
+	})
 	_ = nethttp.ListenAndServe("127.0.0.1:"+port, mux)
 	os.Exit(1)
 }

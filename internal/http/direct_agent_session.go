@@ -131,6 +131,11 @@ func (s *Server) runDirectAgentSession(ctx context.Context, sess *session.Sessio
 			logging.Warn("Direct agent: failed to save child mapping for %s: %v", sess.ID, err)
 		}
 	}
+	if refreshDockerChildAPIURL(sess, childID, agent.APIURL) {
+		if err := s.sessionManager.Save(sess); err != nil {
+			logging.Warn("Direct agent: failed to save child address for %s: %v", sess.ID, err)
+		}
+	}
 	if workspace != nil {
 		prompt = s.rewriteDockerDelegationTask(prompt, *workspace)
 	}

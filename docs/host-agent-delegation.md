@@ -4,6 +4,11 @@ Local agent definitions can use `runtime.type: host` or `runtime.type: docker`.
 Both start on the first delegation and reuse a healthy warm runtime. Stopped
 agents are still discoverable; they do not have to run permanently.
 
+Each project gets its own instance of an agent. Starting an agent for one project
+stops its instances for other projects only when they are idle. An instance that is
+working also keeps running after its prompt, overlay or model settings change; it
+restarts with the new settings on the next turn that finds it idle.
+
 ## Discovery and scope
 
 The main system prompt and `list_agents` share the same configured-agent catalog:

@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/A2gent/brute/internal/llm"
 	"github.com/A2gent/brute/internal/logging"
 )
 
@@ -19,6 +21,8 @@ const (
 	StdioBridgeSubcommand = "mcp-stdio-bridge"
 	mcpServerName         = "a2gent"
 	registerTimeout       = 30 * time.Second
+	defaultMCPToolTimeout = 180 * time.Second
+	waitUntilToolName     = "wait_until"
 )
 
 // MCPBridgeHook returns the shared bridge JSON ({"mcpServers":{"a2gent":{url,headers}}})
@@ -49,7 +53,7 @@ func (c *Client) newMCPBridgeInvocation(ctx context.Context, agyPath string) mcp
 		logging.Warn("Antigravity MCP bridge registration failed, continuing without bridge: %v", err)
 		return inv
 	}
-	configJSON, revoke, err := c.options.MCPBridge(ctx, sessionID)
+	configJSON, revoke, err := c.options.MCPBridge(llm.WithMCPToolTimeout(ctx, c.mcpToolTimeout()), sessionID)
 	if revoke == nil {
 		revoke = func() {}
 	}
@@ -69,6 +73,44 @@ func (c *Client) newMCPBridgeInvocation(ctx context.Context, agyPath string) mcp
 	inv.env = []string{BridgeURLEnv + "=" + url, BridgeTokenEnv + "=" + token}
 	inv.revoke = revoke
 	return inv
+}
+
+func (c *Client) mcpToolTimeout() time.Duration {
+	path := c.options.MCPConfigPath
+	if path == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return defaultMCPToolTimeout
+		}
+		path = filepath.Join(home, ".gemini", "config", "mcp_config.json")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return defaultMCPToolTimeout
+	}
+	var cfg struct {
+		MCPServers map[string]struct {
+			TimeoutSeconds *float64 `json:"timeoutSeconds"`
+			Tools          map[string]struct {
+				TimeoutSeconds *float64 `json:"timeoutSeconds"`
+			} `json:"tools"`
+		} `json:"mcpServers"`
+	}
+	if json.Unmarshal(data, &cfg) != nil {
+		return defaultMCPToolTimeout
+	}
+	server := cfg.MCPServers[mcpServerName]
+	seconds := server.TimeoutSeconds
+	if tool := server.Tools[waitUntilToolName].TimeoutSeconds; tool != nil {
+		seconds = tool
+	}
+	switch {
+	case seconds == nil || *seconds == 0:
+		return defaultMCPToolTimeout
+	case *seconds < 0:
+		return 0
+	}
+	return time.Duration(*seconds * float64(time.Second))
 }
 
 func (c *Client) ensureMCPServerRegistered(ctx context.Context, agyPath string) error {

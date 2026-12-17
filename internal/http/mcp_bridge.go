@@ -18,7 +18,9 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/A2gent/brute/internal/llm"
 	"github.com/A2gent/brute/internal/llm/antigravitycli"
 	"github.com/A2gent/brute/internal/session"
 	"github.com/A2gent/brute/internal/tools"
@@ -28,7 +30,12 @@ import (
 const (
 	mcpBridgeProtocolVersion = "2024-11-05"
 	mcpBridgeMaxBodyBytes    = 4 << 20
+	mcpBridgeMinToolMargin   = 10 * time.Second
 )
+
+func mcpBridgeToolBudget(timeout time.Duration) time.Duration {
+	return timeout - max(timeout/10, mcpBridgeMinToolMargin)
+}
 
 // mcpBridgeExcludedTools keeps the CLI on its own native equivalents and
 // blocks compound calls and MCP-through-MCP. Delegation is filtered by the
@@ -53,10 +60,11 @@ func mcpBridgeToolExposed(name string) bool {
 // mcpBridgeToken binds one CLI invocation to exactly one session. cancel is
 // invoked on revoke so pending blocked calls (a held question) do not leak.
 type mcpBridgeToken struct {
-	sessionID string
-	ctx       context.Context
-	cancel    context.CancelFunc
-	relay     *mcpRelay
+	sessionID   string
+	ctx         context.Context
+	cancel      context.CancelFunc
+	relay       *mcpRelay
+	toolTimeout time.Duration
 }
 
 type mcpBridgeState struct {
@@ -137,6 +145,11 @@ func (s *Server) claudecliMCPBridgeHook(ctx context.Context, sessionID string) (
 		s.mcpBridge.tokens[token].relay = relay
 		s.mcpBridge.mu.Unlock()
 	}
+	if timeout, ok := llm.MCPToolTimeout(ctx); ok {
+		s.mcpBridge.mu.Lock()
+		s.mcpBridge.tokens[token].toolTimeout = timeout
+		s.mcpBridge.mu.Unlock()
+	}
 	cfg := map[string]interface{}{
 		"mcpServers": map[string]interface{}{
 			"a2gent": map[string]interface{}{
@@ -210,8 +223,10 @@ func (s *Server) handleMCPBridge(w http.ResponseWriter, r *http.Request) {
 	s.mcpBridge.mu.Lock()
 	relay := s.mcpBridge.tokens[token]
 	var remote *mcpRelay
+	var toolTimeout time.Duration
 	if relay != nil {
 		remote = relay.relay
+		toolTimeout = relay.toolTimeout
 	}
 	s.mcpBridge.mu.Unlock()
 	if relay == nil {
@@ -220,6 +235,9 @@ func (s *Server) handleMCPBridge(w http.ResponseWriter, r *http.Request) {
 	}
 	callCtx, cancel := context.WithCancel(tokenCtx)
 	defer cancel()
+	if toolTimeout > 0 {
+		callCtx = tools.WithCallDeadline(callCtx, time.Now().Add(mcpBridgeToolBudget(toolTimeout)))
+	}
 	// A host or Docker child forwards its own CLI bridge call here, so the CLI
 	// MCP timeout still applies and delegation must return a job ID.
 	if r.Header.Get(delegationAsyncHeader) == "1" {

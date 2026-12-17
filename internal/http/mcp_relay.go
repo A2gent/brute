@@ -20,6 +20,7 @@ import (
 	"github.com/A2gent/brute/internal/config"
 	"github.com/A2gent/brute/internal/llm"
 	"github.com/A2gent/brute/internal/llm/lmstudio"
+	"github.com/A2gent/brute/internal/tools"
 	"nhooyr.io/websocket"
 	"nhooyr.io/websocket/wsjson"
 )
@@ -42,6 +43,7 @@ type mcpRelayFrame struct {
 	Message  *mcpBridgeRPCMessage  `json:"message,omitempty"`
 	Response *mcpBridgeRPCResponse `json:"response,omitempty"`
 	Cancel   bool                  `json:"cancel,omitempty"`
+	BudgetMs int64                 `json:"budget_ms,omitempty"`
 }
 
 type mcpRelay struct {
@@ -235,7 +237,11 @@ func (relay *mcpRelay) call(ctx context.Context, msg *mcpBridgeRPCMessage) *mcpB
 	relay.pending[id] = ch
 	relay.mu.Unlock()
 	defer func() { relay.mu.Lock(); delete(relay.pending, id); relay.mu.Unlock() }()
-	if err := relay.write(mcpRelayFrame{ID: id, Message: msg}); err != nil {
+	frame := mcpRelayFrame{ID: id, Message: msg}
+	if deadline, ok := tools.CallDeadline(ctx); ok {
+		frame.BudgetMs = max(time.Until(deadline).Milliseconds(), 1)
+	}
+	if err := relay.write(frame); err != nil {
 		relay.close()
 		return failure()
 	}
@@ -325,6 +331,9 @@ func (s *Server) prepareParentMCPRelay(parentURL string) func(context.Context, *
 					return
 				}
 				callCtx, cancelCall := context.WithCancel(childCtx)
+				if frame.BudgetMs > 0 {
+					callCtx = tools.WithCallDeadline(callCtx, time.Now().Add(time.Duration(frame.BudgetMs)*time.Millisecond))
+				}
 				calls[frame.ID] = cancelCall
 				mu.Unlock()
 				go func(frame mcpRelayFrame) {

@@ -30,6 +30,7 @@ type Options struct {
 	SkipPermissions bool
 	MCPBridge       MCPBridgeHook
 	BridgeCommand   []string
+	MCPConfigPath   string
 }
 
 type Client struct {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -93,7 +94,7 @@ func (c *Client) newMCPBridgeInvocation(ctx context.Context) mcpBridgeInvocation
 		}
 		return inv
 	}
-	configJSON, revoke, err := c.options.MCPBridge(ctx, sessionID)
+	configJSON, revoke, err := c.options.MCPBridge(llm.WithMCPToolTimeout(ctx, mcpToolTimeout(c.commandEnv())), sessionID)
 	if err != nil {
 		if revoke != nil {
 			revoke()
@@ -538,6 +539,26 @@ func envHasKey(env []string, key string) bool {
 		}
 	}
 	return false
+}
+
+func mcpToolTimeout(env []string) time.Duration {
+	var timeout time.Duration
+	for _, key := range mcpTimeoutEnvKeys {
+		value := ""
+		for _, kv := range env {
+			if rest, ok := strings.CutPrefix(kv, key+"="); ok {
+				value = rest
+			}
+		}
+		ms, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
+		if err != nil || ms <= 0 {
+			continue
+		}
+		if d := time.Duration(ms) * time.Millisecond; timeout == 0 || d < timeout {
+			timeout = d
+		}
+	}
+	return timeout
 }
 
 var _ llm.Client = (*Client)(nil)

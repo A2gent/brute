@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/A2gent/brute/internal/llm"
 	"github.com/A2gent/brute/internal/logging"
 )
 
@@ -15,10 +17,11 @@ const (
 	// cursorMCPPluginName is the Cursor plugin id. Cursor namespaces plugin MCP
 	// servers as plugin-<plugin>-<server>, so the model-facing id is
 	// plugin-a2gent-bridge-a2gent when the server key is "a2gent".
-	cursorMCPPluginName = "a2gent-bridge"
-	cursorMCPPluginID   = "plugin-a2gent-bridge-a2gent"
-	cursorMCPToolNote   = "A2gent tools that have no Cursor native equivalent (question, tasks, suggest_session, suggest_git_commit, session_task_progress, and configured integrations) are exposed by the MCP server a2gent, plugin id plugin-a2gent-bridge-a2gent. Discover them with Cursor's MCP tool listing and call them through Cursor's MCP interface."
-	cursorMCPOnlyPrompt = "You are running Cursor Agent CLI for an isolated A2gent child. Do not use Cursor's native file, shell, or web tools. Use only tools from the A2gent MCP server plugin-a2gent-bridge-a2gent for all operations; those tools execute inside the child container. Return the final result to A2gent."
+	cursorMCPPluginName  = "a2gent-bridge"
+	cursorMCPPluginID    = "plugin-a2gent-bridge-a2gent"
+	cursorMCPToolNote    = "A2gent tools that have no Cursor native equivalent (question, tasks, suggest_session, suggest_git_commit, session_task_progress, and configured integrations) are exposed by the MCP server a2gent, plugin id plugin-a2gent-bridge-a2gent. Discover them with Cursor's MCP tool listing and call them through Cursor's MCP interface."
+	cursorMCPOnlyPrompt  = "You are running Cursor Agent CLI for an isolated A2gent child. Do not use Cursor's native file, shell, or web tools. Use only tools from the A2gent MCP server plugin-a2gent-bridge-a2gent for all operations; those tools execute inside the child container. Return the final result to A2gent."
+	cursorMCPToolTimeout = 60 * time.Second
 )
 
 // MCPBridgeHook builds the per-invocation MCP bridge configuration for a
@@ -50,7 +53,7 @@ func (c *Client) newMCPBridgeInvocation(ctx context.Context) (mcpBridgeInvocatio
 		}
 		return inv, nil
 	}
-	configJSON, revoke, err := c.options.MCPBridge(ctx, sessionID)
+	configJSON, revoke, err := c.options.MCPBridge(llm.WithMCPToolTimeout(ctx, cursorMCPToolTimeout), sessionID)
 	if err != nil || strings.TrimSpace(configJSON) == "" {
 		if revoke != nil {
 			revoke()

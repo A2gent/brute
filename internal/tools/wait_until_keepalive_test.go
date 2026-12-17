@@ -41,7 +41,7 @@ func TestWaitUntilSplitsLongWaitToKeepCacheWarm(t *testing.T) {
 			full := map[string]interface{}{"command": "echo not yet; exit 1", "interval_seconds": 1, "timeout_seconds": 1}
 			start := time.Now()
 			result := runWaitUntil(t, ctx, t.TempDir(), full)
-			if result.Success || !strings.HasPrefix(result.Output, "timeout after") || result.Metadata["status"] != nil {
+			if !result.Success || !strings.HasPrefix(result.Output, "condition not met yet after") || result.Metadata["status"] != waitUntilNotMetStatus {
 				t.Fatalf("result = %+v", result)
 			}
 			if elapsed := time.Since(start); elapsed < time.Second {

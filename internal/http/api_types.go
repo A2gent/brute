@@ -315,6 +315,7 @@ type StreamToolResultEvent struct {
 	Name       string `json:"name"`
 	Content    string `json:"content"`
 	IsError    bool   `json:"is_error"`
+	DurationMs *int64 `json:"duration_ms,omitempty"`
 }
 
 type StreamProviderEvent struct {

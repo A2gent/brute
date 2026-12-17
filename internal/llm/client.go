@@ -133,6 +133,7 @@ type StreamEvent struct {
 	ToolCallThoughtSignature string
 	ToolOutput               string
 	ToolIsError              bool
+	ToolDurationMS           *int64
 
 	TotalCostUSD  float64
 	DurationMS    int64

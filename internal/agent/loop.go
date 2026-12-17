@@ -647,6 +647,11 @@ func (a *Agent) callLLM(ctx context.Context, sess *session.Session, request *llm
 		}
 		if isLLMRuntimeForwardEvent(ev) {
 			runtime := ev
+			if runtime.Type == llm.StreamEventToolOutput && runtime.ToolDurationMS == nil {
+				if d, ok := acc.toolDurationMS(runtime.ToolCallID); ok {
+					runtime.ToolDurationMS = &d
+				}
+			}
 			onEvent(Event{
 				Type:       EventLLMRuntime,
 				Provenance: ev.Provenance,

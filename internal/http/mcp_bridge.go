@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/A2gent/brute/internal/llm/antigravitycli"
 	"github.com/A2gent/brute/internal/session"
 	"github.com/A2gent/brute/internal/tools"
 	"github.com/go-chi/chi/v5"
@@ -402,6 +403,7 @@ func (s *Server) mcpBridgeCallToolResult(tokenCtx context.Context, sess *session
 	if len(call.Arguments) == 0 {
 		call.Arguments = json.RawMessage("{}")
 	}
+	antigravitycli.RecordBridgeCall(sess.ID, name, call.Arguments)
 
 	workDir := s.resolveSessionWorkDir(sess)
 	if scoped, _ := tokenCtx.Value(parentAgentToolsScopeKey{}).(bool); scoped {

@@ -175,6 +175,7 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 	}
 
 	state := newStreamState(onEvent)
+	state.sessionID, _ = ctx.Value("session_id").(string)
 	scanner := bufio.NewScanner(stdoutPipe)
 	scanner.Buffer(make([]byte, 0, 64*1024), defaultMaxOutputBytes)
 	for scanner.Scan() {
@@ -220,10 +221,17 @@ type streamState struct {
 	tools      map[int]int
 	toolInputs map[int]string
 	plainLines []string
+	sessionID  string
+	restored   map[int]string
 }
 
 func newStreamState(onEvent func(llm.StreamEvent) error) *streamState {
-	return &streamState{emit: onEvent, tools: map[int]int{}, toolInputs: map[int]string{}}
+	return &streamState{
+		emit:       onEvent,
+		tools:      map[int]int{},
+		toolInputs: map[int]string{},
+		restored:   map[int]string{},
+	}
 }
 
 func (s *streamState) send(event llm.StreamEvent) error {
@@ -286,6 +294,17 @@ func (s *streamState) handleTool(step *stepUpdate) error {
 		input = string(step.ToolInfo.Parameters)
 	}
 	name, input = unwrapAntigravityMCPTool(name, input)
+	if step.State == "DONE" || step.State == "ERROR" {
+		if input == "" {
+			input = s.toolInputs[step.StepIndex]
+		}
+		if cached, ok := s.restored[step.StepIndex]; ok {
+			input = cached
+		} else if full := restoreTruncatedInput(s.sessionID, name, input); full != input {
+			input = full
+			s.restored[step.StepIndex] = full
+		}
+	}
 	id := fmt.Sprintf("agy_step_%d", step.StepIndex)
 	index, started := s.tools[step.StepIndex]
 	if !started {
@@ -303,9 +322,6 @@ func (s *streamState) handleTool(step *stepUpdate) error {
 	}
 	if step.State != "DONE" && step.State != "ERROR" {
 		return nil
-	}
-	if input == "" {
-		input = s.toolInputs[step.StepIndex]
 	}
 	output, isErr := "", step.State == "ERROR"
 	if step.ToolInfo != nil {

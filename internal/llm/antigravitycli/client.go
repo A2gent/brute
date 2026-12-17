@@ -324,9 +324,6 @@ func (s *streamState) handleTool(step *stepUpdate) error {
 	if step.State != "DONE" && step.State != "ERROR" {
 		return nil
 	}
-	if input == "" {
-		input = s.toolInputs[step.StepIndex]
-	}
 	output, isErr := "", step.State == "ERROR"
 	if step.ToolInfo != nil {
 		output = step.ToolInfo.Output

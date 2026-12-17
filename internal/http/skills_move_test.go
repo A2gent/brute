@@ -15,34 +15,48 @@ import (
 	"github.com/A2gent/brute/internal/storage"
 )
 
-func TestHandleMoveSkill(t *testing.T) {
+type fakeDirectorAgent struct {
+	server         *Server
+	skillsFolder   string
+	agentDir       string
+	containerState string
+	removed        int
+}
+
+func newFakeDirectorAgent(t *testing.T) *fakeDirectorAgent {
+	t.Helper()
 	server, store := newUnifiedAgentsTestServer(t)
+	root := t.TempDir()
+	fake := &fakeDirectorAgent{server: server, skillsFolder: root, agentDir: filepath.Join(root, "agents", "director"), containerState: "exited"}
 	oldRunCommand := runCommand
 	t.Cleanup(func() { runCommand = oldRunCommand })
-	containerState, removed := "exited", 0
 	runCommand = func(_ context.Context, _ string, args ...string) (string, error) {
 		switch args[0] {
 		case "ps":
 			raw, err := json.Marshal(dockerPSRow{
-				ID: "director-id", Image: "a2gent-brute:latest", State: containerState, Names: "agent-director",
+				ID: "director-id", Image: "a2gent-brute:latest", State: fake.containerState, Names: "agent-director",
 				Labels: localAgentManagerLabelKey + "=" + localAgentManagerLabelValue + "," + dockerRuntimeAgentDefLabelKey + "=director",
 			})
 			return string(raw), err
 		case "rm":
-			removed++
+			fake.removed++
 		}
 		return "", nil
 	}
-	root := t.TempDir()
-	agentDir := filepath.Join(root, "agents", "director")
 	if err := store.SaveSettings(map[string]string{skillsFolderSettingKey: root}); err != nil {
 		t.Fatal(err)
 	}
-	yaml := "version: \"1\"\nagent:\n  id: director\n  name: Director\nruntime:\n  type: host\nlocal:\n  definition_dir: " + agentDir + "\n"
-	writeHTTPTestFile(t, filepath.Join(agentDir, "agent.yaml"), yaml)
+	yaml := "version: \"1\"\nagent:\n  id: director\n  name: Director\nruntime:\n  type: host\nlocal:\n  definition_dir: " + fake.agentDir + "\n"
+	writeHTTPTestFile(t, filepath.Join(fake.agentDir, "agent.yaml"), yaml)
 	if err := store.SaveAgentDefinition(&storage.AgentDefinitionRecord{ID: "director", Name: "Director", Runtime: agentdef.RuntimeHost, DefinitionYAML: yaml}); err != nil {
 		t.Fatal(err)
 	}
+	return fake
+}
+
+func TestHandleMoveSkill(t *testing.T) {
+	director := newFakeDirectorAgent(t)
+	server, root, agentDir := director.server, director.skillsFolder, director.agentDir
 	packaged := filepath.Join(root, "wayfinder", "SKILL.md")
 	flat := filepath.Join(root, "notes.md")
 	nested := filepath.Join(root, "vendor", "docs", "README.md")
@@ -67,14 +81,14 @@ func TestHandleMoveSkill(t *testing.T) {
 	expect(move(packaged, "missing"), http.StatusNotFound)
 	expect(move(nested, "director"), http.StatusBadRequest)
 	expect(move(packaged, "director"), http.StatusOK)
-	if removed != 1 {
-		t.Fatalf("stopped container with the old prompt was removed %d times, want 1", removed)
+	if director.removed != 1 {
+		t.Fatalf("stopped container with the old prompt was removed %d times, want 1", director.removed)
 	}
-	containerState = "running"
+	director.containerState = "running"
 	rec := move(flat, "director")
 	expect(rec, http.StatusOK)
-	if removed != 1 || !strings.Contains(rec.Body.String(), `"agent_busy":true`) {
-		t.Fatalf("busy agent must keep running: removed = %d, body = %s", removed, rec.Body.String())
+	if director.removed != 1 || !strings.Contains(rec.Body.String(), `"agent_busy":true`) {
+		t.Fatalf("busy agent must keep running: removed = %d, body = %s", director.removed, rec.Body.String())
 	}
 
 	for _, path := range []string{"wayfinder/SKILL.md", "wayfinder/agents/openai.yaml", "notes.md"} {

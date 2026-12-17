@@ -395,6 +395,7 @@ type RegistrySkill struct {
 	Name        string            `json:"name"`
 	Description string            `json:"description"`
 	Author      string            `json:"author"`
+	OwnerHandle string            `json:"owner_handle,omitempty"`
 	Version     string            `json:"version"`
 	Downloads   int               `json:"downloads"`
 	Rating      float64           `json:"rating"`
@@ -421,16 +422,21 @@ type SkillSearchResponse struct {
 
 // SkillInstallRequest represents an install request
 type SkillInstallRequest struct {
-	SkillID  string `json:"skill_id"`
-	Provider string `json:"provider"`
+	SkillID     string `json:"skill_id"`
+	OwnerHandle string `json:"owner_handle"`
+	Provider    string `json:"provider"`
+	AgentID     string `json:"agent_id"`
 }
 
 // SkillInstallResponse represents install result
 type SkillInstallResponse struct {
-	Success bool   `json:"success"`
-	Message string `json:"message"`
-	Name    string `json:"name"`
-	Path    string `json:"path"`
+	Success   bool                    `json:"success"`
+	Message   string                  `json:"message"`
+	Name      string                  `json:"name"`
+	Path      string                  `json:"path"`
+	Installed []skills.InstalledSkill `json:"installed"`
+	Skipped   []string                `json:"skipped"`
+	AgentBusy bool                    `json:"agent_busy"`
 }
 
 func resolveSkillRegistryProvider(provider string) (string, error) {
@@ -490,7 +496,7 @@ func (s *Server) handleSearchRegistry(w http.ResponseWriter, r *http.Request) {
 		sort = "installsCurrent" // Default to most installed
 	}
 
-	client := skills.NewRegistryClient("")
+	client := skills.NewRegistryClient(s.clawhubURL)
 	var resultSkills []RegistrySkill
 
 	if provider == skills.ProviderSkillsSh {
@@ -511,6 +517,7 @@ func (s *Server) handleSearchRegistry(w http.ResponseWriter, r *http.Request) {
 		for i, result := range searchResp.Results {
 			resultSkills[i] = RegistrySkill{
 				ID:          result.Slug,
+				OwnerHandle: result.OwnerHandle,
 				Name:        result.DisplayName,
 				Description: result.Summary,
 				Version:     result.Version,
@@ -538,6 +545,7 @@ func (s *Server) handleSearchRegistry(w http.ResponseWriter, r *http.Request) {
 
 			resultSkills[i] = RegistrySkill{
 				ID:          item.Slug,
+				OwnerHandle: item.OwnerHandle,
 				Name:        item.DisplayName,
 				Description: item.Summary,
 				Version:     version,
@@ -574,32 +582,23 @@ func (s *Server) handleInstallSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Get skills folder from settings
-	settings, err := s.store.GetSettings()
+	agentID, resolvedFolder, status, err := s.skillInstallTarget(req.AgentID)
 	if err != nil {
-		s.errorResponse(w, http.StatusInternalServerError, "Failed to get settings")
+		s.errorResponse(w, status, err.Error())
 		return
 	}
 
-	folder := s.getSkillsFolder(settings)
-	if folder == "" {
-		s.errorResponse(w, http.StatusBadRequest, "Skills folder is not configured")
-		return
-	}
-
-	resolvedFolder, err := filepath.Abs(folder)
-	if err != nil {
-		s.errorResponse(w, http.StatusBadRequest, "Invalid skills folder path")
-		return
-	}
-
-	installedPath := filepath.Join(resolvedFolder, req.SkillID)
+	var result skills.InstallResult
 	if provider == skills.ProviderSkillsSh {
-		installedPath, err = skills.InstallSkillsSh(req.SkillID, resolvedFolder, func(repositoryURL, folder string) error {
+		result, err = skills.InstallSkillsSh(req.SkillID, resolvedFolder, func(repositoryURL, folder string) error {
 			return cloneRepository(r, repositoryURL, folder, "--depth=1", "-c", "core.symlinks=false")
 		})
 	} else {
-		_, err = skills.InstallSkill("", req.SkillID, resolvedFolder)
+		result, err = skills.InstallSkill(s.clawhubURL, req.SkillID, req.OwnerHandle, resolvedFolder)
+	}
+	if errors.Is(err, skills.ErrAlreadyInstalled) {
+		s.errorResponse(w, http.StatusConflict, fmt.Sprintf("Skill '%s' is already installed", req.SkillID))
+		return
 	}
 	if err != nil {
 		s.errorResponse(w, http.StatusInternalServerError, fmt.Sprintf("Failed to install skill: %v", err))
@@ -607,11 +606,33 @@ func (s *Server) handleInstallSkill(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.jsonResponse(w, http.StatusOK, SkillInstallResponse{
-		Success: true,
-		Message: fmt.Sprintf("Skill '%s' installed successfully", req.SkillID),
-		Name:    req.SkillID,
-		Path:    installedPath,
+		Success:   true,
+		Message:   fmt.Sprintf("Skill '%s' installed successfully", req.SkillID),
+		Name:      req.SkillID,
+		Path:      result.Path,
+		Installed: result.Installed,
+		Skipped:   result.Skipped,
+		AgentBusy: agentID != "" && s.refreshAgentSkills(r.Context(), agentID),
 	})
+}
+
+func (s *Server) skillInstallTarget(requestedAgentID string) (agentID, folder string, errorStatus int, err error) {
+	if strings.TrimSpace(requestedAgentID) != "" {
+		return s.agentSkillsFolder(requestedAgentID)
+	}
+	settings, err := s.store.GetSettings()
+	if err != nil {
+		return "", "", http.StatusInternalServerError, errors.New("Failed to get settings")
+	}
+	configured := s.getSkillsFolder(settings)
+	if configured == "" {
+		return "", "", http.StatusBadRequest, errors.New("Skills folder is not configured")
+	}
+	folder, err = filepath.Abs(configured)
+	if err != nil {
+		return "", "", http.StatusBadRequest, errors.New("Invalid skills folder path")
+	}
+	return "", folder, 0, nil
 }
 
 // handleDeleteSkill deletes a skill from the skills folder

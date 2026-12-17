@@ -820,6 +820,7 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 	}
 	if !includeMessages {
 		resp.Messages = nil
+		resp.InitialUserMessage = nil
 		resp.SystemPromptSnapshot = nil
 	}
 	if !includeMetadata {

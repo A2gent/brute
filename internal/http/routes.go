@@ -372,6 +372,7 @@ func (s *Server) registerSessionRoutes(r chi.Router) {
 		r.Post("/{sessionID}/inject", s.handleInjectSessionMessage)
 		r.Get("/{sessionID}/queue", s.handleListPendingMessages)
 		r.Post("/{sessionID}/queue", s.handleQueuePendingMessage)
+		r.Patch("/{sessionID}/queue/{messageID}", s.handleUpdatePendingMessage)
 		r.Delete("/{sessionID}/queue/{messageID}", s.handleDeletePendingMessage)
 		r.Post("/{sessionID}/run-mode", s.handleOverrideSessionRunMode)
 		r.Post("/{sessionID}/queue/{messageID}/steer", s.handleSteerPendingMessage)

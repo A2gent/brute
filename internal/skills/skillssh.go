@@ -10,11 +10,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
-
-	"gopkg.in/yaml.v2"
 )
 
 const (
@@ -23,8 +20,6 @@ const (
 
 	skillsShMaxResponseBytes = 8 << 20
 )
-
-var skillsShSegment = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
 
 type SkillsShSkill struct {
 	Source   string `json:"source"`
@@ -77,117 +72,58 @@ func (c *SkillsShClient) fetchSkills(path string, limit int) ([]SkillsShSkill, e
 		if len(installable) == limit {
 			break
 		}
-		if _, err := parseSkillsShID(skill.ID()); err == nil {
+		if segments, err := parseSkillsShID(skill.ID()); err == nil && len(segments) == 3 {
 			installable = append(installable, skill)
 		}
 	}
 	return installable, nil
 }
 
-// InstallSkillsSh copies a skill from its GitHub repository. The skills.sh download API
+// InstallSkillsSh copies skills from their GitHub repository. The skills.sh download API
 // is not used because it silently drops binary files and truncates large skills.
-func InstallSkillsSh(id, targetDir string, clone func(repositoryURL, folder string) error) (string, error) {
+func InstallSkillsSh(id, targetDir string, clone func(repositoryURL, folder string) error) (InstallResult, error) {
 	segments, err := parseSkillsShID(id)
 	if err != nil {
-		return "", err
+		return InstallResult{}, err
 	}
-	repository, skillID := segments[0]+"/"+segments[1], segments[2]
-
-	// The skills folder may also hold unrelated data, so never write into an existing directory.
-	skillDir := filepath.Join(targetDir, skillID)
-	if _, err := os.Lstat(skillDir); err == nil {
-		return "", fmt.Errorf("%q already exists in the skills folder, delete it first", skillID)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return "", fmt.Errorf("failed to check skill directory: %w", err)
-	}
-
-	if err := os.MkdirAll(targetDir, 0755); err != nil {
-		return "", fmt.Errorf("failed to create skills folder: %w", err)
-	}
-	stagingDir, err := os.MkdirTemp(targetDir, ".skill-install-")
-	if err != nil {
-		return "", fmt.Errorf("failed to create staging directory: %w", err)
-	}
-	defer os.RemoveAll(stagingDir)
-
-	repoDir := filepath.Join(stagingDir, "repo")
-	if err := clone("https://github.com/"+repository, repoDir); err != nil {
-		return "", fmt.Errorf("github.com/%s is unavailable: %w", repository, err)
-	}
-	if err := os.RemoveAll(filepath.Join(repoDir, ".git")); err != nil {
-		return "", fmt.Errorf("failed to clean up repository: %w", err)
-	}
-	sourceDir, err := findSkillDir(repoDir, skillID)
-	if err != nil {
-		return "", err
-	}
-	if sourceDir == "" {
-		return "", fmt.Errorf("skill %q no longer exists in github.com/%s", skillID, repository)
-	}
-	if err := rejectLFSPointers(sourceDir); err != nil {
-		return "", err
-	}
-	if err := os.Rename(sourceDir, skillDir); err != nil {
-		return "", fmt.Errorf("failed to move skill into place: %w", err)
-	}
-	return skillDir, nil
-}
-
-// findSkillDir matches by declared name first, as folder names may differ from it.
-// Repositories often ship copies adapted for several agents, so the generic ones win.
-func findSkillDir(repoDir, skillID string) (string, error) {
-	var byName, byFolder string
-	better := func(dir, current string) bool {
-		if current == "" {
-			return true
+	repository, skillID := segments[0]+"/"+segments[1], ""
+	if len(segments) == 3 {
+		skillID = segments[2]
+		if _, err := isSkillInstalled(targetDir, skillID); err != nil {
+			return InstallResult{}, err
 		}
-		rank, currentRank := skillLocationRank(repoDir, dir), skillLocationRank(repoDir, current)
-		return rank < currentRank || (rank == currentRank && len(dir) < len(current))
 	}
-	err := filepath.WalkDir(repoDir, func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
+
+	result, err := installSkills(targetDir, func(sourceDir string) ([]skillSource, error) {
+		repoDir := filepath.Join(sourceDir, segments[1])
+		if err := clone("https://github.com/"+repository, repoDir); err != nil {
+			return nil, fmt.Errorf("github.com/%s is unavailable: %w", repository, err)
 		}
-		if entry.Name() != "SKILL.md" || !entry.Type().IsRegular() {
-			return nil
+		if err := os.RemoveAll(filepath.Join(repoDir, ".git")); err != nil {
+			return nil, fmt.Errorf("failed to clean up repository: %w", err)
 		}
-		content, err := os.ReadFile(path)
+		repo, err := scanSkillRepo(repoDir)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		var manifest struct {
-			Name string `yaml:"name"`
+		var sources []skillSource
+		if skillID == "" {
+			sources, err = repo.collection()
+		} else {
+			sources, err = repo.withDependencies(skillID)
 		}
-		if hasFrontmatter(content) {
-			frontmatter, _ := extractFrontmatter(content)
-			_ = yaml.Unmarshal(frontmatter, &manifest)
+		if err != nil {
+			return nil, fmt.Errorf("github.com/%s: %w", repository, err)
 		}
-
-		dir := filepath.Dir(path)
-		if strings.EqualFold(strings.Join(strings.Fields(manifest.Name), "-"), skillID) && better(dir, byName) {
-			byName = dir
+		for _, source := range sources {
+			if err := rejectLFSPointers(source.dir); err != nil {
+				return nil, err
+			}
 		}
-		if strings.EqualFold(filepath.Base(dir), skillID) && better(dir, byFolder) {
-			byFolder = dir
-		}
-		return nil
+		return sources, nil
 	})
-	if err != nil {
-		return "", fmt.Errorf("failed to scan repository: %w", err)
-	}
-	if byName != "" {
-		return byName, nil
-	}
-	return byFolder, nil
-}
-
-func skillLocationRank(repoDir, dir string) int {
-	for rank, location := range []string{"skills", filepath.Join(".agents", "skills")} {
-		if strings.HasPrefix(dir, filepath.Join(repoDir, location)+string(filepath.Separator)) {
-			return rank
-		}
-	}
-	return 2
+	result.Path = filepath.Join(targetDir, skillID)
+	return result, err
 }
 
 // Without git-lfs a clone holds small text pointers instead of the real files.
@@ -235,13 +171,15 @@ func (c *SkillsShClient) getJSON(path string, target any) error {
 	return nil
 }
 
+// parseSkillsShID splits owner/repo/skill or owner/repo. GitHub owners have no dots,
+// unlike the plain domains that skills.sh also uses as a source.
 func parseSkillsShID(id string) ([]string, error) {
 	segments := strings.Split(id, "/")
-	if len(segments) != 3 {
-		return nil, fmt.Errorf("invalid skills.sh skill id %q, expected owner/repo/skill", id)
+	if len(segments) != 2 && len(segments) != 3 {
+		return nil, fmt.Errorf("invalid skills.sh skill id %q, expected owner/repo/skill or owner/repo", id)
 	}
-	for _, segment := range segments {
-		if !skillsShSegment.MatchString(segment) {
+	for i, segment := range segments {
+		if !safePathSegment.MatchString(segment) || (i == 0 && strings.Contains(segment, ".")) {
 			return nil, fmt.Errorf("invalid skills.sh skill id %q", id)
 		}
 	}

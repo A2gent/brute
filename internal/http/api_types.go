@@ -114,6 +114,7 @@ type SessionResponse struct {
 	UpdatedAt              time.Time                    `json:"updated_at"`
 	ArchivedAt             *time.Time                   `json:"archived_at,omitempty"`
 	Messages               []MessageResponse            `json:"messages"`
+	InitialUserMessage     *MessageResponse             `json:"initial_user_message"`
 	MessagePage            *MessagePagePayload          `json:"message_page,omitempty"`
 	SystemPromptSnapshot   *SystemPromptSnapshotPayload `json:"system_prompt_snapshot,omitempty"`
 	Metadata               map[string]interface{}       `json:"metadata,omitempty"`

@@ -17,7 +17,7 @@ import (
 
 var ErrTransitionPaused = errors.New("provider transition paused")
 
-const transitionContinuationPrompt = "Continue the task from the summary; do not repeat completed tools."
+const transitionContinuationPrompt = session.TransitionContinuationPrompt
 
 func cloneTransitionSession(sess *session.Session) *session.Session {
 	data, _ := json.Marshal(sess)
@@ -315,7 +315,7 @@ func (a *Agent) activateTransitionSummary(sess *session.Session, summary, id str
 	}
 	sess.AddAssistantMessageWithMetadata(summary, nil, map[string]interface{}{messageMetadataCompaction: true, "provider_transition_id": id})
 	if len(earlier) > 0 {
-		sess.AddUserMessageWithImages("Original images attached earlier in this conversation.", earlier)
+		sess.AddUserMessageWithImages(session.TransitionEarlierImagesMessage, earlier)
 	}
 	for _, msg := range pending {
 		msg.ID = ""

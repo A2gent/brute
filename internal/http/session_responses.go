@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/A2gent/brute/internal/config"
+	"github.com/A2gent/brute/internal/logging"
 	"github.com/A2gent/brute/internal/session"
 )
 
@@ -122,6 +123,7 @@ func (s *Server) sessionToResponse(sess *session.Session) SessionResponse {
 		UpdatedAt:              sess.UpdatedAt,
 		ArchivedAt:             sessionArchivedAt(sess),
 		Messages:               s.messagesToResponse(sess.Messages),
+		InitialUserMessage:     s.initialUserMessageToResponse(sess),
 		SystemPromptSnapshot:   snapshotPayload,
 		Metadata:               sess.Metadata,
 		A2AOutbound:            isOutbound,
@@ -130,6 +132,19 @@ func (s *Server) sessionToResponse(sess *session.Session) SessionResponse {
 		Worktree:               worktree,
 		MainFolder:             mainFolder,
 	}
+}
+
+func (s *Server) initialUserMessageToResponse(sess *session.Session) *MessageResponse {
+	msg, err := s.sessionManager.InitialUserMessage(sess)
+	if err != nil {
+		logging.Warn("Failed to load initial user message for session %s: %v", sess.ID, err)
+		return nil
+	}
+	if msg == nil {
+		return nil
+	}
+	resp := s.messageToResponse(*msg)
+	return &resp
 }
 
 func (s *Server) messagesToResponse(messages []session.Message) []MessageResponse {

@@ -1,13 +1,16 @@
 package http
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/A2gent/brute/internal/storage"
@@ -164,5 +167,69 @@ func TestResolveSkillRegistryProvider(t *testing.T) {
 	}
 	if _, err := resolveSkillRegistryProvider("npm"); err == nil {
 		t.Error("expected an error for an unknown provider")
+	}
+}
+
+func skillArchive(t *testing.T) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	archive := zip.NewWriter(&buffer)
+	manifest, err := archive.Create("SKILL.md")
+	if err == nil {
+		_, err = manifest.Write([]byte("# Vetter"))
+	}
+	if err := errors.Join(err, archive.Close()); err != nil {
+		t.Error(err)
+	}
+	return buffer.Bytes()
+}
+
+func TestClawhubOwnerTravelsFromSearchToDownload(t *testing.T) {
+	clawhub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		item := `[{"slug":"skill-vetter","ownerHandle":"acme","displayName":"Skill Vetter"}]`
+		switch r.URL.Path {
+		case "/api/v1/skills":
+			_, _ = w.Write([]byte(`{"items":` + item + `}`))
+		case "/api/v1/search":
+			_, _ = w.Write([]byte(`{"results":` + item + `}`))
+		case "/api/v1/download":
+			if r.URL.Query().Get("ownerHandle") != "acme" {
+				http.Error(w, "Ambiguous skill slug", http.StatusConflict)
+				return
+			}
+			_, _ = w.Write(skillArchive(t))
+		}
+	}))
+	t.Cleanup(clawhub.Close)
+
+	root := t.TempDir()
+	server := newSkillsTestServer(t, root)
+	server.clawhubURL = clawhub.URL
+
+	for _, query := range []string{"", "&q=vetter"} {
+		rec := httptest.NewRecorder()
+		server.handleSearchRegistry(rec, httptest.NewRequest(http.MethodGet, "/skills/registry/search?provider=clawhub"+query, nil))
+		var found SkillSearchResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &found); err != nil || len(found.Skills) != 1 || found.Skills[0].OwnerHandle != "acme" {
+			t.Fatalf("query %q: owner is missing: %s", query, rec.Body.String())
+		}
+	}
+
+	install := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		server.handleInstallSkill(rec, httptest.NewRequest(http.MethodPost, "/skills/registry/install", strings.NewReader(body)))
+		return rec
+	}
+	if rec := install(`{"provider":"clawhub","skill_id":"skill-vetter"}`); rec.Code == http.StatusOK || !strings.Contains(rec.Body.String(), "Ambiguous") {
+		t.Fatalf("expected an ambiguity error, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec := install(`{"provider":"clawhub","skill_id":"skill-vetter","owner_handle":"acme"}`)
+	var installed SkillInstallResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &installed); err != nil || installed.Path != filepath.Join(root, "skill-vetter") {
+		t.Fatalf("unexpected install response: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(installed.Path, "SKILL.md")); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -375,7 +375,8 @@ func (s *Server) resolveExternalMarkdownSkillsSection(settings map[string]string
 	}
 
 	if len(onDemandSkills) > 0 {
-		builder.WriteString("Available skills (use Read tool to load):\n\n")
+		builder.WriteString("Available skills (use Read tool to load):\n")
+		builder.WriteString("When a skill says to call the Skill tool with a name, Read the file listed here for that name instead.\n\n")
 		for _, skill := range onDemandSkills {
 			var line string
 			if skill.Description != "" {

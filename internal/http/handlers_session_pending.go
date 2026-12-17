@@ -89,6 +89,54 @@ func (s *Server) handleQueuePendingMessage(w http.ResponseWriter, r *http.Reques
 	s.jsonResponse(w, http.StatusOK, map[string]interface{}{"status": "ok", "messages": pending})
 }
 
+func (s *Server) handleUpdatePendingMessage(w http.ResponseWriter, r *http.Request) {
+	sessionID := chi.URLParam(r, "sessionID")
+	messageID := chi.URLParam(r, "messageID")
+	if _, err := s.sessionManager.Get(sessionID); err != nil {
+		if s.proxyDockerDelegatedSubresource(w, r, sessionID, "/queue/"+messageID) {
+			return
+		}
+		s.errorResponse(w, http.StatusNotFound, "Session not found: "+err.Error())
+		return
+	}
+
+	var req struct {
+		Message string `json:"message"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		s.errorResponse(w, http.StatusBadRequest, "Invalid request body: "+err.Error())
+		return
+	}
+
+	if strings.TrimSpace(req.Message) == "" {
+		hasImages := false
+		if list, err := s.sessionManager.ListPendingMessages(sessionID); err == nil {
+			for _, msg := range list {
+				if msg.ID == messageID && len(msg.Images) > 0 {
+					hasImages = true
+					break
+				}
+			}
+		}
+		if !hasImages {
+			s.errorResponse(w, http.StatusBadRequest, "Message cannot be empty")
+			return
+		}
+	}
+
+	updated, err := s.sessionManager.UpdatePendingMessage(sessionID, messageID, req.Message)
+	if err != nil {
+		s.errorResponse(w, http.StatusInternalServerError, "Failed to update queued message: "+err.Error())
+		return
+	}
+	if !updated {
+		s.errorResponse(w, http.StatusNotFound, "Queued message not found (it may have already been delivered)")
+		return
+	}
+	pending := s.publishPendingMessages(sessionID)
+	s.jsonResponse(w, http.StatusOK, map[string]interface{}{"status": "ok", "messages": pending})
+}
+
 func (s *Server) handleDeletePendingMessage(w http.ResponseWriter, r *http.Request) {
 	sessionID := chi.URLParam(r, "sessionID")
 	messageID := chi.URLParam(r, "messageID")

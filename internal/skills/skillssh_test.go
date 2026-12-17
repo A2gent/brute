@@ -43,6 +43,7 @@ func TestSkillsShListKeepsOnlyInstallableSkills(t *testing.T) {
 	client := newSkillsShTestClient(t, map[string]string{
 		"/api/skills/all-time/0": `{"skills":[
 			{"source":"open.feishu.cn","skillId":"lark-doc","name":"lark-doc","installs":9},
+			{"source":"localhost","skillId":"two-segments","name":"two-segments","installs":9},
 			{"source":"acme/tools","skillId":"pdf","name":"pdf","installs":8},
 			{"source":"acme/tools","skillId":"csv","name":"csv","installs":7}]}`,
 		"/api/skills/trending/0": `{"skills":[{"source":"acme/tools","skillId":"hot","name":"hot","installs":1}]}`,
@@ -99,7 +100,7 @@ func fakeClone(t *testing.T, files map[string]string) func(string, string) error
 
 func TestInstallSkillsShCopiesWholeSkillFolder(t *testing.T) {
 	dir := t.TempDir()
-	path, err := InstallSkillsSh("acme/tools/pdf", dir, fakeClone(t, map[string]string{
+	result, err := InstallSkillsSh("acme/tools/pdf", dir, fakeClone(t, map[string]string{
 		".git/config":                         "x",
 		"README.md":                           "x",
 		".claude/plugins/skills/pdf/SKILL.md": "---\nname: pdf\n---\ncopy",
@@ -110,6 +111,7 @@ func TestInstallSkillsShCopiesWholeSkillFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	path := result.Path
 	if path != filepath.Join(dir, "pdf") || !IsPackagedSkillManifest(dir, filepath.Join(path, "SKILL.md")) {
 		t.Fatalf("installed skill is not discoverable: %s", path)
 	}
@@ -129,14 +131,14 @@ func TestInstallSkillsShFallsBackToFolderName(t *testing.T) {
 
 func TestInstallSkillsShPrefersGenericCopy(t *testing.T) {
 	dir := t.TempDir()
-	path, err := InstallSkillsSh("acme/tools/pdf", dir, fakeClone(t, map[string]string{
+	result, err := InstallSkillsSh("acme/tools/pdf", dir, fakeClone(t, map[string]string{
 		".pi/skills/pdf/SKILL.md":     "---\nname: pdf\n---\npi",
 		".agents/skills/pdf/SKILL.md": "---\nname: pdf\n---\ngeneric",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if content, _ := os.ReadFile(filepath.Join(path, "SKILL.md")); !strings.Contains(string(content), "generic") {
+	if content, _ := os.ReadFile(filepath.Join(result.Path, "SKILL.md")); !strings.Contains(string(content), "generic") {
 		t.Fatalf("installed an agent-specific copy: %q", content)
 	}
 }

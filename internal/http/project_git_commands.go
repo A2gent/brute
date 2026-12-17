@@ -1,8 +1,10 @@
 package http
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +22,71 @@ type projectGitBranchChangesTargetInfo struct {
 func projectGitBranchHasChanges(repoRoot string, baseRef string) bool {
 	output, err := runGitCommand(repoRoot, "diff", "--name-only", baseRef+"...HEAD")
 	return err == nil && strings.TrimSpace(output) != ""
+}
+
+const (
+	gitBinarySniffBytes      = 8000
+	gitBigFileThresholdBytes = 512 * 1024 * 1024
+)
+
+func projectGitWorkingTreeLineTotals(repoRoot string) (additions int, deletions int) {
+	listArgs := []string{"ls-files", "-z", "--others", "--exclude-standard"}
+	if _, err := runGitCommand(repoRoot, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
+		listArgs = append(listArgs, "--cached")
+	} else if output, err := runGitCommandPreserveLeading(repoRoot, "diff", "--numstat", "--find-renames", "HEAD"); err == nil {
+		additions, deletions = sumGitNumstat(output)
+	}
+
+	output, err := gitCommand(repoRoot, listArgs...).Output()
+	if err != nil {
+		return additions, deletions
+	}
+	for _, path := range strings.Split(string(output), "\x00") {
+		if path != "" {
+			additions += countTextFileLines(filepath.Join(repoRoot, filepath.FromSlash(path)))
+		}
+	}
+	return additions, deletions
+}
+
+func countTextFileLines(path string) int {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return 0
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return 1
+	}
+	if !info.Mode().IsRegular() || info.Size() > gitBigFileThresholdBytes {
+		return 0
+	}
+
+	file, err := os.Open(path)
+	if err != nil {
+		return 0
+	}
+	defer file.Close()
+
+	buffer := make([]byte, 64*1024)
+	read, err := io.ReadFull(file, buffer)
+	if bytes.IndexByte(buffer[:min(read, gitBinarySniffBytes)], 0) >= 0 {
+		return 0
+	}
+
+	lines := 0
+	lastByte := byte('\n')
+	for read > 0 {
+		lines += bytes.Count(buffer[:read], []byte{'\n'})
+		lastByte = buffer[read-1]
+		if err != nil {
+			break
+		}
+		read, err = io.ReadFull(file, buffer)
+	}
+	if lastByte != '\n' {
+		lines++
+	}
+	return lines
 }
 
 func projectGitBranchChangesTargetForBase(repoRoot string, requestedBase string) (projectGitBranchChangesTargetInfo, error) {

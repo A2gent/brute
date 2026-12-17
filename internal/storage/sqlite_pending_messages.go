@@ -21,6 +21,7 @@ type PendingMessage struct {
 type PendingMessageStore interface {
 	AddPendingMessage(msg *PendingMessage) error
 	ListPendingMessages(sessionID string) ([]*PendingMessage, error)
+	UpdatePendingMessageContent(sessionID, id, content string) (bool, error)
 	// TakePendingMessage atomically removes and returns one queued message.
 	// It returns (nil, nil) when the message no longer exists.
 	TakePendingMessage(sessionID, id string) (*PendingMessage, error)
@@ -76,6 +77,21 @@ func (s *SQLiteStore) ListPendingMessages(sessionID string) ([]*PendingMessage, 
 		out = append(out, &m)
 	}
 	return out, rows.Err()
+}
+
+func (s *SQLiteStore) UpdatePendingMessageContent(sessionID, id, content string) (bool, error) {
+	res, err := s.db.Exec(
+		`UPDATE session_pending_messages SET content = ? WHERE session_id = ? AND id = ?`,
+		content, sessionID, id,
+	)
+	if err != nil {
+		return false, fmt.Errorf("failed to update queued message: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return affected > 0, nil
 }
 
 func (s *SQLiteStore) TakePendingMessage(sessionID, id string) (*PendingMessage, error) {

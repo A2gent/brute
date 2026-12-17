@@ -252,6 +252,23 @@ func mergeProjectGitCommitFiles(statuses map[string]gitCommitFileMeta, statsOutp
 	return files
 }
 
+func sumGitNumstat(output string) (additions int, deletions int) {
+	for _, line := range strings.Split(output, "\n") {
+		parts := strings.SplitN(line, "\t", 3)
+		if len(parts) < 3 {
+			continue
+		}
+		added, addedErr := strconv.Atoi(parts[0])
+		deleted, deletedErr := strconv.Atoi(parts[1])
+		if addedErr != nil || deletedErr != nil {
+			continue
+		}
+		additions += added
+		deletions += deleted
+	}
+	return additions, deletions
+}
+
 func expandGitRenamePath(path string) (oldPath string, newPath string, renamed bool) {
 	trimmed := decodeGitPath(strings.TrimSpace(path))
 	if trimmed == "" {

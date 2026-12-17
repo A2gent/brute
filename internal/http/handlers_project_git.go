@@ -49,6 +49,7 @@ func (s *Server) handleProjectGitStatus(w http.ResponseWriter, r *http.Request) 
 
 	target := projectGitBranchChangesTarget(targetRepoRoot)
 	branchHasChanges := target.Available && projectGitBranchHasChanges(targetRepoRoot, target.BaseRef)
+	additions, deletions := projectGitWorkingTreeLineTotals(targetRepoRoot)
 	s.jsonResponse(w, http.StatusOK, ProjectGitStatusResponse{
 		RootFolder:              targetRepoRoot,
 		HasGit:                  true,
@@ -57,6 +58,8 @@ func (s *Server) handleProjectGitStatus(w http.ResponseWriter, r *http.Request) 
 		BranchChangesBaseBranch: target.BaseBranch,
 		BranchHasChanges:        branchHasChanges,
 		RemoteURL:               projectGitRemoteURL(targetRepoRoot),
+		Additions:               additions,
+		Deletions:               deletions,
 		Files:                   parseGitPorcelain(porcelainOutput),
 	})
 }

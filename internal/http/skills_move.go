@@ -64,18 +64,12 @@ func (s *Server) handleMoveSkill(w http.ResponseWriter, r *http.Request) {
 		s.errorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	def, _, err := s.definitionForUnifiedAgent(req.AgentID, "")
+	agentID, skillsDir, status, err := s.agentSkillsFolder(req.AgentID)
 	if err != nil {
-		s.errorResponse(w, http.StatusNotFound, err.Error())
-		return
-	}
-	agentDir := strings.TrimSpace(def.Local.DefinitionDir)
-	if agentDir == "" || !directoryExists(agentDir) {
-		s.errorResponse(w, http.StatusBadRequest, "Agent has no local folder for skills")
+		s.errorResponse(w, status, err.Error())
 		return
 	}
 
-	skillsDir := filepath.Join(agentDir, "skills")
 	target := filepath.Join(skillsDir, filepath.Base(source))
 	if _, err := os.Lstat(target); err == nil {
 		s.errorResponse(w, http.StatusConflict, fmt.Sprintf("Agent already has a skill at %s", target))
@@ -93,9 +87,25 @@ func (s *Server) handleMoveSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	busy := s.stopIdleAgentRuntimes(r.Context(), def.Agent.ID)
+	s.jsonResponse(w, http.StatusOK, skillMoveResponse{Path: target, AgentBusy: s.refreshAgentSkills(r.Context(), agentID)})
+}
+
+func (s *Server) agentSkillsFolder(id string) (agentID, folder string, errorStatus int, err error) {
+	def, _, err := s.definitionForUnifiedAgent(id, "")
+	if err != nil {
+		return "", "", http.StatusNotFound, err
+	}
+	agentDir := strings.TrimSpace(def.Local.DefinitionDir)
+	if agentDir == "" || !directoryExists(agentDir) {
+		return "", "", http.StatusBadRequest, errors.New("Agent has no local folder for skills")
+	}
+	return def.Agent.ID, filepath.Join(agentDir, "skills"), 0, nil
+}
+
+func (s *Server) refreshAgentSkills(ctx context.Context, agentID string) (busy bool) {
+	busy = s.stopIdleAgentRuntimes(ctx, agentID)
 	s.publishProjectResourcesChanged("agents", "")
-	s.jsonResponse(w, http.StatusOK, skillMoveResponse{Path: target, AgentBusy: busy})
+	return busy
 }
 
 // stopIdleAgentRuntimes lets the next delegation start the agent with fresh skills,

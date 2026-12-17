@@ -271,23 +271,23 @@ func mcpServerScopeLabel(server *storage.MCPServer, currentProjectID string) str
 	return "project:" + projectID
 }
 
-func (s *Server) resolveExternalMarkdownSkillsSection(settings map[string]string, blockNumber int) (string, int, string) {
+func (s *Server) loadEnabledMarkdownSkills(settings map[string]string) (string, *skillsLoader.SkillConfig, []*skillsLoader.Skill, string) {
 	folder := s.getSkillsFolder(settings)
 	if folder == "" {
-		return "", 0, "Skills folder is not configured."
+		return "", nil, nil, "Skills folder is not configured."
 	}
 
 	resolvedFolder, err := filepath.Abs(folder)
 	if err != nil {
-		return "", 0, "Invalid skills folder path."
+		return "", nil, nil, "Invalid skills folder path."
 	}
 
 	info, err := os.Stat(resolvedFolder)
 	if err != nil {
-		return "", 0, "Skills folder is not accessible: " + err.Error()
+		return "", nil, nil, "Skills folder is not accessible: " + err.Error()
 	}
 	if !info.IsDir() {
-		return "", 0, "Skills folder path is not a directory."
+		return "", nil, nil, "Skills folder path is not a directory."
 	}
 
 	config, configErr := skillsLoader.LoadConfig(resolvedFolder)
@@ -298,25 +298,36 @@ func (s *Server) resolveExternalMarkdownSkillsSection(settings map[string]string
 
 	allSkills, loadErr := skillsLoader.LoadSkillsFromDirectory(resolvedFolder, config)
 	if loadErr != nil {
-		return "", 0, "Failed to load skills: " + loadErr.Error()
+		return "", nil, nil, "Failed to load skills: " + loadErr.Error()
 	}
 
 	if len(allSkills) == 0 {
-		return "", 0, "No markdown skills discovered in configured skills folder."
+		return "", nil, nil, "No markdown skills discovered in configured skills folder."
 	}
 
 	disabledSkills := resolveDisabledExternalMarkdownSkillPaths(settings, resolvedFolder)
-
-	alwaysSkills := make([]*skillsLoader.Skill, 0)
-	onDemandSkills := make([]*skillsLoader.Skill, 0)
-
+	enabledSkills := make([]*skillsLoader.Skill, 0, len(allSkills))
 	for _, skill := range allSkills {
 		if _, isDisabled := disabledSkills[filepath.Clean(strings.TrimSpace(skill.Path))]; isDisabled {
 			continue
 		}
-		if skill.Strategy == skillsLoader.StrategyDisabled {
-			continue
+		if skill.Strategy != skillsLoader.StrategyDisabled {
+			enabledSkills = append(enabledSkills, skill)
 		}
+	}
+	return resolvedFolder, config, enabledSkills, ""
+}
+
+func (s *Server) resolveExternalMarkdownSkillsSection(settings map[string]string, blockNumber int) (string, int, string) {
+	resolvedFolder, config, enabledSkills, loadErr := s.loadEnabledMarkdownSkills(settings)
+	if loadErr != "" {
+		return "", 0, loadErr
+	}
+
+	alwaysSkills := make([]*skillsLoader.Skill, 0)
+	onDemandSkills := make([]*skillsLoader.Skill, 0)
+
+	for _, skill := range enabledSkills {
 		if skill.Strategy == skillsLoader.StrategyAlways {
 			alwaysSkills = append(alwaysSkills, skill)
 		} else {
@@ -344,6 +355,9 @@ func (s *Server) resolveExternalMarkdownSkillsSection(settings map[string]string
 
 	builder.WriteString(fmt.Sprintf("Instruction block %d (external markdown skills):\n", blockNumber))
 	builder.WriteString(fmt.Sprintf("Connected skills folder: %s\n\n", resolvedFolder))
+	if len(enabledSkills) > 0 {
+		builder.WriteString("When the user message starts with /<skill-name> (spaces in the name are written as dashes), the user invoked that skill: load it before anything else and follow it. The text after the name is its arguments.\n\n")
+	}
 
 	if len(alwaysSkills) > 0 {
 		builder.WriteString("Loaded skills (always available):\n\n")
@@ -361,7 +375,8 @@ func (s *Server) resolveExternalMarkdownSkillsSection(settings map[string]string
 	}
 
 	if len(onDemandSkills) > 0 {
-		builder.WriteString("Available skills (use Read tool to load):\n\n")
+		builder.WriteString("Available skills (use Read tool to load):\n")
+		builder.WriteString("When a skill says to call the Skill tool with a name, Read the file listed here for that name instead.\n\n")
 		for _, skill := range onDemandSkills {
 			var line string
 			if skill.Description != "" {

@@ -44,11 +44,12 @@ type proxyChatRequest struct {
 }
 
 type proxyMessage struct {
-	Role       string          `json:"role"`
-	Content    any             `json:"content,omitempty"`
-	Name       string          `json:"name,omitempty"`
-	ToolCallID string          `json:"tool_call_id,omitempty"`
-	ToolCalls  []proxyToolCall `json:"tool_calls,omitempty"`
+	Role             string          `json:"role"`
+	Content          any             `json:"content,omitempty"`
+	ReasoningContent string          `json:"reasoning_content,omitempty"`
+	Name             string          `json:"name,omitempty"`
+	ToolCallID       string          `json:"tool_call_id,omitempty"`
+	ToolCalls        []proxyToolCall `json:"tool_calls,omitempty"`
 }
 
 type proxyGoogleExtra struct {
@@ -91,7 +92,7 @@ func proxyToolCallFromStreamEvent(event llm.StreamEvent) proxyToolCall {
 		Type:  "function",
 	}
 	item.Function.Name = strings.TrimSpace(event.ToolCallName)
-	item.Function.Arguments = strings.TrimSpace(event.ToolInputDelta)
+	item.Function.Arguments = event.ToolInputDelta
 	setProxyToolCallThoughtSignature(&item, event.ToolCallThoughtSignature)
 	return item
 }
@@ -177,9 +178,10 @@ type proxyChatStreamDelta struct {
 }
 
 type proxyChatMessageDelta struct {
-	Role      string          `json:"role,omitempty"`
-	Content   string          `json:"content,omitempty"`
-	ToolCalls []proxyToolCall `json:"tool_calls,omitempty"`
+	Role             string          `json:"role,omitempty"`
+	Content          string          `json:"content,omitempty"`
+	ReasoningContent string          `json:"reasoning_content,omitempty"`
+	ToolCalls        []proxyToolCall `json:"tool_calls,omitempty"`
 }
 
 func (s *Server) llmProxyEnabled() bool {
@@ -455,8 +457,9 @@ func proxyChatResponseFromLLM(resp *llm.ChatResponse, providerType config.Provid
 	}
 
 	message := proxyMessage{
-		Role:    "assistant",
-		Content: resp.Content,
+		Role:             "assistant",
+		Content:          resp.Content,
+		ReasoningContent: llm.ReasoningContent(resp.ReasoningItems),
 	}
 	if len(resp.ToolCalls) > 0 {
 		toolCalls := make([]proxyToolCall, 0, len(resp.ToolCalls))
@@ -520,9 +523,10 @@ func buildProxyLLMRequest(req *proxyChatRequest, resolvedModel string) (*llm.Cha
 			}
 		case "assistant":
 			converted := llm.Message{
-				Role:    "assistant",
-				Content: text,
-				Images:  images,
+				Role:           "assistant",
+				Content:        text,
+				Images:         images,
+				ReasoningItems: llm.ReasoningContentItems(msg.ReasoningContent),
 			}
 			if len(msg.ToolCalls) > 0 {
 				converted.ToolCalls = make([]llm.ToolCall, 0, len(msg.ToolCalls))

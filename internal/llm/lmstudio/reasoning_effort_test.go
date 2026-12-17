@@ -29,6 +29,7 @@ func TestSupportsReasoningEffort(t *testing.T) {
 		{"https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash", false},
 		{"https://openrouter.ai/api/v1", "x-ai/grok-4.7", true},
 		{"https://openrouter.ai/api/v1", "deepseek/deepseek-v4.1-flash-1017", true},
+		{"https://api.deepseek.com", "deepseek-flash", true},
 		{"http://localhost:1234/v1", "grok-4.7", false},
 	}
 	for _, tc := range cases {

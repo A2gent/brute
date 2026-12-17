@@ -147,7 +147,7 @@ func (t *MacOSSayTTSTool) Execute(ctx context.Context, params json.RawMessage) (
 	if p.Rate > 0 {
 		args = append(args, "-r", strconv.Itoa(p.Rate))
 	}
-	args = append(args, "-o", outputPath, text)
+	args = append(args, "-o", outputPath, "--", text)
 
 	cmd := exec.CommandContext(ctx, "say", args...)
 	if out, err := cmd.CombinedOutput(); err != nil {

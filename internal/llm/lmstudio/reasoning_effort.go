@@ -23,6 +23,7 @@ func (c *Client) requestReasoningEffort(model, effort string) string {
 // parameter, so it is sent only to known reasoning models:
 // https://docs.x.ai/developers/model-capabilities/text/reasoning
 // https://ai.google.dev/gemini-api/docs/openai#thinking
+// https://api-docs.deepseek.com/guides/thinking_mode
 func SupportsReasoningEffort(baseURL, model string) bool {
 	base := strings.ToLower(strings.TrimSpace(baseURL))
 	m := strings.ToLower(strings.TrimSpace(model))
@@ -34,6 +35,8 @@ func SupportsReasoningEffort(baseURL, model string) bool {
 		return isGrokReasoningModel(m)
 	case strings.Contains(base, "api.subq.ai"):
 		return strings.HasPrefix(m, "subq-savant")
+	case strings.Contains(base, "api.deepseek.com"):
+		return true
 	case strings.Contains(base, "generativelanguage.googleapis.com"):
 		return strings.HasPrefix(m, "gemini-2.5") || strings.HasPrefix(m, "gemini-3")
 	case strings.Contains(base, "openrouter.ai"):

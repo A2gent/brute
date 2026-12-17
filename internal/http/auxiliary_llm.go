@@ -13,6 +13,9 @@ func auxiliaryReasoningEffort(provider config.ProviderType, model string) string
 	if config.IsClaudeProviderRef(string(provider)) {
 		return "low"
 	}
+	if provider == config.ProviderDeepSeek {
+		return "none"
+	}
 	if provider != config.ProviderOpenAI {
 		return ""
 	}

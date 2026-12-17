@@ -110,3 +110,31 @@ func TestCPUTTSEngineStatusReportsMissingPackage(t *testing.T) {
 		t.Errorf("kitten should be ready: %+v", status)
 	}
 }
+
+func TestSynthesizePassesDashLeadingTextVerbatim(t *testing.T) {
+	dir := t.TempDir()
+	helper := writeFakePythonHelper(t, dir)
+	argsFile := filepath.Join(dir, "args.json")
+	t.Setenv("AAGENT_SPEECH_PYTHON", writeFakePythonRunner(t, dir, helper))
+	t.Setenv("AAGENT_SPEECH_MLX_SCRIPT", helper)
+	t.Setenv("FAKE_SPEECH_ARGS_FILE", argsFile)
+
+	for _, text := range []string{"---", "--output=x", "-5"} {
+		if _, err := SynthesizeWithLanguage(context.Background(), EngineKittenTTS, text, "en"); err != nil {
+			t.Fatalf("synthesize %q: %v", text, err)
+		}
+		raw, err := os.ReadFile(argsFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			Text string `json:"text"`
+		}
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Text != text {
+			t.Errorf("text = %q, want %q", got.Text, text)
+		}
+	}
+}

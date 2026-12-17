@@ -665,6 +665,14 @@ func (m *Manager) ListPendingMessages(sessionID string) ([]*PendingMessage, erro
 	return out, nil
 }
 
+func (m *Manager) UpdatePendingMessage(sessionID, id, content string) (bool, error) {
+	ps, err := m.pendingStore()
+	if err != nil {
+		return false, err
+	}
+	return ps.UpdatePendingMessageContent(sessionID, id, content)
+}
+
 // TakePendingMessage removes one queued message and returns it (nil when already gone).
 func (m *Manager) TakePendingMessage(sessionID, id string) (*PendingMessage, error) {
 	ps, err := m.pendingStore()

@@ -108,7 +108,7 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 	}
 
 	result := &llm.ChatResponse{}
-	var content strings.Builder
+	var content, reasoning strings.Builder
 	toolByIndex := map[int]int{}
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
@@ -166,6 +166,8 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 			if choice.Error != nil && choice.Error.Message != "" {
 				return nil, fmt.Errorf("%s model stream error: %s", c.errorName(), choice.Error.Message)
 			}
+
+			reasoning.WriteString(choice.Delta.ReasoningContent)
 
 			if choice.Delta.Content != "" {
 				content.WriteString(choice.Delta.Content)
@@ -247,6 +249,7 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 	}
 
 	result.Content = content.String()
+	result.ReasoningItems = c.reasoningItems(reasoning.String())
 
 	// If response is completely empty but finish reason indicates length or error
 	if result.Content == "" && len(result.ToolCalls) == 0 && result.StopReason != "" && result.StopReason != "stop" {

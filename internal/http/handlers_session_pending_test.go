@@ -205,3 +205,36 @@ func TestChatStreamKeepsRepeatedAnswerAfterCompletedTurn(t *testing.T) {
 		t.Fatalf("repeated message stored %d times, want 2", got)
 	}
 }
+
+func TestUpdatePendingMessageContent(t *testing.T) {
+	server := newPendingTestServer(t, func(string) string { return pendingTestText })
+	sess := savePendingTestSession(t, server, session.StatusRunning, "first")
+	msg, err := server.sessionManager.QueuePendingMessage(sess.ID, "before", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	patch := func(path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		server.router.ServeHTTP(rec, httptest.NewRequest(http.MethodPatch, path, strings.NewReader(body)))
+		return rec
+	}
+
+	if rec := patch("/sessions/"+sess.ID+"/queue/"+msg.ID, `{"message":"   "}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("empty update: got %d, want 400", rec.Code)
+	}
+	if rec := patch("/sessions/"+sess.ID+"/queue/missing", `{"message":"after"}`); rec.Code != http.StatusNotFound {
+		t.Fatalf("missing update: got %d, want 404", rec.Code)
+	}
+
+	rec := patch("/sessions/"+sess.ID+"/queue/"+msg.ID, `{"message":"after"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update: %d %s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Messages []PendingMessageResponse `json:"messages"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil || len(resp.Messages) != 1 || resp.Messages[0].Content != "after" {
+		t.Fatalf("response = %v %s", err, rec.Body.String())
+	}
+}

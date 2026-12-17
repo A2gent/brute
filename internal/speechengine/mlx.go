@@ -70,7 +70,7 @@ func synthesizeMLX(ctx context.Context, cfg runtimeConfig, engine, text, languag
 	defer os.Remove(outputPath)
 
 	args := append([]string{scriptPath}, ttsScriptCommand(engine)...)
-	args = append(args, "--text", text, "--output", outputPath)
+	args = append(args, "--text="+text, "--output", outputPath)
 	switch engine {
 	case EngineKokoro:
 		langCode, err := resolveKokoroLangCode(language, cfg.kokoroLangCode)

@@ -55,7 +55,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 			s.errorResponse(w, http.StatusBadRequest, "Folder is required when cloning a repository")
 			return
 		}
-		if err := cloneProjectRepository(r, repositoryURL, *folder); err != nil {
+		if err := cloneRepository(r, repositoryURL, *folder); err != nil {
 			s.errorResponse(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -89,7 +89,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	s.jsonResponse(w, http.StatusCreated, projectToResponse(project))
 }
 
-func cloneProjectRepository(r *http.Request, repositoryURL string, folder string) error {
+func cloneRepository(r *http.Request, repositoryURL string, folder string, options ...string) error {
 	target, err := filepath.Abs(folder)
 	if err != nil {
 		return fmt.Errorf("Invalid project folder: %w", err)
@@ -112,7 +112,8 @@ func cloneProjectRepository(r *http.Request, repositoryURL string, folder string
 	}
 
 	// Clone without interactive credential prompts so an HTTP request cannot hang waiting for terminal input.
-	cmd := exec.CommandContext(r.Context(), "git", "clone", "--", repositoryURL, target)
+	args := append([]string{"clone"}, options...)
+	cmd := exec.CommandContext(r.Context(), "git", append(args, "--", repositoryURL, target)...)
 	cmd.Env = append(scrubInheritedGitEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0")
 	output, err := cmd.CombinedOutput()
 	if err != nil {

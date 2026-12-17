@@ -48,6 +48,7 @@ type Server struct {
 	store                    storage.Store
 	router                   chi.Router
 	port                     int
+	clawhubURL               string
 	portMu                   sync.RWMutex
 	portReady                chan int
 	speechClips              *speechcache.Store

@@ -326,7 +326,7 @@ func (s *Server) handleUpdateProvider(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.BaseURL != nil {
 			baseURL := strings.TrimSpace(*req.BaseURL)
-			if providerType == config.ProviderA2gent || providerType == config.ProviderLMStudio || providerType == config.ProviderOpenRouter || providerType == config.ProviderGoogle || providerType == config.ProviderOpenAI || providerType == config.ProviderGrok || providerType == config.ProviderMeta || providerType == config.ProviderSubQ {
+			if providerType == config.ProviderA2gent || providerType == config.ProviderLMStudio || providerType == config.ProviderOpenRouter || providerType == config.ProviderGoogle || providerType == config.ProviderOpenAI || providerType == config.ProviderGrok || providerType == config.ProviderMeta || providerType == config.ProviderSubQ || providerType == config.ProviderDeepSeek {
 				baseURL = normalizeOpenAIBaseURL(baseURL)
 			}
 			provider.BaseURL = baseURL
@@ -660,6 +660,10 @@ func (s *Server) handleListMetaModels(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleListSubQModels(w http.ResponseWriter, r *http.Request) {
 	s.handleListOpenAICompatibleModels(w, r, config.ProviderSubQ, "SubQ")
+}
+
+func (s *Server) handleListDeepSeekModels(w http.ResponseWriter, r *http.Request) {
+	s.handleListOpenAICompatibleModels(w, r, config.ProviderDeepSeek, "DeepSeek")
 }
 
 func (s *Server) handleListJevModels(w http.ResponseWriter, r *http.Request) {

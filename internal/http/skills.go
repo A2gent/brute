@@ -389,12 +389,13 @@ func deriveSkillNameFromHeading(content []byte, path string) string {
 	return defaultName
 }
 
-// RegistrySkill represents a skill from clawhub.ai (for API responses)
+// RegistrySkill represents a skill from an external registry (for API responses)
 type RegistrySkill struct {
 	ID          string            `json:"id"`
 	Name        string            `json:"name"`
 	Description string            `json:"description"`
 	Author      string            `json:"author"`
+	OwnerHandle string            `json:"owner_handle,omitempty"`
 	Version     string            `json:"version"`
 	Downloads   int               `json:"downloads"`
 	Rating      float64           `json:"rating"`
@@ -421,20 +422,67 @@ type SkillSearchResponse struct {
 
 // SkillInstallRequest represents an install request
 type SkillInstallRequest struct {
-	SkillID string `json:"skill_id"`
+	SkillID     string `json:"skill_id"`
+	OwnerHandle string `json:"owner_handle"`
+	Provider    string `json:"provider"`
+	AgentID     string `json:"agent_id"`
 }
 
 // SkillInstallResponse represents install result
 type SkillInstallResponse struct {
-	Success bool   `json:"success"`
-	Message string `json:"message"`
-	Name    string `json:"name"`
-	Path    string `json:"path"`
+	Success   bool                    `json:"success"`
+	Message   string                  `json:"message"`
+	Name      string                  `json:"name"`
+	Path      string                  `json:"path"`
+	Installed []skills.InstalledSkill `json:"installed"`
+	Skipped   []string                `json:"skipped"`
+	AgentBusy bool                    `json:"agent_busy"`
 }
 
-// handleSearchRegistry searches/lists clawhub.ai skills using real API
+func resolveSkillRegistryProvider(provider string) (string, error) {
+	switch provider = strings.TrimSpace(provider); provider {
+	case "": // Clients released before the provider choice existed only know Clawhub.
+		return skills.ProviderClawhub, nil
+	case skills.ProviderSkillsSh, skills.ProviderClawhub:
+		return provider, nil
+	default:
+		return "", fmt.Errorf("unknown skill registry provider %q", provider)
+	}
+}
+
+func searchSkillsSh(query, sort string, limit int) ([]RegistrySkill, error) {
+	client := skills.NewSkillsShClient("")
+	var found []skills.SkillsShSkill
+	var err error
+	if query != "" {
+		found, err = client.Search(query, limit)
+	} else {
+		found, err = client.List(sort, limit)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]RegistrySkill, len(found))
+	for i, skill := range found {
+		result[i] = RegistrySkill{
+			ID:        skill.ID(),
+			Name:      skill.Name,
+			Author:    skill.Source,
+			Downloads: skill.Installs,
+		}
+	}
+	return result, nil
+}
+
+// handleSearchRegistry searches/lists skills in the selected registry
 func (s *Server) handleSearchRegistry(w http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	provider, err := resolveSkillRegistryProvider(r.URL.Query().Get("provider"))
+	if err != nil {
+		s.errorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
 
 	limit := 20
 	if limitStr := r.URL.Query().Get("limit"); limitStr != "" {
@@ -448,10 +496,16 @@ func (s *Server) handleSearchRegistry(w http.ResponseWriter, r *http.Request) {
 		sort = "installsCurrent" // Default to most installed
 	}
 
-	client := skills.NewRegistryClient("")
+	client := skills.NewRegistryClient(s.clawhubURL)
 	var resultSkills []RegistrySkill
 
-	if query != "" {
+	if provider == skills.ProviderSkillsSh {
+		resultSkills, err = searchSkillsSh(query, sort, limit)
+		if err != nil {
+			s.errorResponse(w, http.StatusBadGateway, fmt.Sprintf("Failed to load skills: %v", err))
+			return
+		}
+	} else if query != "" {
 		// Use search API for queries
 		searchResp, err := client.SearchSkills(query, limit)
 		if err != nil {
@@ -463,6 +517,7 @@ func (s *Server) handleSearchRegistry(w http.ResponseWriter, r *http.Request) {
 		for i, result := range searchResp.Results {
 			resultSkills[i] = RegistrySkill{
 				ID:          result.Slug,
+				OwnerHandle: result.OwnerHandle,
 				Name:        result.DisplayName,
 				Description: result.Summary,
 				Version:     result.Version,
@@ -490,6 +545,7 @@ func (s *Server) handleSearchRegistry(w http.ResponseWriter, r *http.Request) {
 
 			resultSkills[i] = RegistrySkill{
 				ID:          item.Slug,
+				OwnerHandle: item.OwnerHandle,
 				Name:        item.DisplayName,
 				Description: item.Summary,
 				Version:     version,
@@ -508,7 +564,7 @@ func (s *Server) handleSearchRegistry(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleInstallSkill installs a skill from clawhub.ai
+// handleInstallSkill installs a skill from the selected registry
 func (s *Server) handleInstallSkill(w http.ResponseWriter, r *http.Request) {
 	var req SkillInstallRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -520,39 +576,63 @@ func (s *Server) handleInstallSkill(w http.ResponseWriter, r *http.Request) {
 		s.errorResponse(w, http.StatusBadRequest, "skill_id is required")
 		return
 	}
-
-	// Get skills folder from settings
-	settings, err := s.store.GetSettings()
+	provider, err := resolveSkillRegistryProvider(req.Provider)
 	if err != nil {
-		s.errorResponse(w, http.StatusInternalServerError, "Failed to get settings")
+		s.errorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	folder := s.getSkillsFolder(settings)
-	if folder == "" {
-		s.errorResponse(w, http.StatusBadRequest, "Skills folder is not configured")
-		return
-	}
-
-	resolvedFolder, err := filepath.Abs(folder)
+	agentID, resolvedFolder, status, err := s.skillInstallTarget(req.AgentID)
 	if err != nil {
-		s.errorResponse(w, http.StatusBadRequest, "Invalid skills folder path")
+		s.errorResponse(w, status, err.Error())
 		return
 	}
 
-	// Install skill using real ClawHub API v1
-	_, err = skills.InstallSkill("", req.SkillID, resolvedFolder)
+	var result skills.InstallResult
+	if provider == skills.ProviderSkillsSh {
+		result, err = skills.InstallSkillsSh(req.SkillID, resolvedFolder, func(repositoryURL, folder string) error {
+			return cloneRepository(r, repositoryURL, folder, "--depth=1", "-c", "core.symlinks=false")
+		})
+	} else {
+		result, err = skills.InstallSkill(s.clawhubURL, req.SkillID, req.OwnerHandle, resolvedFolder)
+	}
+	if errors.Is(err, skills.ErrAlreadyInstalled) {
+		s.errorResponse(w, http.StatusConflict, fmt.Sprintf("Skill '%s' is already installed", req.SkillID))
+		return
+	}
 	if err != nil {
 		s.errorResponse(w, http.StatusInternalServerError, fmt.Sprintf("Failed to install skill: %v", err))
 		return
 	}
 
 	s.jsonResponse(w, http.StatusOK, SkillInstallResponse{
-		Success: true,
-		Message: fmt.Sprintf("Skill '%s' installed successfully", req.SkillID),
-		Name:    req.SkillID,
-		Path:    filepath.Join(resolvedFolder, req.SkillID),
+		Success:   true,
+		Message:   fmt.Sprintf("Skill '%s' installed successfully", req.SkillID),
+		Name:      req.SkillID,
+		Path:      result.Path,
+		Installed: result.Installed,
+		Skipped:   result.Skipped,
+		AgentBusy: agentID != "" && s.refreshAgentSkills(r.Context(), agentID),
 	})
+}
+
+func (s *Server) skillInstallTarget(requestedAgentID string) (agentID, folder string, errorStatus int, err error) {
+	if strings.TrimSpace(requestedAgentID) != "" {
+		return s.agentSkillsFolder(requestedAgentID)
+	}
+	settings, err := s.store.GetSettings()
+	if err != nil {
+		return "", "", http.StatusInternalServerError, errors.New("Failed to get settings")
+	}
+	configured := s.getSkillsFolder(settings)
+	if configured == "" {
+		return "", "", http.StatusBadRequest, errors.New("Skills folder is not configured")
+	}
+	folder, err = filepath.Abs(configured)
+	if err != nil {
+		return "", "", http.StatusBadRequest, errors.New("Invalid skills folder path")
+	}
+	return "", folder, 0, nil
 }
 
 // handleDeleteSkill deletes a skill from the skills folder
@@ -566,52 +646,10 @@ func (s *Server) handleDeleteSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.SkillPath == "" {
-		s.errorResponse(w, http.StatusBadRequest, "skill_path is required")
-		return
-	}
-
-	// Get skills folder from settings to validate the path
-	settings, err := s.store.GetSettings()
+	deletePath, err := s.installedSkillTarget(req.SkillPath)
 	if err != nil {
-		s.errorResponse(w, http.StatusInternalServerError, "Failed to get settings")
+		s.errorResponse(w, http.StatusBadRequest, err.Error())
 		return
-	}
-
-	folder := s.getSkillsFolder(settings)
-	if folder == "" {
-		s.errorResponse(w, http.StatusBadRequest, "Skills folder is not configured")
-		return
-	}
-
-	resolvedFolder, err := filepath.Abs(folder)
-	if err != nil {
-		s.errorResponse(w, http.StatusBadRequest, "Invalid skills folder path")
-		return
-	}
-
-	// Resolve the skill path
-	resolvedPath, err := filepath.Abs(req.SkillPath)
-	if err != nil {
-		s.errorResponse(w, http.StatusBadRequest, "Invalid skill path")
-		return
-	}
-
-	// Security check: ensure the path is inside the configured skills folder.
-	relativePath, err := filepath.Rel(resolvedFolder, resolvedPath)
-	if err != nil || relativePath == ".." || strings.HasPrefix(relativePath, ".."+string(filepath.Separator)) || filepath.IsAbs(relativePath) {
-		s.errorResponse(w, http.StatusBadRequest, "Skill path is outside the skills folder")
-		return
-	}
-
-	if _, ok := skills.DiscoverableSkillRelativePath(resolvedFolder, resolvedPath); !ok {
-		s.errorResponse(w, http.StatusBadRequest, "Path is not a discoverable skill")
-		return
-	}
-
-	deletePath := resolvedPath
-	if skills.IsPackagedSkillManifest(resolvedFolder, resolvedPath) {
-		deletePath = filepath.Dir(resolvedPath)
 	}
 
 	if err := os.RemoveAll(deletePath); err != nil {

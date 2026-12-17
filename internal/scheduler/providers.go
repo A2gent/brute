@@ -247,7 +247,7 @@ func (s *Scheduler) createBaseLLMClient(providerType config.ProviderType, model 
 		// Google Gemini uses a dedicated client with OpenAI-compatible API + Gemini extensions
 		baseURL = normalizeOpenAIBaseURL(baseURL)
 		return gemini.NewClient(apiKey, modelName, baseURL), nil
-	case config.ProviderA2gent, config.ProviderLMStudio, config.ProviderOpenRouter, config.ProviderOpenCodeZen, config.ProviderGrok, config.ProviderMeta, config.ProviderSubQ:
+	case config.ProviderA2gent, config.ProviderLMStudio, config.ProviderOpenRouter, config.ProviderOpenCodeZen, config.ProviderGrok, config.ProviderMeta, config.ProviderSubQ, config.ProviderDeepSeek:
 		// Other OpenAI-compatible providers
 		baseURL = normalizeOpenAIBaseURL(baseURL)
 		return lmstudio.NewClient(apiKey, modelName, baseURL), nil
@@ -360,6 +360,8 @@ func (s *Scheduler) apiKeyEnvName(providerType config.ProviderType) string {
 		return "META_API_KEY"
 	case config.ProviderSubQ:
 		return "SUBQ_API_KEY"
+	case config.ProviderDeepSeek:
+		return "DEEPSEEK_API_KEY"
 	case config.ProviderJev:
 		return "TYPESAFE_API_KEY"
 	default:
@@ -407,7 +409,9 @@ func (s *Scheduler) createParentProxyLLMClient(providerType config.ProviderType,
 	if proxyAPIKey == "" {
 		proxyAPIKey = "a2gent-proxy"
 	}
-	return lmstudio.NewClient(proxyAPIKey, modelName, proxyBaseURL)
+	client := lmstudio.NewClient(proxyAPIKey, modelName, proxyBaseURL)
+	client.RelayReasoning = true
+	return client
 }
 
 func legacyProvidersToFallbackNodes(raw []string, resolveModel func(config.ProviderType) string) []config.FallbackChainNode {

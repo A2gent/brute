@@ -21,7 +21,10 @@ func buildPrompt(request *llm.ChatRequest) string {
 	if len(request.Messages) == 1 && request.Messages[0].Role == "user" &&
 		len(request.Messages[0].ToolCalls) == 0 && len(request.Messages[0].ToolResults) == 0 &&
 		len(request.Messages[0].Images) == 0 {
-		return strings.TrimSpace(request.Messages[0].Content)
+		// A leading slash would run the CLI's own command instead of reaching the model as a skill call.
+		if content := strings.TrimSpace(request.Messages[0].Content); !strings.HasPrefix(content, "/") {
+			return content
+		}
 	}
 
 	var b strings.Builder

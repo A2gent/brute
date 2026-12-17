@@ -184,6 +184,7 @@ func (s *Server) registerProviderRoutes(r chi.Router) {
 		r.Post("/chrome_nano/download", s.handleChromeNanoDownload)
 		r.Get("/{providerType}/health", s.handleProviderHealth)
 		r.Post("/claude-instances", s.handleCreateClaudeInstance)
+		r.Get("/usage/events", s.handleProviderUsageEvents)
 		r.Post("/{providerType}/usage/enable", s.handleEnableClaudeUsage)
 		r.Get("/{providerType}/usage", s.handleProviderUsage)
 		r.Get("/{providerType}/usage/history", s.handleProviderUsageHistory)

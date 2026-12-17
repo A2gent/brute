@@ -565,6 +565,7 @@ func (s *Server) registerSkillRoutes(r chi.Router) {
 		r.Get("/integration-backed", s.handleListIntegrationBackedSkills)
 		r.Get("/browse", s.handleBrowseSkillDirectories)
 		r.Get("/discover", s.handleDiscoverSkills)
+		r.Get("/available", s.handleListAvailableSkills)
 		r.Get("/registry/search", s.handleSearchRegistry)
 		r.Post("/registry/install", s.handleInstallSkill)
 		r.Post("/move", s.handleMoveSkill)

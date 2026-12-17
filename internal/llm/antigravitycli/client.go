@@ -306,20 +306,26 @@ func (s *streamState) handleTool(step *stepUpdate) error {
 			s.restored[step.StepIndex] = full
 		}
 	}
-	if input != "" {
-		s.toolInputs[step.StepIndex] = input
-	}
 	id := fmt.Sprintf("agy_step_%d", step.StepIndex)
 	index, started := s.tools[step.StepIndex]
 	if !started {
 		index = len(s.tools)
 		s.tools[step.StepIndex] = index
-		if err := s.send(llm.StreamEvent{Type: llm.StreamEventToolStarted, ToolCallIndex: index, ToolCallID: id, ToolCallName: name}); err != nil {
+		s.toolInputs[step.StepIndex] = input
+		if err := s.send(llm.StreamEvent{Type: llm.StreamEventToolStarted, ToolCallIndex: index, ToolCallID: id, ToolCallName: name, ToolInputDelta: input}); err != nil {
+			return err
+		}
+	} else if step.State != "DONE" && step.State != "ERROR" && input != "" && input != s.toolInputs[step.StepIndex] {
+		s.toolInputs[step.StepIndex] = input
+		if err := s.send(llm.StreamEvent{Type: llm.StreamEventToolUpdated, ToolCallIndex: index, ToolCallID: id, ToolCallName: name, ToolInputDelta: input}); err != nil {
 			return err
 		}
 	}
 	if step.State != "DONE" && step.State != "ERROR" {
 		return nil
+	}
+	if input == "" {
+		input = s.toolInputs[step.StepIndex]
 	}
 	output, isErr := "", step.State == "ERROR"
 	if step.ToolInfo != nil {

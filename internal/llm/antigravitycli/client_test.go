@@ -97,6 +97,9 @@ cat `+streamFile+"\n")
 	if got := strings.Join(kinds, ","); got != "tool_started,tool_output,tool_completed,content_delta,content_delta,usage" {
 		t.Fatalf("unexpected events: %s", got)
 	}
+	if events[0].ToolInputDelta != `{"CommandLine":"ls"}` {
+		t.Fatalf("tool_started input = %q, want %q", events[0].ToolInputDelta, `{"CommandLine":"ls"}`)
+	}
 	args, _ := os.ReadFile(argsFile)
 	if !strings.Contains(string(args), "--model\ngemini-4-hydrogen-medium\n") {
 		t.Fatalf("model not normalized in args:\n%s", args)
@@ -186,5 +189,40 @@ func TestStreamUnwrapsA2gentMCPToolCalls(t *testing.T) {
 	}
 	if events[3].ToolCallName != "call_mcp_tool" || events[5].ToolCallName != "call_mcp_tool" {
 		t.Fatalf("non-a2gent MCP tool should not be unwrapped: %+v / %+v", events[3], events[5])
+	}
+}
+
+func TestStreamEmitsToolUpdatedWhenActiveInputArrivesLater(t *testing.T) {
+	var events []llm.StreamEvent
+	state := newStreamState(func(e llm.StreamEvent) error {
+		events = append(events, e)
+		return nil
+	})
+	lines := []string{
+		`{"event":"step_update","step_update":{"conversation_id":"c1","step_index":1,"state":"ACTIVE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command"}}}`,
+		`{"event":"step_update","step_update":{"conversation_id":"c1","step_index":1,"state":"ACTIVE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"python3 deploy.py"}}}}`,
+		`{"event":"step_update","step_update":{"conversation_id":"c1","step_index":1,"state":"ACTIVE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"python3 deploy.py"}}}}`,
+		`{"event":"step_update","step_update":{"conversation_id":"c1","step_index":1,"state":"DONE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","output":"ok"}}}`,
+	}
+	for _, line := range lines {
+		if err := state.handleLine([]byte(line)); err != nil {
+			t.Fatalf("handleLine: %v", err)
+		}
+	}
+	var kinds []string
+	for _, e := range events {
+		kinds = append(kinds, string(e.Type))
+	}
+	if got := strings.Join(kinds, ","); got != "tool_started,tool_updated,tool_output,tool_completed" {
+		t.Fatalf("events = %s, want tool_started,tool_updated,tool_output,tool_completed", got)
+	}
+	if events[0].ToolInputDelta != "" {
+		t.Fatalf("tool_started input = %q, want empty", events[0].ToolInputDelta)
+	}
+	if events[1].ToolInputDelta != `{"CommandLine":"python3 deploy.py"}` {
+		t.Fatalf("tool_updated input = %q", events[1].ToolInputDelta)
+	}
+	if events[3].ToolInputDelta != `{"CommandLine":"python3 deploy.py"}` {
+		t.Fatalf("tool_completed input = %q, want preserved active input", events[3].ToolInputDelta)
 	}
 }

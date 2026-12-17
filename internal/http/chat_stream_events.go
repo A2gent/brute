@@ -133,6 +133,7 @@ func runtimeAgentEventToStreamEvent(ev agent.Event) (ChatStreamEvent, bool) {
 				Name:      runtime.ToolCallName,
 				Index:     runtime.ToolCallIndex,
 				InputJSON: runtime.ToolInputDelta,
+				StartedAt: runtime.ToolStartedAt,
 			},
 		}, true
 	case llm.StreamEventToolOutput:

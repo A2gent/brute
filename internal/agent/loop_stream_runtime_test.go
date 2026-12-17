@@ -311,9 +311,26 @@ func TestRunWithEventsDoesNotExecuteNativeRuntimeTools(t *testing.T) {
 	if content != "Полный отчёт.\n\nRead foo.go successfully." {
 		t.Fatalf("content = %q, want complete native assistant text", content)
 	}
+	var startedAt string
 	for _, ev := range events {
 		if ev.Type == EventToolExecuting {
 			t.Fatalf("native runtime tools must not trigger A2gent execution, got %#v", ev)
 		}
+		if ev.Type == EventLLMRuntime && ev.Runtime != nil {
+			switch ev.Runtime.Type {
+			case llm.StreamEventToolStarted, llm.StreamEventToolInputCompleted, llm.StreamEventToolCompleted:
+				if ev.Runtime.ToolStartedAt == "" {
+					t.Fatalf("%s missing ToolStartedAt", ev.Runtime.Type)
+				}
+				if startedAt == "" {
+					startedAt = ev.Runtime.ToolStartedAt
+				} else if ev.Runtime.ToolStartedAt != startedAt {
+					t.Fatalf("%s ToolStartedAt = %q, want stable %q", ev.Runtime.Type, ev.Runtime.ToolStartedAt, startedAt)
+				}
+			}
+		}
+	}
+	if startedAt == "" {
+		t.Fatal("expected tool lifecycle events with ToolStartedAt")
 	}
 }

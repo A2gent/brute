@@ -149,6 +149,35 @@ func TestRuntimeObservabilityToolDurationFromInputCompletedToOutput(t *testing.T
 	}
 }
 
+func TestRuntimeObservabilityToolDurationFromToolStartedWithoutInputCompleted(t *testing.T) {
+	acc := newRuntimeObservabilityAccumulator("turn-1", false)
+	acc.observe(llm.StreamEvent{Type: llm.StreamEventToolStarted, ToolCallID: "agy_step_1", ToolCallName: "run_command"})
+	acc.toolRunStarts["agy_step_1"] = time.Now().Add(-800 * time.Millisecond)
+	acc.observe(llm.StreamEvent{Type: llm.StreamEventToolOutput, ToolCallID: "agy_step_1", ToolOutput: "ok"})
+	acc.observe(llm.StreamEvent{Type: llm.StreamEventToolCompleted, ToolCallID: "agy_step_1"})
+
+	duration, ok := acc.toolDurationMS("agy_step_1")
+	if !ok || duration < 800 || duration > 10000 {
+		t.Fatalf("toolDurationMS = (%d, %v), want ~800", duration, ok)
+	}
+	tools := acc.metadata()["runtime_tools"].(map[string]map[string]interface{})
+	if tools["agy_step_1"]["duration_ms"] != duration {
+		t.Fatalf("metadata duration_ms = %#v, want %d", tools["agy_step_1"]["duration_ms"], duration)
+	}
+}
+
+func TestRuntimeObservabilityToolDurationOnCompletedWithoutOutput(t *testing.T) {
+	acc := newRuntimeObservabilityAccumulator("turn-1", false)
+	acc.observe(llm.StreamEvent{Type: llm.StreamEventToolStarted, ToolCallID: "t1", ToolCallName: "Bash"})
+	acc.toolRunStarts["t1"] = time.Now().Add(-500 * time.Millisecond)
+	acc.observe(llm.StreamEvent{Type: llm.StreamEventToolCompleted, ToolCallID: "t1"})
+
+	duration, ok := acc.toolDurationMS("t1")
+	if !ok || duration < 500 || duration > 10000 {
+		t.Fatalf("toolDurationMS = (%d, %v), want ~500", duration, ok)
+	}
+}
+
 func TestRuntimeObservabilityToolOutputCap(t *testing.T) {
 	acc := newRuntimeObservabilityAccumulator("turn-1", false)
 	output := strings.Repeat("o", runtimeToolOutputMaxBytes+10)

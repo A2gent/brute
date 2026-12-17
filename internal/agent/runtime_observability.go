@@ -126,8 +126,17 @@ func (a *runtimeObservabilityAccumulator) observeToolLifecycle(ev llm.StreamEven
 	if _, seen := entry["started_at"]; !seen {
 		entry["started_at"] = time.Now().UTC().Format(time.RFC3339Nano)
 	}
-	if _, seen := a.toolRunStarts[toolID]; !seen && ev.Type == llm.StreamEventToolInputCompleted {
+	switch ev.Type {
+	case llm.StreamEventToolStarted:
+		if _, seen := a.toolRunStarts[toolID]; !seen {
+			a.toolRunStarts[toolID] = time.Now()
+		}
+	case llm.StreamEventToolInputCompleted:
 		a.toolRunStarts[toolID] = time.Now()
+	case llm.StreamEventToolCompleted:
+		if started, ok := a.toolRunStarts[toolID]; ok && entry["duration_ms"] == nil {
+			entry["duration_ms"] = time.Since(started).Milliseconds()
+		}
 	}
 	entry["native_runtime"] = true
 	entry["lifecycle"] = string(ev.Type)
@@ -162,13 +171,27 @@ func (a *runtimeObservabilityAccumulator) observeToolOutput(ev llm.StreamEvent) 
 		entry["output"] = output
 	}
 	entry["is_error"] = ev.ToolIsError
-	if started, ok := a.toolRunStarts[toolID]; ok && entry["duration_ms"] == nil {
+	if ev.ToolDurationMS != nil {
+		entry["duration_ms"] = *ev.ToolDurationMS
+	} else if started, ok := a.toolRunStarts[toolID]; ok && entry["duration_ms"] == nil {
 		entry["duration_ms"] = time.Since(started).Milliseconds()
 	}
 	if truncated {
 		entry["output_truncated"] = true
 	}
 	a.tools[toolID] = entry
+}
+
+func (a *runtimeObservabilityAccumulator) toolDurationMS(toolID string) (int64, bool) {
+	if a == nil || toolID == "" {
+		return 0, false
+	}
+	entry := a.tools[toolID]
+	if entry == nil {
+		return 0, false
+	}
+	d, ok := entry["duration_ms"].(int64)
+	return d, ok
 }
 
 func (a *runtimeObservabilityAccumulator) hasDurablePayload() bool {

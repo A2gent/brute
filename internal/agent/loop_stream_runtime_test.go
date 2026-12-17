@@ -98,6 +98,9 @@ func TestCallLLMForwardsStructuredRuntimeEventsUnchanged(t *testing.T) {
 			if runtimeIdx >= len(wantRuntime) {
 				t.Fatalf("unexpected extra runtime event: %+v", ev.Runtime)
 			}
+			if ev.Runtime.Type == llm.StreamEventToolOutput && ev.Runtime.ToolDurationMS == nil {
+				t.Fatalf("forwarded tool_output missing ToolDurationMS: %+v", ev.Runtime)
+			}
 			if ev.Step != 3 {
 				t.Fatalf("runtime event step = %d, want 3", ev.Step)
 			}

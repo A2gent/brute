@@ -146,6 +146,7 @@ func runtimeAgentEventToStreamEvent(ev agent.Event) (ChatStreamEvent, bool) {
 				Name:       runtime.ToolCallName,
 				Content:    runtime.ToolOutput,
 				IsError:    runtime.ToolIsError,
+				DurationMs: runtime.ToolDurationMS,
 			},
 		}, true
 	case llm.StreamEventCost:

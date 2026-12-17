@@ -14,6 +14,7 @@ func TestAgentEventToStreamEventMapsRuntimeEvents(t *testing.T) {
 	server := &Server{}
 	sess := &session.Session{}
 	const turnID = "turn-runtime-1"
+	toolDuration := int64(345)
 
 	tests := []struct {
 		name string
@@ -127,10 +128,11 @@ func TestAgentEventToStreamEventMapsRuntimeEvents(t *testing.T) {
 				TurnID: turnID,
 				Step:   2,
 				Runtime: &llm.StreamEvent{
-					Type:         llm.StreamEventToolOutput,
-					ToolCallID:   "toolu_1",
-					ToolCallName: "Read",
-					ToolOutput:   "package main\n",
+					Type:           llm.StreamEventToolOutput,
+					ToolCallID:     "toolu_1",
+					ToolCallName:   "Read",
+					ToolOutput:     "package main\n",
+					ToolDurationMS: &toolDuration,
 				},
 			},
 			want: ChatStreamEvent{
@@ -141,6 +143,7 @@ func TestAgentEventToStreamEventMapsRuntimeEvents(t *testing.T) {
 					ToolCallID: "toolu_1",
 					Name:       "Read",
 					Content:    "package main\n",
+					DurationMs: &toolDuration,
 				},
 			},
 		},

@@ -190,6 +190,7 @@ func (s *Server) registerProviderRoutes(r chi.Router) {
 		r.Get("/{providerType}/usage", s.handleProviderUsage)
 		r.Get("/{providerType}/usage/history", s.handleProviderUsageHistory)
 		r.Get("/{providerType}/usage/tokens", s.handleProviderTokenUsage)
+		r.Get("/{providerType}/usage/latency", s.handleProviderLatencyUsage)
 		r.Put("/{providerType}", s.handleUpdateProvider)
 		r.Delete("/{providerType}", s.handleDeleteProvider)
 		r.Post("/{providerType}/test", s.handleTestProvider)

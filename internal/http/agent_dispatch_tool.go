@@ -706,7 +706,7 @@ func lastLocalAgentAssistantContent(messages []MessageResponse) string {
 
 func isTerminalLocalAgentStatus(status string) bool {
 	switch strings.TrimSpace(status) {
-	case string(session.StatusCompleted), string(session.StatusFailed), string(session.StatusPaused), string(session.StatusInputRequired), string(session.StatusWaitingExternal):
+	case string(session.StatusCompleted), string(session.StatusFailed), string(session.StatusDismissed), string(session.StatusPaused), string(session.StatusInputRequired), string(session.StatusWaitingExternal):
 		return true
 	default:
 		return false

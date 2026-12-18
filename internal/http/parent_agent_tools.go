@@ -66,6 +66,7 @@ var toolPlacements = map[string]toolPlacement{
 	"chrome_extension":     placementParent, // the extension connects only to the parent port
 	"recurring_jobs":       placementParent, // Caesar reads jobs from the parent store
 	"tasks":                placementParent, // Caesar reads tasks from the parent store
+	"suggest_session":      placementParent,
 	// Host children have their own store without the project or its past sessions.
 	"project_session_history": placementParent,
 
@@ -84,7 +85,7 @@ var toolPlacements = map[string]toolPlacement{
 	"question": placementChild, "random_number": placementChild,
 	"read": placementChild, "relevance_gate": placementChild, "replace_lines": placementChild,
 	"session_task_progress": placementChild, "show_html": placementChild, "sql_query": placementChild, "stt": placementChild,
-	"suggest_git_commit": placementChild, "suggest_session": placementChild, "take_camera_photo_tool": placementChild,
+	"suggest_git_commit": placementChild, "take_camera_photo_tool": placementChild,
 	"take_screenshot_tool": placementChild, "tts": placementChild, "wait_until": placementChild, "write": placementChild,
 	"youtube_transcript": placementChild,
 }
@@ -121,7 +122,7 @@ func parentAgentToolAllowedFor(name string, docker bool) bool {
 // passwords also stay with user-started sessions: a delegated run is started by
 // an LLM, so prompt injection could otherwise exfiltrate them.
 func parentAgentToolAllowedForSession(name string, docker, delegated bool) bool {
-	if delegated && (isDelegationTool(name) || name == "website_credentials") {
+	if delegated && (isDelegationTool(name) || name == "website_credentials" || name == "suggest_session") {
 		return false
 	}
 	return parentAgentToolAllowedFor(name, docker)

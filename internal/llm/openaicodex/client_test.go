@@ -119,6 +119,17 @@ func TestNewClientWithOptions_UsesEnvResponseHeaderTimeout(t *testing.T) {
 	}
 }
 
+func TestNewClientWithOptions_ReusesSharedHTTPTransport(t *testing.T) {
+	first := NewClientWithOptions("", "gpt-6-luna", "", Options{})
+	second := NewClientWithOptions("", "gpt-6-luna", "", Options{})
+	if first.httpClient.Transport != llm.SharedHTTPTransport(defaultResponseHeaderTimeout) {
+		t.Fatalf("client does not use shared HTTP transport")
+	}
+	if first.httpClient.Transport != second.httpClient.Transport {
+		t.Fatalf("clients with identical timeouts did not share HTTP transport")
+	}
+}
+
 func TestChat_DoesNotSendUnsupportedMaxOutputTokens(t *testing.T) {
 	var raw map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

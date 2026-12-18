@@ -31,6 +31,7 @@ func isManagedAppSettingKey(key string) bool {
 		"AAGENT_GIT_COMMIT_PROMPT_TEMPLATE":                   {},
 		"AAGENT_GIT_PR_DESCRIPTION_PROMPT_TEMPLATE":           {},
 		"AAGENT_LLM_RETRIES":                                  {},
+		"AAGENT_MAX_OPEN_SUGGESTIONS_PER_SESSION":             {},
 		"AAGENT_MEETING_SUMMARY_PROMPT_TEMPLATE":              {},
 		"AAGENT_MY_MIND_ROOT_FOLDER":                          {},
 		"AAGENT_NAME":                                         {},

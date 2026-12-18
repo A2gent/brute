@@ -280,9 +280,15 @@ func (s *Server) setSessionArchived(w http.ResponseWriter, ctx context.Context, 
 				continue
 			}
 			sess.Metadata = storage.SetSessionMetadataTime(sess.Metadata, storage.SessionArchivedAtKey, &now)
+			if sess.Status == session.StatusQueued && !sess.HasAssistantMessage() {
+				sess.SetStatus(session.StatusDismissed)
+			}
 		} else {
 			sess.Metadata = storage.SetSessionMetadataTime(sess.Metadata, storage.SessionArchivedAtKey, nil)
 			sess.Metadata = storage.SetSessionMetadataTime(sess.Metadata, storage.SessionArchiveAnalyzedAtKey, nil)
+			if sess.Status == session.StatusDismissed {
+				sess.SetStatus(session.StatusQueued)
+			}
 			// A restored queued session under a still-archived parent would be a hidden orphan.
 			if id == root.ID && sess.Status == session.StatusQueued && s.parentIsArchived(sess) {
 				sess.ParentID = nil

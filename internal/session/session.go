@@ -22,6 +22,7 @@ const (
 	StatusInputRequired   Status = "input_required"   // Agent is waiting for user input
 	StatusCompleted       Status = "completed"
 	StatusFailed          Status = "failed"
+	StatusDismissed       Status = "dismissed"
 )
 
 // Session represents an agent session
@@ -121,6 +122,18 @@ func NewWithJob(agentID string, jobID string) *Session {
 	sess := New(agentID)
 	sess.JobID = &jobID
 	return sess
+}
+
+func (s *Session) HasAssistantMessage() bool {
+	if s == nil {
+		return false
+	}
+	for _, msg := range s.Messages {
+		if strings.EqualFold(strings.TrimSpace(msg.Role), "assistant") {
+			return true
+		}
+	}
+	return false
 }
 
 // AddMessage adds a message to the session

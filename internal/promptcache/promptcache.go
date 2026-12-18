@@ -67,7 +67,7 @@ func PolicyFor(provider, model, openAIRetention string, observedTTL time.Duratio
 		if !SupportsOpenAIPromptCache(model) {
 			return Policy{}, false
 		}
-		if openaicodex.EffectivePromptCacheRetention(model, openAIRetention) == "24h" {
+		if openaicodex.EffectivePromptCacheRetention(model, openAIRetention) == "24h" || openaicodex.UsesPromptCacheOptions(model) {
 			// Extended retention keeps entries up to 24h; 30 minutes is the
 			// lower bound shown so nobody is promised a 24h hit.
 			return Policy{TTL: ExtendedTTL, Estimated: true}, true

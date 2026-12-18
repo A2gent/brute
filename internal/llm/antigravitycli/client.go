@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/A2gent/brute/internal/llm"
@@ -25,12 +26,18 @@ const (
 )
 
 type Options struct {
-	Executable      string
-	WorkDir         string
-	SkipPermissions bool
-	MCPBridge       MCPBridgeHook
-	BridgeCommand   []string
-	MCPConfigPath   string
+	Executable             string
+	WorkDir                string
+	SkipPermissions        bool
+	Identity               string
+	NoSessionPersistence   bool
+	Persistent             bool
+	PersistentIdleTimeout  time.Duration
+	PersistentMaxProcesses int
+	MCPBridge              MCPBridgeHook
+	MCPBridgeGeneration    string
+	BridgeCommand          []string
+	MCPConfigPath          string
 }
 
 type Client struct {
@@ -145,20 +152,44 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 	}
 	logging.LogRequestWithContent(model, len(request.Messages), len(request.Tools) > 0, lastMsg)
 
+	resumeID := c.resumeConversationID(model, request.ProviderSessionCursor)
+	if c.persistentEnabled(request) {
+		resp, err, handled := c.chatPersistent(ctx, request, model, resumeID, onEvent)
+		if handled {
+			if err != nil && resumeID != "" && ctx.Err() == nil && isResumeError(err) {
+				logging.Warn("Antigravity CLI could not resume conversation %s; retrying as a fresh conversation: %v", resumeID, err)
+				resp, err, handled = c.chatPersistent(ctx, request, model, "", onEvent)
+				if handled {
+					return resp, err
+				}
+			} else {
+				return resp, err
+			}
+		}
+	}
+	resp, err := c.chatSpawn(ctx, request, model, resumeID, onEvent)
+	if err != nil && resumeID != "" && ctx.Err() == nil && isResumeError(err) {
+		logging.Warn("Antigravity CLI could not resume conversation %s; retrying as a fresh conversation: %v", resumeID, err)
+		return c.chatSpawn(ctx, request, model, "", onEvent)
+	}
+	return resp, err
+}
+
+func (c *Client) chatSpawn(ctx context.Context, request *llm.ChatRequest, model, resumeID string, onEvent func(llm.StreamEvent) error) (*llm.ChatResponse, error) {
 	agyPath, err := ResolveExecutable(c.options.Executable)
 	if err != nil {
 		return nil, fmt.Errorf("Antigravity CLI executable %q was not found; install it with `%s` or set AAGENT_ANTIGRAVITY_CLI_PATH", c.options.Executable, InstallCommand)
 	}
-	messages, removeImages, err := stageImages(request.Messages)
+	rawMessages := messagesFor(request, resumeID)
+	messages, removeImages, err := stageImages(rawMessages)
 	if err != nil {
 		return nil, err
 	}
 	defer removeImages()
-	stagedRequest := *request
-	stagedRequest.Messages = messages
 	bridge := c.newMCPBridgeInvocation(ctx, agyPath)
 	defer bridge.revoke()
-	cmd := exec.CommandContext(ctx, agyPath, c.buildArgs(model, buildPrompt(&stagedRequest, len(bridge.env) > 0))...)
+	prompt := promptFor(request, messages, resumeID, len(bridge.env) > 0)
+	cmd := exec.CommandContext(ctx, agyPath, c.buildPrintArgs(model, prompt, resumeID)...)
 	cmd.Dir = c.options.WorkDir
 	if len(bridge.env) > 0 {
 		cmd.Env = append(os.Environ(), bridge.env...)
@@ -198,11 +229,23 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return nil, ctxErr
 	}
-	return state.finish(waitErr, stderr.String())
+	resp, err := state.finish(waitErr, stderr.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp.ProviderSessionCursor = c.sessionCursor(model, resp.ResponseID)
+	return resp, nil
 }
 
 func (c *Client) buildArgs(model, prompt string) []string {
+	return c.buildPrintArgs(model, prompt, "")
+}
+
+func (c *Client) buildPrintArgs(model, prompt, resumeID string) []string {
 	args := []string{"--print", prompt, "--output-format", "stream-json"}
+	if resumeID != "" {
+		args = append(args, "--conversation", resumeID)
+	}
 	if model != "" {
 		args = append(args, "--model", model)
 	}
@@ -217,6 +260,7 @@ type streamState struct {
 	content    strings.Builder
 	result     *resultInfo
 	usage      llm.TokenUsage
+	stepUsage  map[int]usageInfo
 	responseID string
 	model      string
 	tools      map[int]int
@@ -229,6 +273,7 @@ type streamState struct {
 func newStreamState(onEvent func(llm.StreamEvent) error) *streamState {
 	return &streamState{
 		emit:       onEvent,
+		stepUsage:  map[int]usageInfo{},
 		tools:      map[int]int{},
 		toolInputs: map[int]string{},
 		restored:   map[int]string{},
@@ -269,6 +314,9 @@ func (s *streamState) handleLine(line []byte) error {
 func (s *streamState) handleStep(step *stepUpdate) error {
 	if step.ConversationID != "" {
 		s.responseID = step.ConversationID
+	}
+	if step.Usage != nil {
+		s.stepUsage[step.StepIndex] = *step.Usage
 	}
 	switch step.StepType {
 	case "agent_response":
@@ -366,7 +414,30 @@ func unwrapAntigravityMCPTool(name, input string) (string, string) {
 	return toolName, args
 }
 
-func (s *streamState) finish(waitErr error, stderr string) (*llm.ChatResponse, error) {
+func (s *streamState) turnUsage(prevCumulative *usageInfo) llm.TokenUsage {
+	if len(s.stepUsage) > 0 {
+		var total usageInfo
+		for _, u := range s.stepUsage {
+			total.InputTokens += u.InputTokens
+			total.OutputTokens += u.OutputTokens
+			total.ThinkingTokens += u.ThinkingTokens
+			total.CacheReadTokens += u.CacheReadTokens
+		}
+		return total.tokenUsage()
+	}
+	if prevCumulative != nil && s.result != nil && s.result.Usage != nil {
+		delta := usageInfo{
+			InputTokens:     max(0, s.result.Usage.InputTokens-prevCumulative.InputTokens),
+			OutputTokens:    max(0, s.result.Usage.OutputTokens-prevCumulative.OutputTokens),
+			ThinkingTokens:  max(0, s.result.Usage.ThinkingTokens-prevCumulative.ThinkingTokens),
+			CacheReadTokens: max(0, s.result.Usage.CacheReadTokens-prevCumulative.CacheReadTokens),
+		}
+		return delta.tokenUsage()
+	}
+	return s.result.Usage.tokenUsage()
+}
+
+func (s *streamState) finish(waitErr error, stderr string, prevCumulative *usageInfo) (*llm.ChatResponse, error) {
 	if s.result != nil && !strings.EqualFold(s.result.Status, "SUCCESS") {
 		return nil, fmt.Errorf("Antigravity CLI failed: %s", normalizeErrorMessage(firstNonEmpty(s.result.Error, stderr, strings.Join(s.plainLines, "\n"), s.result.Status)))
 	}
@@ -377,7 +448,7 @@ func (s *streamState) finish(waitErr error, stderr string) (*llm.ChatResponse, e
 		return nil, fmt.Errorf("Antigravity CLI ended without a result: %s", normalizeErrorMessage(firstNonEmpty(stderr, strings.Join(s.plainLines, "\n"), "no output")))
 	}
 	content := strings.TrimSpace(firstNonEmpty(s.result.Response, s.content.String()))
-	s.usage = s.result.Usage.tokenUsage()
+	s.usage = s.turnUsage(prevCumulative)
 	if len(s.tools) > 0 {
 		s.usage.ContextTokens = -1
 	}
@@ -411,11 +482,14 @@ func normalizeErrorMessage(raw string) string {
 }
 
 type limitedBuffer struct {
+	mu    sync.Mutex
 	buf   bytes.Buffer
 	limit int
 }
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	if remaining := b.limit - b.buf.Len(); remaining > 0 {
 		if len(p) > remaining {
 			b.buf.Write(p[:remaining])
@@ -427,6 +501,8 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 }
 
 func (b *limitedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	return strings.TrimSpace(b.buf.String())
 }
 

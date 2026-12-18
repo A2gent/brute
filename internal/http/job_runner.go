@@ -104,7 +104,11 @@ type preparedJobExecution struct {
 }
 
 // ExecuteJob runs a recurring job using the same agent routing as chat sessions.
+// It returns a nil execution when the run was deferred until provider quota resets.
 func (s *Server) ExecuteJob(ctx context.Context, job *storage.RecurringJob) (*storage.JobExecution, error) {
+	if s.deferJobForQuota(ctx, job) {
+		return nil, nil
+	}
 	if decision := s.evaluateJobGate(ctx, job); !decision.Run {
 		return s.recordSkippedJobExecution(job, decision.Reason)
 	}
@@ -237,6 +241,7 @@ func (s *Server) finishJobExecution(ctx context.Context, job *storage.RecurringJ
 
 	var runErr error
 	var output string
+	failedSess := sess
 	if prepared.queued {
 		// The serial queue worker runs the session; wait for it to leave queued/running.
 		final, err := s.waitForQueuedJobSession(ctx, sess.ID)
@@ -247,23 +252,39 @@ func (s *Server) finishJobExecution(ctx context.Context, job *storage.RecurringJ
 		}
 		if final != nil {
 			output = lastAssistantContent(final)
+			failedSess = final
 		}
 	} else {
 		result, err := s.runSessionWithoutStreaming(ctx, sess, effectiveTaskPrompt)
 		runErr = err
 		if finalizeErr := s.finalizeSessionRunWithoutStreaming(ctx, sess, result, runErr); finalizeErr != nil && !isCancellationError(finalizeErr) {
+			if until, provider, waiting := s.jobQuotaFailure(ctx, job, sess, finalizeErr); waiting {
+				s.completeJobExecution(job, exec, now, "", nil, until, provider)
+				return
+			}
 			s.failJobExecution(exec, sess, finalizeErr.Error())
 			return
 		}
 		output = result.Content
 	}
 
+	until, provider, _ := s.jobQuotaFailure(ctx, job, failedSess, runErr)
+	s.completeJobExecution(job, exec, now, output, runErr, until, provider)
+}
+
+// completeJobExecution stores the run outcome and the next run. A non-zero quotaUntil
+// marks a run that ran out of quota: it waits for the reset instead of failing per tick.
+func (s *Server) completeJobExecution(job *storage.RecurringJob, exec *storage.JobExecution, startedAt time.Time, output string, runErr error, quotaUntil time.Time, quotaProvider string) {
 	finishedAt := time.Now()
 	exec.FinishedAt = &finishedAt
-	if runErr != nil {
+	switch {
+	case !quotaUntil.IsZero():
+		exec.Status = jobExecutionStatusWaitingQuota
+		exec.Error = quotaWaitReason(quotaUntil)
+	case runErr != nil:
 		exec.Status = "failed"
 		exec.Error = runErr.Error()
-	} else {
+	default:
 		exec.Status = "success"
 		output := strings.TrimSpace(output)
 		if len(output) > 10000 {
@@ -277,25 +298,18 @@ func (s *Server) finishJobExecution(ctx context.Context, job *storage.RecurringJ
 		logging.Error("Failed to update execution record: %v", err)
 	}
 
-	job.LastRunAt = &now
-	nextRun, err := s.calculateNextRun(job.ScheduleCron, now)
-	if err == nil {
+	job.LastRunAt = &startedAt
+	clearJobQuotaWait(job)
+	// Missed ticks are not replayed: the next run follows the cron from this attempt.
+	if nextRun, err := s.calculateNextRun(job.ScheduleCron, startedAt); err == nil {
 		job.NextRunAt = &nextRun
 	}
-	job.UpdatedAt = now
-
+	if !quotaUntil.IsZero() && job.TriggerType != "webhook" {
+		setJobQuotaWait(job, quotaUntil, quotaProvider)
+	}
+	job.UpdatedAt = startedAt
 	// WHY: UPDATE-only so finishing a run cannot recreate a loop the user already deleted.
-	updated, err := s.store.UpdateExistingJob(job)
-	if err != nil {
-		logging.Error("Failed to update job after execution: %v", err)
-		return
-	}
-	if updated {
-		s.publishProjectResourcesChanged("jobs", resourceProjectID(job.ProjectID))
-	}
-	if !updated {
-		logging.Info("Skipped post-run update for deleted job %s (%s)", job.Name, job.ID)
-	}
+	s.persistJobSchedule(job)
 }
 
 func (s *Server) failJobExecution(exec *storage.JobExecution, sess *session.Session, message string) {

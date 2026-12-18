@@ -309,10 +309,12 @@ func (t *recurringJobsTool) handleRunNow(ctx context.Context, p recurringJobsPar
 	}
 
 	payload := map[string]interface{}{
-		"triggered":  true,
+		"triggered":  exec != nil,
 		"job_id":     jobID,
-		"execution":  t.server.executionToResponse(exec),
 		"job_status": t.server.jobToResponse(job),
+	}
+	if exec != nil {
+		payload["execution"] = t.server.executionToResponse(exec)
 	}
 	return jsonToolOutput(payload)
 }

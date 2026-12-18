@@ -454,6 +454,8 @@ func (s *Server) jobToResponse(job *storage.RecurringJob) JobResponse {
 		Enabled:            job.Enabled,
 		LastRunAt:          job.LastRunAt,
 		NextRunAt:          job.NextRunAt,
+		QuotaWaitUntil:     job.QuotaWaitUntil,
+		QuotaWaitProvider:  job.QuotaWaitProvider,
 		CreatedAt:          job.CreatedAt,
 		UpdatedAt:          job.UpdatedAt,
 		JobConfigStatus:    JobConfigStatus{ConfigError: s.validateJobLaunchConfig(context.Background(), job, jobModelCatalogCachedOnly)},

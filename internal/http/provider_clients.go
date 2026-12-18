@@ -220,7 +220,8 @@ func (s *Server) providerSessionPersistence(providerType config.ProviderType) bo
 }
 
 func (s *Server) providerSessionPersistenceForConfig(providerType config.ProviderType, configured *bool) bool {
-	if !config.IsClaudeProviderRef(string(providerType)) && providerType != config.ProviderCursor {
+	isAntigravity := s != nil && s.config != nil && s.config.IsAntigravityRef(string(providerType))
+	if !config.IsClaudeProviderRef(string(providerType)) && providerType != config.ProviderCursor && !isAntigravity {
 		return false
 	}
 	if configured != nil {

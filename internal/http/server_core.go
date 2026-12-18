@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/A2gent/brute/internal/llm/quota"
 	"io"
 	"net"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 	"github.com/A2gent/brute/internal/contextcompress"
 	"github.com/A2gent/brute/internal/filesearch"
 	"github.com/A2gent/brute/internal/llm"
+	"github.com/A2gent/brute/internal/llm/antigravitycli"
 	"github.com/A2gent/brute/internal/llm/claudecli"
 	"github.com/A2gent/brute/internal/logging"
 	"github.com/A2gent/brute/internal/runtimeenv"
@@ -94,6 +96,7 @@ type Server struct {
 	contextCompressor        *contextcompress.Compressor
 	claudeHealthCache        *claudeHealthCache
 	usageHistory             *providerUsageHistory
+	quotaBlocks              *quota.Registry
 	approvalBroker           *approval.Broker
 	approvalAuditMu          sync.Mutex
 	approvalResolvePayloadMu sync.Mutex
@@ -104,6 +107,8 @@ type Server struct {
 	parentAgentToolsURL      string
 	parentAgentToolsMu       sync.Mutex
 	parentAgentTools         map[string]*parentAgentToolsCapability
+	openSuggestionsMu        sync.Mutex
+	openSuggestions          map[string]map[string]struct{}
 	writeTaskSource          func(string, []byte, os.FileMode) error
 	removeTaskSource         func(string) error
 
@@ -162,6 +167,7 @@ func NewServer(
 		chromeExtensionBridge:  newChromeExtensionBridge(),
 		contextCompressor:      contextcompress.NewCompressorWithSessionStore(contextcompress.Config{Enabled: true}, sessionManager),
 		claudeHealthCache:      newClaudeHealthCache(),
+		quotaBlocks:            quota.NewRegistry(),
 		approvalResolvePayload: make(map[string]approvalResolvePayload),
 		mcpBridge:              newMCPBridgeState(),
 		parentMCPKey:           consumeParentMCPKey(),
@@ -269,6 +275,7 @@ func (s *Server) Run(ctx context.Context) error {
 		<-ctx.Done()
 		logging.Info("Shutting down HTTP server...")
 		claudecli.ClosePersistentProcesses()
+		antigravitycli.ClosePersistentProcesses()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		server.Shutdown(shutdownCtx)

@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -12,7 +13,15 @@ import (
 )
 
 func (s *Server) newAntigravityClient(model, workDir string) llm.Client {
-	return antigravitycli.NewClientWithOptions(model, antigravitycli.Options{WorkDir: workDir, MCPBridge: antigravitycli.MCPBridgeHook(s.claudecliMCPBridgeHook)})
+	noSessionPersistence := envBoolDefault("AAGENT_ANTIGRAVITY_CLI_NO_SESSION_PERSISTENCE", false) || !s.providerSessionPersistence(config.ProviderGoogle)
+	return antigravitycli.NewClientWithOptions(model, antigravitycli.Options{
+		WorkDir:              workDir,
+		Identity:             s.providerSessionIdentity(string(config.ProviderGoogle)),
+		NoSessionPersistence: noSessionPersistence,
+		Persistent:           envBoolDefault("AAGENT_ANTIGRAVITY_CLI_PERSISTENT", true),
+		MCPBridge:            antigravitycli.MCPBridgeHook(s.claudecliMCPBridgeHook),
+		MCPBridgeGeneration:  fmt.Sprintf("%p:%d", s.mcpBridge, s.Port()),
+	})
 }
 
 func (s *Server) applyGoogleAuthMode(provider *config.Provider, def *config.ProviderDefinition, req UpdateProviderRequest) error {
@@ -46,6 +55,7 @@ func (s *Server) decorateGoogleProviderResponse(resp *ProviderConfigResponse) {
 	resp.AuthMode = config.GoogleAuthModeAntigravity
 	resp.Configured = resp.AntigravityInstalled
 	resp.BaseURL = ""
+	resp.StatefulResponses = s.providerSessionPersistence(config.ProviderGoogle)
 }
 
 func (s *Server) listAntigravityModels(w http.ResponseWriter, r *http.Request) {

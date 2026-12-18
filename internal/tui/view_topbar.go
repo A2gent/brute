@@ -53,7 +53,7 @@ func (m Model) renderTopBar() string {
 		statusIcon = statusPausedStyle.Render("…")
 	case session.StatusCompleted:
 		statusIcon = statusCompletedStyle.Render("✓")
-	case session.StatusFailed:
+	case session.StatusFailed, session.StatusDismissed:
 		statusIcon = statusFailedStyle.Render("✗")
 	case session.StatusInputRequired:
 		statusIcon = statusInputRequiredStyle.Render("?")

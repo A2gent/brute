@@ -59,6 +59,7 @@ type Server struct {
 	runParentCtx             context.Context
 	activeRunsMu             sync.Mutex
 	activeRuns               map[string]map[string]context.CancelFunc
+	localLoopRuns            sync.Map
 	pendingDrainMu           sync.Mutex // serializes queued-message promotion so two drains never start parallel runs
 	browserSessionToolsMu    sync.Mutex
 	browserSessionTools      map[string]map[*integrationtools.BrowserChromeTool]struct{}

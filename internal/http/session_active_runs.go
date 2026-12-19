@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/A2gent/brute/internal/session"
 	"github.com/google/uuid"
 )
 
@@ -24,6 +25,21 @@ func (s *Server) registerActiveSessionRun(sessionID string, cancel context.Cance
 	}
 	runs[runID] = cancel
 	return runID
+}
+
+// A provider switch runs the agent loop in the parent even for a direct-agent session,
+// so its child is idle and notes for the run belong in the parent transcript.
+func (s *Server) markLocalLoopRun(sessionID string) func() {
+	s.localLoopRuns.Store(sessionID, struct{}{})
+	return func() { s.localLoopRuns.Delete(sessionID) }
+}
+
+func (s *Server) steersDirectAgent(sess *session.Session) bool {
+	if !s.hasDirectAgentTarget(sess) {
+		return false
+	}
+	_, local := s.localLoopRuns.Load(sess.ID)
+	return !local
 }
 
 func (s *Server) activeSessionRunCount(sessionID string) int {

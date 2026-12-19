@@ -241,7 +241,7 @@ func (s *Server) requeuePendingMessage(sessionID string, msg *session.PendingMes
 func (s *Server) steerIntoActiveRun(sess *session.Session, msg *session.PendingMessage) error {
 	// The child agent is the one that reads the note: without it the text would only
 	// show up in the parent transcript.
-	direct := s.hasDirectAgentTarget(sess)
+	direct := s.steersDirectAgent(sess)
 	if direct {
 		if err := s.forwardDirectAgentInjection(s.sessionRunParentContext(), sess, msg.Content, msg.Images); err != nil {
 			return err

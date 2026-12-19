@@ -138,7 +138,7 @@ func (s *Server) forwardDirectAgentInjection(ctx context.Context, sess *session.
 // steerDirectAgentInjection forwards an injected note when the session is a
 // direct-agent proxy with an active run; otherwise it is a no-op.
 func (s *Server) steerDirectAgentInjection(sess *session.Session, content string, images []session.ImageAttachment) {
-	if sess == nil || !s.hasDirectAgentTarget(sess) || s.activeSessionRunCount(sess.ID) == 0 {
+	if sess == nil || !s.steersDirectAgent(sess) || s.activeSessionRunCount(sess.ID) == 0 {
 		return
 	}
 	if err := s.forwardDirectAgentInjection(s.sessionRunParentContext(), sess, content, images); err != nil {

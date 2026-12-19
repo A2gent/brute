@@ -198,10 +198,12 @@ func (s *Server) createProviderTransition(w http.ResponseWriter, r *http.Request
 		return
 	}
 	session.PutProviderTransition(sess, t)
+	// WHY: the switch starts the run right away; "paused" stayed for the whole run, so
+	// the session looked stopped and could not be resumed while it was still working.
 	if t.Confirmation == "pending" {
 		sess.SetStatus(session.StatusInputRequired)
 	} else {
-		sess.SetStatus(session.StatusPaused)
+		sess.SetStatus(session.StatusRunning)
 	}
 	if err := s.sessionManager.Save(sess); err != nil {
 		s.errorResponse(w, 500, err.Error())
@@ -320,6 +322,7 @@ func (s *Server) startTransitionRun(ctx context.Context, release func(), sess *s
 		// a failed/unconfigured source. The agent still enforces consent before Chat.
 		t := session.CurrentProviderTransition(sess)
 		if t != nil && t.Cause == "manual" {
+			defer s.markLocalLoopRun(sess.ID)()
 			client, window, err := s.resolveTransitionTarget(sess, t.Target)
 			if err != nil {
 				t.Phase = "paused"
@@ -346,6 +349,10 @@ func (s *Server) startTransitionRun(ctx context.Context, release func(), sess *s
 					s.publishSessionEvent(sess.ID, event)
 				}
 			})
+			if err != nil && sess.Status == session.StatusRunning {
+				sess.SetStatus(session.StatusPaused)
+				_ = s.sessionManager.Save(sess)
+			}
 			if err != nil && !errors.Is(err, agent.ErrTransitionPaused) {
 				s.publishSessionEvent(sess.ID, ChatStreamEvent{Type: "error", Error: err.Error()})
 			}

@@ -125,6 +125,25 @@ func (m *hostRuntimeManager) stopForDefinition(defID string, exceptName string) 
 	return stopped
 }
 
+// stopIdleSiblings frees memory held by a definition's instances for other
+// projects. WHY: they were once stopped unconditionally, so two projects using
+// the same agent killed each other's running turns ("unexpected EOF").
+func (m *hostRuntimeManager) stopIdleSiblings(ctx context.Context, defID string, exceptName string) {
+	for _, agent := range m.list() {
+		if agent.Name == exceptName || agent.Labels[dockerRuntimeAgentDefLabelKey] != defID {
+			continue
+		}
+		lock := m.creationLock(agent.Name)
+		if !lock.TryLock() {
+			continue // being handed out right now
+		}
+		if !m.server.dockerRuntime.inUse(ctx, agent) {
+			m.stopByName(agent.Name)
+		}
+		lock.Unlock()
+	}
+}
+
 // stopByName stops one host process; false means no such host agent.
 func (m *hostRuntimeManager) stopByName(name string) bool {
 	if m == nil {
@@ -188,7 +207,7 @@ func (p *hostAgentProc) stop() {
 }
 
 // ensure returns a healthy host process for the definition, spawning one when
-// needed. Like the Docker runtime there is one instance per definition.
+// needed. Instances are per definition and project; idle siblings are stopped.
 func (m *hostRuntimeManager) ensure(ctx context.Context, def *agentdef.Definition, workspace dockerWorkspaceBinding) (*LocalDockerAgent, error) {
 	if def == nil || def.Runtime.Type != agentdef.RuntimeHost {
 		return nil, fmt.Errorf("definition is not a host runtime agent")
@@ -201,7 +220,11 @@ func (m *hostRuntimeManager) ensure(ctx context.Context, def *agentdef.Definitio
 	lock.Lock()
 	defer lock.Unlock()
 
-	m.stopForDefinition(def.Agent.ID, name)
+	// Runs before the unlock, so a sibling never sees this instance as idle
+	// between being handed out and receiving its first session.
+	defer m.server.dockerRuntime.touch(name)
+
+	m.stopIdleSiblings(ctx, def.Agent.ID, name)
 
 	m.mu.Lock()
 	existing := m.procs[name]
@@ -214,19 +237,14 @@ func (m *hostRuntimeManager) ensure(ctx context.Context, def *agentdef.Definitio
 		existing.stop()
 		existing = nil
 	}
-	if existing != nil && existing.alive() && existing.labels[overlayPromptLabel] != m.server.overlayFingerprint(def) {
-		existing.stop()
-		existing = nil
-	}
-	if existing != nil && existing.alive() && globalSystemPromptStale(existing.labels, m.server.currentInheritedPrompts()) {
-		logging.Info("Host runtime: agent %s runs an outdated global or agent prompt settings; restarting", name)
-		existing.stop()
-		existing = nil
-	}
-	if existing != nil && existing.alive() && llmConfigStale(existing.labels, def) {
-		logging.Info("Host runtime: agent %s runs an outdated LLM config; restarting", name)
-		existing.stop()
-		existing = nil
+	if existing != nil && existing.alive() && m.server.agentRuntimeConfigStale(existing.labels, def) {
+		if hasRunningSessions(ctx, existing.asAgent().APIURL) {
+			logging.Info("Host runtime: agent %s has an outdated config but is working; restart postponed", name)
+		} else {
+			logging.Info("Host runtime: agent %s has an outdated config; restarting", name)
+			existing.stop()
+			existing = nil
+		}
 	}
 	if existing != nil && existing.alive() {
 		healthCtx, cancel := context.WithTimeout(ctx, dockerRuntimeHealthTimeout)

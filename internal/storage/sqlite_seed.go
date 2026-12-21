@@ -506,7 +506,25 @@ func (s *SQLiteStore) ensureBodyProjectDefaults() error {
 	return os.WriteFile(schemaPath, []byte(agentDefinitionSchemaYAML), 0o644)
 }
 
-const soulGitignoreManagedBlock = "# A2gent Soul defaults\nlogs/\n*.log\n"
+const soulGitignoreLegacyBlock = "# A2gent Soul defaults\nlogs/\n*.log\n"
+
+// The Soul folder is also the agent data path, so it holds the database, credentials and
+// gigabytes of runtime files. An allowlist keeps "stage all" from committing any of them.
+const soulGitignoreManagedBlock = `# A2gent Soul defaults
+/*
+!/.gitignore
+!/*.md
+!/agents/
+!/assets/
+!/skills/
+!/workflows/
+.DS_Store
+.env
+__pycache__/
+node_modules/
+*.db
+*.log
+`
 
 func (s *SQLiteStore) ensureSoulProjectDefaults() error {
 	if strings.TrimSpace(s.dataPath) == "" {
@@ -524,6 +542,10 @@ func (s *SQLiteStore) ensureSoulProjectDefaults() error {
 	}
 
 	content := string(existing)
+	if strings.Contains(content, soulGitignoreLegacyBlock) {
+		content = strings.Replace(content, soulGitignoreLegacyBlock, soulGitignoreManagedBlock, 1)
+		return os.WriteFile(gitignorePath, []byte(content), 0o644)
+	}
 	if strings.Contains(content, "# A2gent Soul defaults") {
 		return nil
 	}

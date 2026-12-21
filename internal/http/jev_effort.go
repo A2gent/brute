@@ -25,9 +25,6 @@ const (
 // Codex uses the same reasoning models as the public OpenAI API. Reuse the
 // auxiliary capability check, including models that reject low effort.
 func jevEffortFloor(provider config.ProviderType, model string) string {
-	if provider == config.ProviderOpenAICodex {
-		provider = config.ProviderOpenAI
-	}
 	return auxiliaryReasoningEffort(provider, model)
 }
 

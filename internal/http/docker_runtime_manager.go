@@ -95,6 +95,51 @@ func (m *dockerRuntimeManager) lastUsedAt(containerName string) (time.Time, bool
 	return at, ok
 }
 
+// agentStartGrace covers the gap between handing out a runtime and its session
+// showing up as running.
+const agentStartGrace = time.Minute
+
+// inUse reports whether stopping the runtime could interrupt work. An agent that
+// does not answer counts as busy.
+func (m *dockerRuntimeManager) inUse(ctx context.Context, agent LocalDockerAgent) bool {
+	if !agent.Running {
+		return false
+	}
+	if last, known := m.lastUsedAt(agent.Name); known && time.Since(last) < agentStartGrace {
+		return true
+	}
+	running, known := countRunningSessions(ctx, agent.APIURL)
+	return !known || running > 0
+}
+
+func hasRunningSessions(ctx context.Context, apiURL string) bool {
+	running, known := countRunningSessions(ctx, apiURL)
+	return known && running > 0
+}
+
+// removeIdleSiblings is the Docker counterpart of hostRuntimeManager.stopIdleSiblings.
+func (m *dockerRuntimeManager) removeIdleSiblings(ctx context.Context, defID string, exceptName string) {
+	m.server.hostRuntime.stopIdleSiblings(ctx, defID, exceptName)
+	containers, err := listLocalBruteContainers(ctx)
+	if err != nil {
+		logging.Warn("Failed to list containers for agent definition %s cleanup: %v", defID, err)
+		return
+	}
+	for _, container := range containers {
+		if container.Name == exceptName || container.Labels[dockerRuntimeAgentDefLabelKey] != defID {
+			continue
+		}
+		lock := m.creationLock(container.Name)
+		if !lock.TryLock() {
+			continue
+		}
+		if !m.inUse(ctx, container) {
+			removeDockerContainerByName(ctx, container.Name)
+		}
+		lock.Unlock()
+	}
+}
+
 // creationLock serializes ensure calls per container name so parallel
 // delegations to the same agent never race two `docker run`s.
 func (m *dockerRuntimeManager) creationLock(containerName string) *sync.Mutex {
@@ -365,28 +410,21 @@ func (m *dockerRuntimeManager) ensureAgentContainerForWorkspace(ctx context.Cont
 	lock.Lock()
 	defer lock.Unlock()
 
-	if err := m.server.ensureSingleManagedContainerForAgentDefinition(ctx, def.Agent.ID, containerName); err != nil {
-		return nil, err
-	}
+	m.removeIdleSiblings(ctx, def.Agent.ID, containerName)
 
 	agent, findErr := findLocalBruteContainer(ctx, containerName)
 	var err error
 	// WHY: the definition may have been edited (e.g. provider switched from cursor
 	// to codex) without going through import, leaving a container that still runs
 	// the old LLM config. Recreate it instead of reusing it warm.
-	if findErr == nil && llmConfigStale(agent.Labels, def) {
-		logging.Info("Docker runtime: container %s runs an outdated LLM config; recreating", containerName)
-		removeDockerContainerByName(ctx, containerName)
-		findErr = errors.New("recreate: stale llm config")
-	}
-	if findErr == nil && agent.Labels[overlayPromptLabel] != m.server.overlayFingerprint(def) {
-		removeDockerContainerByName(ctx, containerName)
-		findErr = errors.New("recreate: changed project overlay")
-	}
-	if findErr == nil && globalSystemPromptStale(agent.Labels, m.server.currentInheritedPrompts()) {
-		logging.Info("Docker runtime: container %s runs an outdated global or agent prompt settings; recreating", containerName)
-		removeDockerContainerByName(ctx, containerName)
-		findErr = errors.New("recreate: stale global system prompt")
+	if findErr == nil && m.server.agentRuntimeConfigStale(agent.Labels, def) {
+		if agent.Running && hasRunningSessions(ctx, agent.APIURL) {
+			logging.Info("Docker runtime: container %s has an outdated config but is working; recreation postponed", containerName)
+		} else {
+			logging.Info("Docker runtime: container %s has an outdated config; recreating", containerName)
+			removeDockerContainerByName(ctx, containerName)
+			findErr = errors.New("recreate: stale config")
+		}
 	}
 	if findErr == nil && dockerChildRuntimeStale(agent.Labels, m.server.Port()) {
 		logging.Info("Docker runtime: container %s predates parent tools for this parent; recreating", containerName)
@@ -748,6 +786,14 @@ func applyDockerChildRuntime(labels map[string]string, env *map[string]string, p
 
 func dockerChildRuntimeStale(labels map[string]string, parentPort int) bool {
 	return labels[dockerRuntimeParentToolsLabelKey] != fmt.Sprintf("http://%s:%d", dockerParentHost, parentPort)
+}
+
+// agentRuntimeConfigStale reports whether a warm runtime was created with other
+// model, project overlay or prompt settings than it would get now.
+func (s *Server) agentRuntimeConfigStale(labels map[string]string, def *agentdef.Definition) bool {
+	return llmConfigStale(labels, def) ||
+		labels[overlayPromptLabel] != s.overlayFingerprint(def) ||
+		globalSystemPromptStale(labels, s.currentInheritedPrompts())
 }
 
 // llmConfigStale reports whether a warm runtime was created with a different

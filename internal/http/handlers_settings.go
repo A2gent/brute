@@ -13,6 +13,7 @@ import (
 	"github.com/A2gent/brute/internal/runtimeenv"
 	"github.com/A2gent/brute/internal/session"
 	"github.com/A2gent/brute/internal/storage"
+	"github.com/A2gent/brute/internal/tools"
 )
 
 const agentNameSettingKey = "AAGENT_NAME"
@@ -71,6 +72,15 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		maxSteps = parsed
 		delete(req.Settings, maxStepsSettingKey)
+	}
+
+	if raw, ok := req.Settings[maxOpenSuggestionsSettingKey]; ok {
+		parsed, err := parseMaxOpenSuggestionsSetting(raw)
+		if err != nil {
+			s.errorResponse(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		req.Settings[maxOpenSuggestionsSettingKey] = strconv.Itoa(parsed)
 	}
 
 	previousSettings, err := s.store.GetSettings()
@@ -159,6 +169,9 @@ func settingsResponse(settings map[string]string, customEnv map[string]string) S
 	}
 	if strings.TrimSpace(out[dataRetentionDaysSettingKey]) == "" {
 		out[dataRetentionDaysSettingKey] = strconv.Itoa(defaultDataRetentionDays)
+	}
+	if strings.TrimSpace(out[maxOpenSuggestionsSettingKey]) == "" {
+		out[maxOpenSuggestionsSettingKey] = strconv.Itoa(tools.DefaultMaxOpenSuggestionsPerSession)
 	}
 	if strings.TrimSpace(out[filesearch.IndexingEnabledSettingKey]) == "" {
 		out[filesearch.IndexingEnabledSettingKey] = "false"

@@ -256,6 +256,9 @@ func (t *recurringJobsTool) handleCreate(ctx context.Context, p recurringJobsPar
 		QueueName:          queueName,
 	})
 	t.applyParentScopeAgentDefault(ctx, job)
+	if cfgErr := t.server.validateJobLaunchConfig(ctx, job, jobModelCatalogFetch); cfgErr != nil {
+		return &tools.Result{Success: false, Error: cfgErr.Error()}, nil
+	}
 
 	if nextRun, err := t.server.calculateNextRun(cronExpr, now); err == nil {
 		job.NextRunAt = &nextRun
@@ -306,10 +309,12 @@ func (t *recurringJobsTool) handleRunNow(ctx context.Context, p recurringJobsPar
 	}
 
 	payload := map[string]interface{}{
-		"triggered":  true,
+		"triggered":  exec != nil,
 		"job_id":     jobID,
-		"execution":  t.server.executionToResponse(exec),
 		"job_status": t.server.jobToResponse(job),
+	}
+	if exec != nil {
+		payload["execution"] = t.server.executionToResponse(exec)
 	}
 	return jsonToolOutput(payload)
 }

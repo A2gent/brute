@@ -59,6 +59,7 @@ type responsesRequest struct {
 	Stream               bool                 `json:"stream"`
 	PreviousResponseID   string               `json:"previous_response_id,omitempty"`
 	PromptCacheRetention string               `json:"prompt_cache_retention,omitempty"`
+	PromptCacheOptions   *PromptCacheOptions  `json:"prompt_cache_options,omitempty"`
 	PromptCacheKey       string               `json:"prompt_cache_key,omitempty"`
 	Reasoning            *responsesReasoning  `json:"reasoning,omitempty"`
 	Text                 *responsesText       `json:"text,omitempty"`
@@ -205,11 +206,9 @@ func (c *Client) currentAccessToken() string {
 }
 
 func newHTTPClient(responseHeaderTimeout time.Duration) *http.Client {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.ResponseHeaderTimeout = responseHeaderTimeout
 	return &http.Client{
 		Timeout:   defaultRequestTimeout,
-		Transport: transport,
+		Transport: llm.SharedHTTPTransport(responseHeaderTimeout),
 	}
 }
 
@@ -275,6 +274,7 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 
 	if options.PublicAPI {
 		payload.PromptCacheRetention = EffectivePromptCacheRetention(model, options.PromptCacheRetention)
+		payload.PromptCacheOptions = EffectivePromptCacheOptions(model, options.PromptCacheRetention)
 		payload.Instructions = strings.TrimSpace(request.SystemPrompt)
 		payload.MaxOutputTokens = options.MaxTokens
 		if !options.StatefulResponses {

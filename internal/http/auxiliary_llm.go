@@ -16,7 +16,7 @@ func auxiliaryReasoningEffort(provider config.ProviderType, model string) string
 	if provider == config.ProviderDeepSeek {
 		return "none"
 	}
-	if provider != config.ProviderOpenAI {
+	if provider != config.ProviderOpenAI && provider != config.ProviderOpenAICodex {
 		return ""
 	}
 	model = strings.ToLower(strings.TrimSpace(model))

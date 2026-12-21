@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -237,4 +238,52 @@ func TestUpdatePendingMessageContent(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil || len(resp.Messages) != 1 || resp.Messages[0].Content != "after" {
 		t.Fatalf("response = %v %s", err, rec.Body.String())
 	}
+}
+
+func TestProviderSwitchRunOfDirectAgentSessionIsRunningAndSteerable(t *testing.T) {
+	started, proceed := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(proceed) })
+	t.Cleanup(release)
+	calls := 0
+	reached := make(chan bool, 8)
+	server := newPendingTestServer(t, func(body string) string {
+		calls++
+		if calls == 1 {
+			close(started)
+			<-proceed
+			return pendingTestTool
+		}
+		reached <- strings.Contains(body, "steered text")
+		return pendingTestText
+	})
+	sess := savePendingTestSession(t, server, session.StatusPaused, "task", "partial")
+	sess.Metadata["unified_agent_id"] = "dev-coder"
+	if err := server.sessionManager.Save(sess); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := postPendingTest(server, "/sessions/"+sess.ID+"/provider-transitions", `{"id":"switch","provider":"openai","model":"other-model","mode":"switch_auto"}`)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("switch: %d %s", rec.Code, rec.Body.String())
+	}
+	<-started
+	if fresh, _ := server.sessionManager.Get(sess.ID); fresh.Status != session.StatusRunning {
+		t.Fatalf("status during switch run = %s, want running", fresh.Status)
+	}
+	rec = postPendingTest(server, "/sessions/"+sess.ID+"/queue", `{"message":"steered text"}`)
+	var queued struct {
+		Messages []PendingMessageResponse `json:"messages"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &queued); err != nil || len(queued.Messages) != 1 {
+		t.Fatalf("queue: %v %s", err, rec.Body.String())
+	}
+	if rec := postPendingTest(server, "/sessions/"+sess.ID+"/queue/"+queued.Messages[0].ID+"/steer", ""); rec.Code != http.StatusOK {
+		t.Fatalf("steer: %d %s", rec.Code, rec.Body.String())
+	}
+	release()
+
+	if !<-reached {
+		t.Fatal("the model did not receive the steered message")
+	}
+	waitPendingTestSession(t, server, sess.ID, lastMessageIs("assistant"))
 }

@@ -266,6 +266,7 @@ func (s *Server) registerServerBackedTools(manager *tools.Manager) {
 	}
 	manager.RegisterQuestionTool(s.sessionManager)
 	manager.RegisterSessionTaskProgressTool(s.sessionManager)
+	manager.Register(tools.NewSuggestSessionToolWithLimiter(s.suggestSessionLimiter()))
 	manager.Register(tools.NewProjectSessionHistoryTool(s.store))
 	manager.Register(tools.NewArchivedSessionsTool(s.store, s.sessionManager))
 	manager.RegisterSQLQueryTool(s.store)

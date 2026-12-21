@@ -315,9 +315,17 @@ func (s *Scheduler) executeJob(ctx context.Context, job *storage.RecurringJob) {
 
 }
 
+// rescheduleJobAfterAttempt sets the next run after a due tick. A job deferred for quota
+// keeps its last run and waits for the reset; once it ran, the next run follows the cron
+// from the attempt, so ticks missed while waiting are not replayed.
 func (s *Scheduler) rescheduleJobAfterAttempt(job *storage.RecurringJob, attemptedAt time.Time) {
-	job.LastRunAt = &attemptedAt
 	nextRun, err := s.calculateNextRun(job.ScheduleCron, attemptedAt)
+	if job.QuotaWaitUntil != nil && job.QuotaWaitUntil.After(attemptedAt) {
+		nextRun, err = *job.QuotaWaitUntil, nil
+	} else {
+		job.LastRunAt = &attemptedAt
+		job.QuotaWaitUntil, job.QuotaWaitProvider = nil, ""
+	}
 	if err == nil {
 		job.NextRunAt = &nextRun
 		logging.Info("Job %s next run scheduled for: %s", job.Name, nextRun.Format(time.RFC3339))

@@ -136,6 +136,7 @@ func (s *Server) registerSettingsRoutes(r chi.Router) {
 	r.Post("/settings/instruction-estimate", s.handleEstimateInstructionPrompt)
 	r.Get("/concurrency", s.handleGetConcurrency)
 	r.Put("/concurrency", s.handleUpdateConcurrency)
+	s.registerCloudSyncRoutes(r)
 }
 
 func (s *Server) registerLLMProxyRoutes(r chi.Router) {
@@ -165,6 +166,7 @@ func (s *Server) registerProviderRoutes(r chi.Router) {
 		r.Put("/active", s.handleSetActiveProvider)
 		r.Post("/fallback-aggregates", s.handleCreateFallbackAggregate)
 		r.Get("/lmstudio/models", s.handleListLMStudioModels)
+		r.Get("/omlx/models", s.handleListOMLXModels)
 		r.Get("/kimi/models", s.handleListKimiModels)
 		r.Get("/kimi_cli/models", s.handleListKimiCLIModels)
 		r.Get("/google/models", s.handleListGoogleModels)
@@ -189,6 +191,7 @@ func (s *Server) registerProviderRoutes(r chi.Router) {
 		r.Get("/{providerType}/usage", s.handleProviderUsage)
 		r.Get("/{providerType}/usage/history", s.handleProviderUsageHistory)
 		r.Get("/{providerType}/usage/tokens", s.handleProviderTokenUsage)
+		r.Get("/{providerType}/usage/latency", s.handleProviderLatencyUsage)
 		r.Put("/{providerType}", s.handleUpdateProvider)
 		r.Delete("/{providerType}", s.handleDeleteProvider)
 		r.Post("/{providerType}/test", s.handleTestProvider)
@@ -343,6 +346,8 @@ func (s *Server) registerSessionRoutes(r chi.Router) {
 		r.Post("/", s.handleCreateSession)
 		r.Post("/queue/pause", s.handlePauseQueuedSessions)
 		r.Post("/queue/resume", s.handleResumeQueuedSessions)
+		r.Post("/queue/start", s.handleStartQueuedSessions)
+		r.Post("/queue/dismiss", s.handleDismissQueuedSessions)
 		// Static /events must be registered before /{sessionID} so "events" is not a session id.
 		r.Get("/events", s.handleSessionCatalogEvents)
 		r.Get("/{sessionID}/log", s.handleDownloadSessionLog)
@@ -379,6 +384,7 @@ func (s *Server) registerSessionRoutes(r chi.Router) {
 		r.Get("/{sessionID}/approval", s.handleGetSessionApproval)
 		r.Post("/{sessionID}/approval/{requestID}", s.handleSubmitSessionApproval)
 		r.Post("/{sessionID}/start", s.handleStartSession)
+		r.Post("/{sessionID}/suggestions/dismiss", s.handleDismissSessionSuggestions)
 		r.Post("/{sessionID}/prompt-edit", s.handleSessionPromptEdit)
 		r.Get("/{sessionID}/task-progress", s.handleGetTaskProgress)
 	})

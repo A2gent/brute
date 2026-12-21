@@ -18,6 +18,8 @@ func TestPolicyForKeepaliveBudget(t *testing.T) {
 		{name: "codex", provider: "openai_codex", model: "gpt-5.5", known: true, keepWarm: true, ttl: 5 * time.Minute},
 		{name: "cursor", provider: "cursor", known: true, keepWarm: true, ttl: 5 * time.Minute},
 		{name: "openai extended retention", provider: "openai", model: "gpt-5.4", known: true, ttl: 30 * time.Minute},
+		{name: "openai gpt-6 default 30m ttl", provider: "openai", model: "gpt-6-luna", known: true, ttl: 30 * time.Minute},
+		{name: "openai gpt-5.6 default 30m ttl", provider: "openai", model: "gpt-5.6-sol", known: true, ttl: 30 * time.Minute},
 		{name: "openai in-memory retention", provider: "openai", model: "gpt-5.4", retention: "in_memory", known: true, keepWarm: true, ttl: 5 * time.Minute},
 		{name: "openai model without cache", provider: "openai", model: "davinci-002"},
 		{name: "unknown provider", provider: "lmstudio", model: "qwen"},

@@ -87,6 +87,8 @@ type RecurringJob struct {
 	Enabled              bool
 	LastRunAt            *time.Time
 	NextRunAt            *time.Time
+	QuotaWaitUntil       *time.Time // set while the job is deferred until its provider quota resets
+	QuotaWaitProvider    string
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
 }
@@ -96,7 +98,7 @@ type JobExecution struct {
 	ID         string
 	JobID      string
 	SessionID  string // Reference to the agent session created for this execution
-	Status     string // "running", "success", "failed", "skipped" (Jev gate found nothing actionable)
+	Status     string // "running", "success", "failed", "skipped" (Jev gate found nothing actionable), "waiting_quota"
 	Output     string // Summary of what the agent did
 	Error      string // Error message if failed
 	StartedAt  time.Time

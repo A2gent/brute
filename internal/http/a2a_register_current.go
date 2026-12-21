@@ -203,7 +203,8 @@ func (s *Server) registerCurrentA2AAgent(ctx context.Context, req registerCurren
 		SupportsVideo:      &supportsVideo,
 	}
 
-	registerResp, rawMessage, statusCode, err := postSquareAgentRegistration(ctx, registryURL, registerReq, "")
+	// WHY: Square only updates an existing agent for callers that hold its key.
+	registerResp, rawMessage, statusCode, err := postSquareAgentRegistration(ctx, registryURL, registerReq, defaults.apiKeyFor(registryURL))
 	if err != nil {
 		return nil, statusCode, err
 	}

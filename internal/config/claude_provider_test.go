@@ -276,6 +276,25 @@ func TestResolveProviderSessionSettingsCursor(t *testing.T) {
 	}
 }
 
+func TestResolveProviderSessionSettingsAntigravity(t *testing.T) {
+	t.Setenv("AAGENT_ANTIGRAVITY_CLI_PATH", "")
+
+	apiKeyMode := ResolveProviderSessionSettings("google", Provider{AuthMode: GoogleAuthModeAPIKey})
+	if apiKeyMode.UseProviderSession || apiKeyMode.ProviderSessionIdentity != "" {
+		t.Fatalf("google api_key settings = %+v, want disabled/empty", apiKeyMode)
+	}
+
+	agyMode := ResolveProviderSessionSettings("google", Provider{AuthMode: GoogleAuthModeAntigravity})
+	if !agyMode.UseProviderSession || !strings.HasPrefix(agyMode.ProviderSessionIdentity, "antigravity:") {
+		t.Fatalf("google antigravity settings = %+v, want enabled with antigravity identity", agyMode)
+	}
+
+	disabled := false
+	if got := ResolveProviderSessionSettings("google", Provider{AuthMode: GoogleAuthModeAntigravity, StatefulResponses: &disabled}); got.UseProviderSession {
+		t.Fatal("StatefulResponses false should disable antigravity provider sessions")
+	}
+}
+
 func TestClaudeProviderSessionIdentity(t *testing.T) {
 	t.Parallel()
 

@@ -314,6 +314,9 @@ func (s *SQLiteStore) migrate() error {
 		`ALTER TABLE recurring_jobs ADD COLUMN webhook_signing_secret TEXT NOT NULL DEFAULT ''`,
 		// Named queue (pipeline) a loop's sessions wait in; empty means the project default queue.
 		`ALTER TABLE recurring_jobs ADD COLUMN queue_name TEXT NOT NULL DEFAULT ''`,
+		// Set while a loop waits for its provider quota to reset instead of failing on each tick.
+		`ALTER TABLE recurring_jobs ADD COLUMN quota_wait_until TIMESTAMP NULL`,
+		`ALTER TABLE recurring_jobs ADD COLUMN quota_wait_provider TEXT NOT NULL DEFAULT ''`,
 		// Tasks are first-class project records. A foreign key enforces the product decision
 		// that every task belongs to exactly one existing project.
 		`CREATE TABLE IF NOT EXISTS tasks (

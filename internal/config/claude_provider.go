@@ -224,7 +224,23 @@ func ProviderSessionIdentity(ref string, provider Provider) string {
 	if normalized == string(ProviderCursor) {
 		return CursorProviderSessionIdentity(provider)
 	}
+	if normalized == string(ProviderGoogle) {
+		mode, _ := NormalizeGoogleAuthMode(provider.AuthMode)
+		if mode == GoogleAuthModeAntigravity {
+			return AntigravityProviderSessionIdentity(provider)
+		}
+		return ""
+	}
 	return ClaudeProviderSessionIdentity(normalized, provider)
+}
+
+func AntigravityProviderSessionIdentity(provider Provider) string {
+	executable := strings.TrimSpace(provider.BinaryPath)
+	if executable == "" {
+		executable = strings.TrimSpace(os.Getenv("AAGENT_ANTIGRAVITY_CLI_PATH"))
+	}
+	sum := sha256.Sum256([]byte(string(ProviderGoogle) + "|" + GoogleAuthModeAntigravity + "|" + executable))
+	return fmt.Sprintf("antigravity:%s", hex.EncodeToString(sum[:8]))
 }
 
 // CursorProviderSessionIdentity fingerprints the configured Cursor API key (or the

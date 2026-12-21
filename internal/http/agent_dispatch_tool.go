@@ -637,7 +637,11 @@ func postLocalDockerAgentChatStreamWithHeaders(ctx context.Context, client *neth
 		if errors.Is(readErr, io.EOF) {
 			break
 		}
-		return chatResp, fmt.Errorf("failed reading stream from %s: %w", url, readErr)
+		logging.Warn("Agent stream %s broke: %v", url, readErr)
+		if ctx.Err() != nil {
+			return chatResp, readErr
+		}
+		return chatResp, fmt.Errorf("the agent process stopped before finishing, its saved progress is kept (%w)", readErr)
 	}
 
 	if sawEvent {
@@ -702,7 +706,7 @@ func lastLocalAgentAssistantContent(messages []MessageResponse) string {
 
 func isTerminalLocalAgentStatus(status string) bool {
 	switch strings.TrimSpace(status) {
-	case string(session.StatusCompleted), string(session.StatusFailed), string(session.StatusPaused), string(session.StatusInputRequired), string(session.StatusWaitingExternal):
+	case string(session.StatusCompleted), string(session.StatusFailed), string(session.StatusDismissed), string(session.StatusPaused), string(session.StatusInputRequired), string(session.StatusWaitingExternal):
 		return true
 	default:
 		return false

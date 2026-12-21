@@ -26,6 +26,10 @@ func applyCreateJobRunConfig(job *storage.RecurringJob, req CreateJobRequest) {
 	job.GateQuestion = strings.TrimSpace(req.GateQuestion)
 }
 
+func jobUpdateNeedsLaunchValidation(req UpdateJobRequest) bool {
+	return strings.TrimSpace(req.RunTarget) != "" || req.ProjectID != nil || req.LLMProvider != nil || req.LLMModel != "" || (req.Enabled != nil && *req.Enabled)
+}
+
 func applyUpdateJobRunConfig(job *storage.RecurringJob, req UpdateJobRequest) {
 	if job == nil {
 		return

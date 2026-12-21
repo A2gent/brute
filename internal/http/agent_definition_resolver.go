@@ -2,6 +2,7 @@ package http
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/A2gent/brute/internal/agentdef"
@@ -12,6 +13,47 @@ import (
 // The stored definition is authoritative so an explicit import (e.g. runtime
 // host) is never shadowed by a legacy SubAgent that shares its ID.
 func (s *Server) definitionForUnifiedAgent(id string, projectID string) (*agentdef.Definition, string, error) {
+	return s.definitionByUnifiedAgentID(s.currentAgentID(id, projectID), projectID)
+}
+
+func (s *Server) currentAgentID(id string, projectID string) string {
+	return firstNonEmpty(s.replacementAgentID(id, projectID), strings.TrimSpace(id))
+}
+
+// replacementAgentID finds the agent that lists a renamed ID under `replaces`.
+// WHY: loops and stored sessions keep the old ID after an agent is renamed,
+// and a leftover stored record of the old agent must not shadow its successor.
+func (s *Server) replacementAgentID(id string, projectID string) string {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return ""
+	}
+	dirs := make([]string, 0, 2)
+	if projectID = strings.TrimSpace(projectID); projectID != "" {
+		if project, err := s.store.GetProject(projectID); err == nil {
+			dirs = append(dirs, s.resolveScopedProjectAgentDefinitionsDirectory(project))
+		}
+	}
+	settings, _ := s.store.GetSettings()
+	dirs = append(dirs, s.resolveGlobalAgentDefinitionsDirectory(settings))
+	for _, dir := range dirs {
+		if strings.TrimSpace(dir) == "" {
+			continue
+		}
+		items, _ := discoverAgentDefinitionsInDirectory(dir)
+		if slices.ContainsFunc(items, func(item discoveredAgentDefinition) bool { return item.ID == id }) {
+			return ""
+		}
+		for _, item := range items {
+			if item.Definition != nil && item.ID != id && slices.Contains(item.Definition.Replaces, id) {
+				return item.ID
+			}
+		}
+	}
+	return ""
+}
+
+func (s *Server) definitionByUnifiedAgentID(id string, projectID string) (*agentdef.Definition, string, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return nil, "", fmt.Errorf("agent ID is required")

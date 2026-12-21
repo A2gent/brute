@@ -90,8 +90,8 @@ func TestPauseAndResumeQueuedSessions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload session after resume: %v", err)
 	}
-	if sessionIsQueuePaused(fresh) {
-		t.Fatalf("expected session to be unpaused")
+	if sessionIsQueuePaused(fresh) || !sessionIsSerialQueuedAutoRun(fresh) {
+		t.Fatalf("expected unpaused serial auto-run, got %#v", fresh.Metadata)
 	}
 }
 
@@ -475,6 +475,40 @@ func TestProviderTransitionRejectsQueuedSession(t *testing.T) {
 	server.router.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/sessions/"+sess.ID+"/provider", body))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestResumeManualQueuedSession(t *testing.T) {
+	server, manager, projectID := newNamedQueueProjectServer(t, nil)
+	if err := server.saveConcurrencyConfig(concurrencyConfig{MaxSessions: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if !server.reserveSessionSlot(newProjectSession(t, manager, projectID, "")) {
+		t.Fatal("could not occupy slot")
+	}
+	create := httptest.NewRecorder()
+	server.router.ServeHTTP(create, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"queued":true,"task":"run later"}`)))
+	var created CreateSessionResponse
+	if create.Code != http.StatusCreated || json.Unmarshal(create.Body.Bytes(), &created) != nil {
+		t.Fatalf("create: %d %s", create.Code, create.Body)
+	}
+	queued, err := manager.Get(created.ID)
+	if err != nil || queued.Status != session.StatusQueued || sessionQueueMode(queued) != "" || sessionQueueAutoStart(queued) || sessionIsQueuePaused(queued) {
+		t.Fatalf("expected manual queued session: %v %v", queued, err)
+	}
+	body, _ := json.Marshal(QueueSessionsRequest{SessionIDs: []string{created.ID}})
+	resume := httptest.NewRecorder()
+	server.router.ServeHTTP(resume, httptest.NewRequest(http.MethodPost, "/sessions/queue/resume", bytes.NewReader(body)))
+	var result QueueSessionsMutationResponse
+	if resume.Code != http.StatusOK || json.Unmarshal(resume.Body.Bytes(), &result) != nil || len(result.Updated) != 1 || result.Updated[0] != created.ID {
+		t.Fatalf("resume: %d %s", resume.Code, resume.Body)
+	}
+	if got := waitSessionStatus(t, manager, created.ID, session.StatusCompleted, 300*time.Millisecond); got != session.StatusQueued {
+		t.Fatalf("status under limit = %s", got)
+	}
+	fresh, err := manager.Get(created.ID)
+	if err != nil || !sessionIsSerialQueuedAutoRun(fresh) || sessionIsQueuePaused(fresh) {
+		t.Fatalf("expected runnable serial session: %v %v", fresh, err)
 	}
 }
 

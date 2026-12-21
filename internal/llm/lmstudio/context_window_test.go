@@ -124,3 +124,49 @@ func TestContextWindowCredentialsAndTimeout(t *testing.T) {
 		t.Fatalf("request exceeded timeout allowance: %s", elapsed)
 	}
 }
+
+func TestNormalizeOMLXBaseURL(t *testing.T) {
+	cases := map[string]string{
+		"":                                          "",
+		"http://127.0.0.1:8670":                     "http://127.0.0.1:8670/v1",
+		"http://127.0.0.1:8670/":                    "http://127.0.0.1:8670/v1",
+		"http://127.0.0.1:8670/admin":               "http://127.0.0.1:8670/v1",
+		"http://127.0.0.1:8670/admin/dashboard":     "http://127.0.0.1:8670/v1",
+		"http://127.0.0.1:8670/v1":                  "http://127.0.0.1:8670/v1",
+		"http://127.0.0.1:8670/v1/models":           "http://127.0.0.1:8670/v1",
+		"http://127.0.0.1:8670/v1/chat/completions": "http://127.0.0.1:8670/v1",
+	}
+	for input, want := range cases {
+		if got := NormalizeOMLXBaseURL(input); got != want {
+			t.Errorf("NormalizeOMLXBaseURL(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+func TestOMLXContextWindow(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.URL.Path != "/v1/models" || r.Header.Get("Authorization") != "Bearer sk-omlx-test" {
+			t.Errorf("unexpected request: %s, auth=%q", r.URL.Path, r.Header.Get("Authorization"))
+		}
+		w.Write([]byte(`{"object":"list","data":[
+			{"id":"mlx-community--Qwen3-32B-4bit","max_model_len":131072},
+			{"id":"mlx-community--small","max_model_len":32768}
+		]}`))
+	}))
+	defer server.Close()
+
+	if got := OMLXContextWindow(server.URL+"/admin/dashboard", "sk-omlx-test", "mlx-community--Qwen3-32B-4bit"); got != 131072 {
+		t.Fatalf("OMLXContextWindow = %d, want 131072", got)
+	}
+	if got := OMLXContextWindow(server.URL+"/v1", "sk-omlx-test", "mlx-community--small"); got != 32768 {
+		t.Fatalf("OMLXContextWindow = %d, want 32768", got)
+	}
+	if got := OMLXContextWindow(server.URL, "sk-omlx-test", "missing"); got != 0 {
+		t.Fatalf("OMLXContextWindow(missing) = %d, want 0", got)
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("requests = %d, want 1 cached request", got)
+	}
+}

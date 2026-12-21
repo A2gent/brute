@@ -1,12 +1,15 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/A2gent/brute/internal/logging"
 	"github.com/A2gent/brute/internal/session"
+	"github.com/A2gent/brute/internal/storage"
 )
 
 type QueueSessionsRequest struct {
@@ -26,11 +29,77 @@ func (s *Server) handleResumeQueuedSessions(w http.ResponseWriter, r *http.Reque
 	s.mutateQueuedSessions(w, r, false)
 }
 
-func (s *Server) mutateQueuedSessions(w http.ResponseWriter, r *http.Request, pause bool) {
+func (s *Server) handleStartQueuedSessions(w http.ResponseWriter, r *http.Request) {
+	ids, ok := s.decodeQueueSessionIDs(w, r)
+	if !ok {
+		return
+	}
+
+	resp := QueueSessionsMutationResponse{
+		Updated: make([]string, 0, len(ids)),
+		Skipped: make([]string, 0),
+	}
+	for _, id := range ids {
+		if _, _, errMessage := s.startQueuedSession(id); errMessage != "" {
+			resp.Skipped = append(resp.Skipped, id)
+			continue
+		}
+		resp.Updated = append(resp.Updated, id)
+	}
+	s.jsonResponse(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleDismissQueuedSessions(w http.ResponseWriter, r *http.Request) {
+	ids, ok := s.decodeQueueSessionIDs(w, r)
+	if !ok {
+		return
+	}
+
+	resp := QueueSessionsMutationResponse{
+		Updated: make([]string, 0, len(ids)),
+		Skipped: make([]string, 0),
+	}
+	now := time.Now()
+	for _, id := range ids {
+		if !s.dismissNeverStartedQueuedSession(r.Context(), id, now) {
+			resp.Skipped = append(resp.Skipped, id)
+			continue
+		}
+		resp.Updated = append(resp.Updated, id)
+	}
+	s.jsonResponse(w, http.StatusOK, resp)
+}
+
+func (s *Server) dismissNeverStartedQueuedSession(ctx context.Context, id string, now time.Time) bool {
+	_, release, leaseErr := s.sessionManager.AcquireRun(ctx, id)
+	if leaseErr != nil {
+		return false
+	}
+	defer release()
+
+	sess, err := s.sessionManager.Get(id)
+	if err != nil {
+		return false
+	}
+	if s.sessionIsBusy(sess) || sess.Status != session.StatusQueued || sess.HasAssistantMessage() {
+		return false
+	}
+	if sessionArchivedAt(sess) == nil {
+		sess.Metadata = storage.SetSessionMetadataTime(sess.Metadata, storage.SessionArchivedAtKey, &now)
+	}
+	sess.SetStatus(session.StatusDismissed)
+	if err := s.sessionManager.Save(sess); err != nil {
+		logging.Warn("Failed to dismiss queued session %s: %v", id, err)
+		return false
+	}
+	return true
+}
+
+func (s *Server) decodeQueueSessionIDs(w http.ResponseWriter, r *http.Request) ([]string, bool) {
 	var req QueueSessionsRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		s.errorResponse(w, http.StatusBadRequest, "Invalid request body: "+err.Error())
-		return
+		return nil, false
 	}
 
 	ids := make([]string, 0, len(req.SessionIDs))
@@ -48,6 +117,14 @@ func (s *Server) mutateQueuedSessions(w http.ResponseWriter, r *http.Request, pa
 	}
 	if len(ids) == 0 {
 		s.errorResponse(w, http.StatusBadRequest, "session_ids is required")
+		return nil, false
+	}
+	return ids, true
+}
+
+func (s *Server) mutateQueuedSessions(w http.ResponseWriter, r *http.Request, pause bool) {
+	ids, ok := s.decodeQueueSessionIDs(w, r)
+	if !ok {
 		return
 	}
 
@@ -74,7 +151,13 @@ func (s *Server) mutateQueuedSessions(w http.ResponseWriter, r *http.Request, pa
 			}
 			setSessionQueuePaused(sess, true)
 		} else {
-			if !sessionIsQueuePaused(sess) {
+			if _, hasMode := sess.Metadata[sessionQueueModeMetadataKey]; !hasMode && !sessionAwaitsAdmission(sess) {
+				if sess.Metadata == nil {
+					sess.Metadata = make(map[string]interface{})
+				}
+				sess.Metadata[sessionQueueModeMetadataKey] = sessionQueueModeSerial
+				sess.Metadata[sessionQueueAutoStartKey] = true
+			} else if !sessionIsQueuePaused(sess) {
 				resp.Skipped = append(resp.Skipped, id)
 				continue
 			}

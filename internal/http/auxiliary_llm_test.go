@@ -165,13 +165,9 @@ func TestBackgroundAuxiliaryFlexFallback(t *testing.T) {
 					t.Fatalf("requests = %d, want %d", len(requests), tc.wantCalls)
 				}
 				first := <-requests
-				if tc.provider == config.ProviderOpenAI {
-					assertReasoningEffort(t, first, "none")
-					if first["service_tier"] != "flex" {
-						t.Errorf("initial service_tier = %v, want flex", first["service_tier"])
-					}
-				} else {
-					assertReasoningEffort(t, first, "high")
+				assertReasoningEffort(t, first, "none")
+				if tc.provider == config.ProviderOpenAI && first["service_tier"] != "flex" {
+					t.Errorf("initial service_tier = %v, want flex", first["service_tier"])
 				}
 				if tc.wantCalls == 2 {
 					second := <-requests
@@ -213,7 +209,10 @@ func TestAuxiliaryReasoningEffort(t *testing.T) {
 		{config.ProviderOpenAI, "gpt-4o", ""},
 		{config.ProviderOpenAI, "gpt-50", ""},
 		{config.ProviderOpenAI, "", ""},
-		{config.ProviderOpenAICodex, "gpt-5.4-mini", ""},
+		{config.ProviderOpenAICodex, "gpt-5.4-mini", "none"},
+		{config.ProviderOpenAICodex, "gpt-6-luna", "none"},
+		{config.ProviderOpenAICodex, "gpt-6-astra", "low"},
+		{config.ProviderOpenAICodex, "gpt-6.3-astra", "none"},
 		{config.ProviderOpenRouter, "openai/gpt-5.4-mini", ""},
 		{config.ProviderAnthropic, "claude-sonnet-5-5", "low"},
 		{config.ProviderAnthropic, "", "low"},

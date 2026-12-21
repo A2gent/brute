@@ -197,6 +197,19 @@ func TestProjectFileEditorAllowsDeletingMediaFiles(t *testing.T) {
 	}
 }
 
+func TestProjectFileOpenAllowsFilesLargerThanEditLimit(t *testing.T) {
+	server, projectID, projectDir := newProjectFileTestServer(t)
+	content := bytes.Repeat([]byte("a"), maxProjectEditableFileBytes+1)
+	if err := os.WriteFile(filepath.Join(projectDir, "design.design.html"), content, 0o644); err != nil {
+		t.Fatalf("failed to write test file: %v", err)
+	}
+
+	rec := requestProjectFile(t, server, http.MethodGet, projectID, "design.design.html", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, rec.Code, rec.Body.String())
+	}
+}
+
 func TestProjectFileEditorRejectsUnsupportedFiles(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -213,7 +226,7 @@ func TestProjectFileEditorRejectsUnsupportedFiles(t *testing.T) {
 		{
 			name:        "oversized text",
 			path:        "large.txt",
-			content:     bytes.Repeat([]byte("a"), maxProjectEditableFileBytes+1),
+			content:     bytes.Repeat([]byte("a"), maxProjectOpenableFileBytes+1),
 			wantMessage: "File is too large to open",
 		},
 		{

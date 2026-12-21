@@ -582,19 +582,6 @@ func (s *Server) removeManagedContainersForAgentDefinition(ctx context.Context, 
 	return removedContainers
 }
 
-func (s *Server) ensureSingleManagedContainerForAgentDefinition(ctx context.Context, defID string, containerName string) error {
-	removed := s.removeManagedContainersForAgentDefinition(ctx, defID, containerName)
-	if len(removed) > 0 {
-		logging.Info("Docker runtime: removed stale containers for agent definition %s: %s", defID, strings.Join(removed, ", "))
-	}
-	for _, name := range removed {
-		if name == containerName {
-			return fmt.Errorf("removed target container %s while enforcing single instance", containerName)
-		}
-	}
-	return nil
-}
-
 // localDockerCreateRequestBaseFromDefinition maps everything except the
 // workspace binding, which import and the docker runtime manager resolve
 // differently (eagerly vs. at delegation time).

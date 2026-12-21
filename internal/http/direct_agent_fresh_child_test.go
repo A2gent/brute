@@ -103,7 +103,7 @@ func TestDirectAgentChildReceivesParentHistoryOnlyWhenFresh(t *testing.T) {
 				labels: map[string]string{dockerRuntimeLLMFingerprintLabelKey: llmFingerprint(def)},
 			}
 			if tc.reuseChild {
-				addDockerChildSessionEntry(stored, &LocalDockerAgent{Name: name, APIURL: child.URL}, "direct-child", nil)
+				addDockerChildSessionEntry(stored, &LocalDockerAgent{Name: name, APIURL: "http://127.0.0.1:1"}, "direct-child", nil)
 			}
 
 			if _, err := s.runDirectAgentSession(context.Background(), stored, tc.task, nil); err != nil {
@@ -111,6 +111,9 @@ func TestDirectAgentChildReceivesParentHistoryOnlyWhenFresh(t *testing.T) {
 			}
 			if stored.Metadata["last_llm_provider"] != "anthropic" || stored.Metadata["last_llm_model"] != "opus" {
 				t.Fatalf("parent did not record the child's model: %v", stored.Metadata)
+			}
+			if entries := dockerChildSessionEntries(stored.Metadata["docker_child_sessions"]); len(entries) != 1 || entries[0]["agent_api_url"] != child.URL {
+				t.Fatalf("child mapping must hold the agent's current address %s: %v", child.URL, entries)
 			}
 			if created != tc.wantCreated {
 				t.Fatalf("created %d children, want %d", created, tc.wantCreated)

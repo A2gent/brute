@@ -326,7 +326,9 @@ func (s *Server) handleUpdateProvider(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.BaseURL != nil {
 			baseURL := strings.TrimSpace(*req.BaseURL)
-			if providerType == config.ProviderA2gent || providerType == config.ProviderLMStudio || providerType == config.ProviderOpenRouter || providerType == config.ProviderGoogle || providerType == config.ProviderOpenAI || providerType == config.ProviderGrok || providerType == config.ProviderMeta || providerType == config.ProviderSubQ || providerType == config.ProviderDeepSeek {
+			if providerType == config.ProviderOMLX {
+				baseURL = lmstudio.NormalizeOMLXBaseURL(baseURL)
+			} else if providerType == config.ProviderA2gent || providerType == config.ProviderLMStudio || providerType == config.ProviderOpenRouter || providerType == config.ProviderGoogle || providerType == config.ProviderOpenAI || providerType == config.ProviderGrok || providerType == config.ProviderMeta || providerType == config.ProviderSubQ || providerType == config.ProviderDeepSeek {
 				baseURL = normalizeOpenAIBaseURL(baseURL)
 			}
 			provider.BaseURL = baseURL
@@ -545,6 +547,10 @@ func (s *Server) handleDeleteProvider(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleListLMStudioModels(w http.ResponseWriter, r *http.Request) {
 	s.handleListOpenAICompatibleModels(w, r, config.ProviderLMStudio, "LM Studio")
+}
+
+func (s *Server) handleListOMLXModels(w http.ResponseWriter, r *http.Request) {
+	s.handleListOpenAICompatibleModels(w, r, config.ProviderOMLX, "oMLX")
 }
 
 func (s *Server) handleListKimiModels(w http.ResponseWriter, r *http.Request) {
@@ -786,13 +792,17 @@ func (s *Server) handleTestClaudeProvider(w http.ResponseWriter, r *http.Request
 
 func (s *Server) handleListOpenAICompatibleModels(w http.ResponseWriter, r *http.Request, providerType config.ProviderType, providerName string) {
 	def := config.GetProviderDefinition(providerType)
-	baseURL := normalizeOpenAIBaseURL(r.URL.Query().Get("base_url"))
+	normalizeURL := normalizeOpenAIBaseURL
+	if providerType == config.ProviderOMLX {
+		normalizeURL = lmstudio.NormalizeOMLXBaseURL
+	}
+	baseURL := normalizeURL(r.URL.Query().Get("base_url"))
 	if baseURL == "" {
 		provider := s.config.Providers[string(providerType)]
-		baseURL = normalizeOpenAIBaseURL(provider.BaseURL)
+		baseURL = normalizeURL(provider.BaseURL)
 	}
 	if baseURL == "" && def != nil {
-		baseURL = normalizeOpenAIBaseURL(def.DefaultURL)
+		baseURL = normalizeURL(def.DefaultURL)
 	}
 	if baseURL == "" {
 		s.errorResponse(w, http.StatusBadRequest, providerName+" base URL is not configured")
@@ -816,6 +826,9 @@ func (s *Server) handleListOpenAICompatibleModels(w http.ResponseWriter, r *http
 	}
 
 	client := lmstudio.NewClient(apiKey, "", baseURL)
+	if providerType == config.ProviderOMLX {
+		client.ErrorLabel = providerName
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 

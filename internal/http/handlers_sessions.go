@@ -576,12 +576,10 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleStartSession(w http.ResponseWriter, r *http.Request) {
-	sessionID := chi.URLParam(r, "sessionID")
+func (s *Server) startQueuedSession(sessionID string) (*session.Session, int, string) {
 	leaseCtx, release, err := s.sessionManager.AcquireRun(s.sessionRunParentContext(), sessionID)
 	if err != nil {
-		s.errorResponse(w, 409, "Session is busy")
-		return
+		return nil, http.StatusConflict, "Session is busy"
 	}
 	leaseHandedOff := false
 	defer func() {
@@ -592,18 +590,19 @@ func (s *Server) handleStartSession(w http.ResponseWriter, r *http.Request) {
 
 	sess, err := s.sessionManager.Get(sessionID)
 	if err != nil {
-		s.errorResponse(w, http.StatusNotFound, "Session not found: "+err.Error())
-		return
+		return nil, http.StatusNotFound, "Session not found: " + err.Error()
 	}
 
 	if sessionPromptEditing(sess) {
-		s.errorResponse(w, 409, "Session prompt is being edited")
-		return
+		return nil, http.StatusConflict, "Session prompt is being edited"
 	}
 
 	if sess.Status != session.StatusQueued {
-		s.errorResponse(w, http.StatusBadRequest, "Session is not in queued status")
-		return
+		return nil, http.StatusBadRequest, "Session is not in queued status"
+	}
+
+	if sessionArchivedAt(sess) != nil {
+		return nil, http.StatusConflict, "Session is archived; restore it before starting"
 	}
 
 	if sessionIsQueuePaused(sess) {
@@ -617,14 +616,11 @@ func (s *Server) handleStartSession(w http.ResponseWriter, r *http.Request) {
 		if sessionAwaitsAdmission(sess) {
 			initialPrompt, runInBackground = lastUserMessage(sess)
 		}
-		// Serial-queued sessions defer worktree creation until execution; manual Start
-		// bypasses the queue, so provision the isolated workspace before marking running.
 		if s.sessionNeedsOwnWorktree(sess) {
 			branch, _ := sess.Metadata["worktree_branch"].(string)
 			baseRef, _ := sess.Metadata["worktree_base_ref"].(string)
 			if err := s.createSessionWorktree(sess.ID, *sess.ProjectID, branch, baseRef); err != nil {
-				s.errorResponse(w, http.StatusInternalServerError, "Failed to start session: "+err.Error())
-				return
+				return nil, http.StatusInternalServerError, "Failed to start session: " + err.Error()
 			}
 		}
 		if sess.Metadata == nil {
@@ -639,24 +635,32 @@ func (s *Server) handleStartSession(w http.ResponseWriter, r *http.Request) {
 	s.assignSessionProviderIfUnset(sess)
 	sess.SetStatus(session.StatusRunning)
 	if err := s.sessionManager.Save(sess); err != nil {
-		s.errorResponse(w, http.StatusInternalServerError, "Failed to start session: "+err.Error())
-		return
+		return nil, http.StatusInternalServerError, "Failed to start session: " + err.Error()
 	}
 
 	logging.LogSession("started", sess.ID, fmt.Sprintf("agent=%s via HTTP", sess.AgentID))
 
 	if !runInBackground {
-		s.jsonResponse(w, http.StatusOK, s.sessionToResponse(sess))
-		return
+		return sess, http.StatusOK, ""
 	}
 
 	runCtx, finishRun := s.beginBackgroundSessionRun(leaseCtx, sess.ID)
-	s.jsonResponse(w, http.StatusOK, s.sessionToResponse(sess))
 	leaseHandedOff = true
 	go func() {
 		defer release()
 		s.runBackgroundSession(runCtx, finishRun, sess, initialPrompt)
 	}()
+	return sess, http.StatusOK, ""
+}
+
+func (s *Server) handleStartSession(w http.ResponseWriter, r *http.Request) {
+	sessionID := chi.URLParam(r, "sessionID")
+	sess, statusCode, errMessage := s.startQueuedSession(sessionID)
+	if errMessage != "" {
+		s.errorResponse(w, statusCode, errMessage)
+		return
+	}
+	s.jsonResponse(w, http.StatusOK, s.sessionToResponse(sess))
 }
 
 func (s *Server) handleUpdateSessionProject(w http.ResponseWriter, r *http.Request) {

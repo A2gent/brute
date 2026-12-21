@@ -35,6 +35,26 @@ func TestProviderSessionPersistenceForConfig_ExplicitFalseDisablesAnthropic(t *t
 	}
 }
 
+func TestProviderSessionPersistenceForConfig_AntigravityMode(t *testing.T) {
+	disabled := false
+	apiKeyServer := &Server{config: &config.Config{Providers: map[string]config.Provider{
+		string(config.ProviderGoogle): {AuthMode: config.GoogleAuthModeAPIKey},
+	}}}
+	if got := apiKeyServer.providerSessionPersistenceForConfig(config.ProviderGoogle, nil); got {
+		t.Fatalf("Google api_key provider session persistence = true, want false")
+	}
+
+	agyServer := &Server{config: &config.Config{Providers: map[string]config.Provider{
+		string(config.ProviderGoogle): {AuthMode: config.GoogleAuthModeAntigravity},
+	}}}
+	if got := agyServer.providerSessionPersistenceForConfig(config.ProviderGoogle, nil); !got {
+		t.Fatalf("Google antigravity provider session persistence = false, want true")
+	}
+	if got := agyServer.providerSessionPersistenceForConfig(config.ProviderGoogle, &disabled); got {
+		t.Fatalf("Google antigravity explicit stateful_responses=false should disable persistence")
+	}
+}
+
 func TestProviderStatefulResponsesForConfig_OpenAIOptIn(t *testing.T) {
 	server := &Server{}
 	enabled, disabled := true, false

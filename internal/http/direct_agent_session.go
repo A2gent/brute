@@ -35,7 +35,7 @@ func (s *Server) unifiedAgentDefinitionForSession(sess *session.Session) (*agent
 	}
 	def, discoveredProjectID, err := s.definitionForUnifiedAgent(agentID, currentProjectID)
 	if err != nil {
-		return nil, fmt.Errorf("unified agent %q not found", agentID)
+		return nil, fmt.Errorf("unified agent %q not found: %w", agentID, err)
 	}
 	if !agentVisibleInProjectSession(discoveredProjectID, currentProjectID) {
 		return nil, fmt.Errorf("unified agent %q belongs to another project", agentID)
@@ -129,6 +129,11 @@ func (s *Server) runDirectAgentSession(ctx context.Context, sess *session.Sessio
 		addDockerChildSessionEntry(sess, agent, childID, workspace)
 		if err := s.sessionManager.Save(sess); err != nil {
 			logging.Warn("Direct agent: failed to save child mapping for %s: %v", sess.ID, err)
+		}
+	}
+	if refreshDockerChildAPIURL(sess, childID, agent.APIURL) {
+		if err := s.sessionManager.Save(sess); err != nil {
+			logging.Warn("Direct agent: failed to save child address for %s: %v", sess.ID, err)
 		}
 	}
 	if workspace != nil {

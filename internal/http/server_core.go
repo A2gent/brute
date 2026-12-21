@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/A2gent/brute/internal/llm/quota"
 	"io"
 	"net"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 	"github.com/A2gent/brute/internal/contextcompress"
 	"github.com/A2gent/brute/internal/filesearch"
 	"github.com/A2gent/brute/internal/llm"
+	"github.com/A2gent/brute/internal/llm/antigravitycli"
 	"github.com/A2gent/brute/internal/llm/claudecli"
 	"github.com/A2gent/brute/internal/logging"
 	"github.com/A2gent/brute/internal/runtimeenv"
@@ -57,6 +59,7 @@ type Server struct {
 	runParentCtx             context.Context
 	activeRunsMu             sync.Mutex
 	activeRuns               map[string]map[string]context.CancelFunc
+	localLoopRuns            sync.Map
 	pendingDrainMu           sync.Mutex // serializes queued-message promotion so two drains never start parallel runs
 	browserSessionToolsMu    sync.Mutex
 	browserSessionTools      map[string]map[*integrationtools.BrowserChromeTool]struct{}
@@ -76,6 +79,7 @@ type Server struct {
 	sessionTreeMu            sync.RWMutex   // serializes child creation with archiving a session subtree
 	sessionSummaryWG         sync.WaitGroup // tracks async session summary goroutines (tests wait on it)
 	sessionSummaryMu         sync.Mutex
+	cloudSyncMu              sync.Mutex
 	sessionSummarySeq        uint64                           // guarded by sessionSummaryMu
 	sessionSummaryLatest     map[string]uint64                // session ID -> latest summary token; guarded by sessionSummaryMu
 	sessionSummaryHistory    map[string]sessionSummaryHistory // guarded by sessionSummaryMu
@@ -93,6 +97,7 @@ type Server struct {
 	contextCompressor        *contextcompress.Compressor
 	claudeHealthCache        *claudeHealthCache
 	usageHistory             *providerUsageHistory
+	quotaBlocks              *quota.Registry
 	approvalBroker           *approval.Broker
 	approvalAuditMu          sync.Mutex
 	approvalResolvePayloadMu sync.Mutex
@@ -103,6 +108,8 @@ type Server struct {
 	parentAgentToolsURL      string
 	parentAgentToolsMu       sync.Mutex
 	parentAgentTools         map[string]*parentAgentToolsCapability
+	openSuggestionsMu        sync.Mutex
+	openSuggestions          map[string]map[string]struct{}
 	writeTaskSource          func(string, []byte, os.FileMode) error
 	removeTaskSource         func(string) error
 
@@ -161,6 +168,7 @@ func NewServer(
 		chromeExtensionBridge:  newChromeExtensionBridge(),
 		contextCompressor:      contextcompress.NewCompressorWithSessionStore(contextcompress.Config{Enabled: true}, sessionManager),
 		claudeHealthCache:      newClaudeHealthCache(),
+		quotaBlocks:            quota.NewRegistry(),
 		approvalResolvePayload: make(map[string]approvalResolvePayload),
 		mcpBridge:              newMCPBridgeState(),
 		parentMCPKey:           consumeParentMCPKey(),
@@ -268,6 +276,7 @@ func (s *Server) Run(ctx context.Context) error {
 		<-ctx.Done()
 		logging.Info("Shutting down HTTP server...")
 		claudecli.ClosePersistentProcesses()
+		antigravitycli.ClosePersistentProcesses()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		server.Shutdown(shutdownCtx)

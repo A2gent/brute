@@ -119,7 +119,9 @@ func (s *Server) handleGetGeneratedAsset(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	if !s.generatedAssetPathAllowed(resolvedPath) {
+	// Question previews may point at any local audio file, same as handleGetImageAsset does for images.
+	isAudio := strings.HasPrefix(generatedAssetContentType(resolvedPath), "audio/")
+	if !isAudio && !s.generatedAssetPathAllowed(resolvedPath) {
 		s.errorResponse(w, http.StatusForbidden, "generated asset path is outside the generated files folder")
 		return
 	}
@@ -151,8 +153,8 @@ func (s *Server) handleGetGeneratedAsset(w http.ResponseWriter, r *http.Request)
 	http.ServeFile(w, r, resolvedPath)
 }
 
-// Go's mime table lacks video containers and .glb on some hosts; browsers refuse to play
-// a video served as application/octet-stream because of nosniff.
+// Go's mime table lacks audio, video containers and .glb on some hosts; browsers refuse to play
+// media served as application/octet-stream because of nosniff.
 func generatedAssetContentType(path string) string {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".mp4", ".m4v":
@@ -163,6 +165,16 @@ func generatedAssetContentType(path string) string {
 		return "video/quicktime"
 	case ".glb":
 		return "model/gltf-binary"
+	case ".wav":
+		return "audio/wav"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".m4a":
+		return "audio/mp4"
+	case ".ogg", ".opus":
+		return "audio/ogg"
+	case ".flac":
+		return "audio/flac"
 	}
 	if contentType := strings.TrimSpace(mime.TypeByExtension(strings.ToLower(filepath.Ext(path)))); contentType != "" {
 		return contentType

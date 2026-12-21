@@ -84,6 +84,37 @@ func TestGetGeneratedAssetRejectsPathOutsideGeneratedRoot(t *testing.T) {
 	}
 }
 
+func TestGetGeneratedAssetServesAudioOutsideGeneratedRoot(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	audio := filepath.Join(dir, "preview.wav")
+	if err := os.WriteFile(audio, []byte("RIFF-test-audio"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	secret := filepath.Join(dir, "secret.txt")
+	if err := os.WriteFile(secret, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	disguised := filepath.Join(dir, "disguised.wav")
+	if err := os.Symlink(secret, disguised); err != nil {
+		t.Skipf("symlinks are unavailable: %v", err)
+	}
+
+	server := &Server{config: &config.Config{DataPath: t.TempDir()}}
+	get := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		server.handleGetGeneratedAsset(rec, httptest.NewRequest(http.MethodGet, "/assets/generated?path="+path, nil))
+		return rec
+	}
+
+	if rec := get(audio); rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "audio/wav" {
+		t.Fatalf("expected playable audio, got %d %q: %s", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+	}
+	if rec := get(disguised); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for symlink to non-audio file, got %d", rec.Code)
+	}
+}
+
 func TestGetGeneratedAssetCanonicalizesAllowedSymlinkRoot(t *testing.T) {
 	t.Parallel()
 	realRoot := t.TempDir()

@@ -34,6 +34,11 @@ func resolveContextWindow(def *ProviderDefinition, providerType ProviderType, pr
 			return window
 		}
 	}
+	if baseType == ProviderOMLX {
+		if window := lmstudio.OMLXContextWindow(provider.BaseURL, provider.APIKey, model); window > 0 {
+			return window
+		}
+	}
 	if window := modelContextWindow(baseType, model); window > 0 {
 		return window
 	}

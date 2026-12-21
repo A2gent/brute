@@ -309,6 +309,10 @@ func (m Model) createLLMClient(providerType config.ProviderType) llm.Client {
 		case config.ProviderGoogle:
 			// Google Gemini uses a dedicated client with OpenAI-compatible API + Gemini extensions
 			return gemini.NewClient(apiKey, model, baseURL), model, nil
+		case config.ProviderOMLX:
+			client := lmstudio.NewClient(apiKey, model, lmstudio.NormalizeOMLXBaseURL(baseURL))
+			client.ErrorLabel = "oMLX"
+			return client, model, nil
 		case config.ProviderA2gent, config.ProviderLMStudio, config.ProviderOpenRouter, config.ProviderOpenCodeZen, config.ProviderGrok, config.ProviderMeta, config.ProviderSubQ, config.ProviderDeepSeek:
 			// Other OpenAI-compatible providers
 			return lmstudio.NewClient(apiKey, model, baseURL), model, nil
@@ -559,6 +563,8 @@ func providerAPIKeyEnvName(providerType config.ProviderType) string {
 		return "SUBQ_API_KEY"
 	case config.ProviderDeepSeek:
 		return "DEEPSEEK_API_KEY"
+	case config.ProviderOMLX:
+		return "OMLX_API_KEY"
 	case config.ProviderJev:
 		return "TYPESAFE_API_KEY"
 	default:

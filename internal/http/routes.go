@@ -166,6 +166,7 @@ func (s *Server) registerProviderRoutes(r chi.Router) {
 		r.Put("/active", s.handleSetActiveProvider)
 		r.Post("/fallback-aggregates", s.handleCreateFallbackAggregate)
 		r.Get("/lmstudio/models", s.handleListLMStudioModels)
+		r.Get("/omlx/models", s.handleListOMLXModels)
 		r.Get("/kimi/models", s.handleListKimiModels)
 		r.Get("/kimi_cli/models", s.handleListKimiCLIModels)
 		r.Get("/google/models", s.handleListGoogleModels)

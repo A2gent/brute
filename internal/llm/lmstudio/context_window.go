@@ -119,3 +119,85 @@ func fetchContextWindows(root, apiKey string) map[string]int {
 	}
 	return windows
 }
+
+const defaultOMLXBaseURL = "http://localhost:8000/v1"
+
+var omlxContextCatalogs sync.Map
+
+func NormalizeOMLXBaseURL(raw string) string {
+	base := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if base == "" {
+		return ""
+	}
+	for _, suffix := range []string{"/admin/dashboard", "/admin", "/chat/completions", "/models"} {
+		if strings.HasSuffix(base, suffix) {
+			base = strings.TrimRight(strings.TrimSuffix(base, suffix), "/")
+		}
+	}
+	if !strings.HasSuffix(base, "/v1") {
+		base += "/v1"
+	}
+	return base
+}
+
+func OMLXContextWindow(baseURL, apiKey, model string) int {
+	model = strings.TrimSpace(model)
+	if model == "" {
+		return 0
+	}
+	normalized := NormalizeOMLXBaseURL(baseURL)
+	if normalized == "" {
+		normalized = defaultOMLXBaseURL
+	}
+	key := struct {
+		URL            string
+		CredentialHash [32]byte
+	}{normalized, sha256.Sum256([]byte(apiKey))}
+	cached, _ := omlxContextCatalogs.LoadOrStore(key, &contextCatalog{})
+	catalog := cached.(*contextCatalog)
+	catalog.Lock()
+	defer catalog.Unlock()
+	if time.Now().After(catalog.expires) {
+		catalog.windows = fetchOMLXContextWindows(normalized, apiKey)
+		catalog.expires = time.Now().Add(contextCatalogTTL)
+	}
+	return catalog.windows[model]
+}
+
+func fetchOMLXContextWindows(baseURL, apiKey string) map[string]int {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/models", nil)
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("Accept", "application/json")
+	if apiKey = strings.TrimSpace(apiKey); apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	var payload struct {
+		Data []struct {
+			ID          string `json:"id"`
+			MaxModelLen int    `json:"max_model_len"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&payload); err != nil {
+		return nil
+	}
+	windows := make(map[string]int, len(payload.Data))
+	for _, m := range payload.Data {
+		id := strings.TrimSpace(m.ID)
+		if id != "" && m.MaxModelLen > 0 {
+			windows[id] = m.MaxModelLen
+		}
+	}
+	return windows
+}

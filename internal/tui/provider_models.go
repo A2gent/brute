@@ -29,6 +29,9 @@ func (m Model) showModelsSelection() (tea.Model, tea.Cmd) {
 	if m.appConfig.ActiveProvider == string(config.ProviderLMStudio) {
 		return m.fetchLMStudioModels()
 	}
+	if m.appConfig.ActiveProvider == string(config.ProviderOMLX) {
+		return m.fetchOMLXModels()
+	}
 
 	// For OpenAI Codex, fetch the live catalog (curated + account-discovered).
 	if m.appConfig.ActiveProvider == string(config.ProviderOpenAICodex) {
@@ -95,6 +98,51 @@ func (m Model) fetchOpenAIModels() (tea.Model, tea.Cmd) {
 	defer cancel()
 	m.availableModels = openai.ListModelCatalog(ctx, opts)
 
+	m.showModelsMenu = true
+	m.modelsMenuIndex = 0
+	for i, model := range m.availableModels {
+		if model == m.appConfig.DefaultModel {
+			m.modelsMenuIndex = i
+			break
+		}
+	}
+	return m, nil
+}
+
+func (m Model) fetchOMLXModels() (tea.Model, tea.Cmd) {
+	provider := m.appConfig.GetActiveProvider()
+	baseURL := "http://localhost:8000/v1"
+	apiKey := ""
+	if provider != nil {
+		if normalized := lmstudio.NormalizeOMLXBaseURL(provider.BaseURL); normalized != "" {
+			baseURL = normalized
+		}
+		apiKey = strings.TrimSpace(provider.APIKey)
+	}
+	if apiKey == "" {
+		apiKey = providerAPIKeyFromEnv(config.ProviderOMLX)
+	}
+
+	client := lmstudio.NewClient(apiKey, "", baseURL)
+	client.ErrorLabel = "oMLX"
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	models, err := client.ListModels(ctx)
+	if err != nil {
+		m.messages = append(m.messages, message{
+			role:      "error",
+			content:   fmt.Sprintf("Failed to fetch models from oMLX: %v", err),
+			timestamp: time.Now(),
+		})
+		m.viewport.SetContent(m.renderMessages())
+		return m, nil
+	}
+
+	m.availableModels = make([]string, 0, len(models))
+	for _, model := range models {
+		m.availableModels = append(m.availableModels, model.ID)
+	}
 	m.showModelsMenu = true
 	m.modelsMenuIndex = 0
 	for i, model := range m.availableModels {

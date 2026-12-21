@@ -152,6 +152,7 @@ const (
 	ProviderOpenRouter  ProviderType = "openrouter"
 	ProviderOpenCodeZen ProviderType = "opencode_zen"
 	ProviderLMStudio    ProviderType = "lmstudio"
+	ProviderOMLX        ProviderType = "omlx"
 	ProviderAnthropic   ProviderType = "anthropic"
 	ProviderCursor      ProviderType = "cursor"
 	ProviderGoogle      ProviderType = "google"
@@ -240,6 +241,14 @@ func SupportedProviders() []ProviderDefinition {
 			Type:          ProviderLMStudio,
 			DisplayName:   "LM Studio",
 			DefaultURL:    "http://localhost:1234/v1",
+			RequiresKey:   false,
+			DefaultModel:  "",
+			ContextWindow: 32768,
+		},
+		{
+			Type:          ProviderOMLX,
+			DisplayName:   "oMLX",
+			DefaultURL:    "http://localhost:8000/v1",
 			RequiresKey:   false,
 			DefaultModel:  "",
 			ContextWindow: 32768,

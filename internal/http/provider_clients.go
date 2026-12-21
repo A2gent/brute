@@ -81,9 +81,9 @@ func (s *Server) resolveCreateSessionModel(providerRef string, rawModel string) 
 		return model
 	}
 
-	if providerType == config.ProviderLMStudio {
-		provider := s.config.Providers[string(config.ProviderLMStudio)]
-		// LM Studio can validly run without a configured model and choose one at
+	if providerType == config.ProviderLMStudio || providerType == config.ProviderOMLX {
+		provider := s.config.Providers[string(providerType)]
+		// Local OpenAI servers can validly run without a configured model and choose one at
 		// request time. Do not fall through to the global DefaultModel, because that
 		// can display impossible pairs such as lmstudio / kimi-k2.5.
 		return strings.TrimSpace(provider.Model)
@@ -418,6 +418,11 @@ func (s *Server) createBaseLLMClient(providerType config.ProviderType, model str
 
 		baseURL = normalizeOpenAIBaseURL(baseURL)
 		return gemini.NewClient(apiKey, modelName, baseURL), nil
+	case config.ProviderOMLX:
+		baseURL = lmstudio.NormalizeOMLXBaseURL(baseURL)
+		client := lmstudio.NewClient(apiKey, modelName, baseURL)
+		client.ErrorLabel = "oMLX"
+		return client, nil
 	case config.ProviderA2gent, config.ProviderLMStudio, config.ProviderOpenRouter, config.ProviderOpenCodeZen, config.ProviderGrok, config.ProviderMeta, config.ProviderSubQ, config.ProviderDeepSeek:
 
 		baseURL = normalizeOpenAIBaseURL(baseURL)
@@ -577,6 +582,8 @@ func (s *Server) apiKeyEnvName(providerType config.ProviderType) string {
 		return "SUBQ_API_KEY"
 	case config.ProviderDeepSeek:
 		return "DEEPSEEK_API_KEY"
+	case config.ProviderOMLX:
+		return "OMLX_API_KEY"
 	case config.ProviderJev:
 		return "TYPESAFE_API_KEY"
 	default:

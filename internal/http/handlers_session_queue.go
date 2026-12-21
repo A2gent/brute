@@ -151,7 +151,13 @@ func (s *Server) mutateQueuedSessions(w http.ResponseWriter, r *http.Request, pa
 			}
 			setSessionQueuePaused(sess, true)
 		} else {
-			if !sessionIsQueuePaused(sess) {
+			if _, hasMode := sess.Metadata[sessionQueueModeMetadataKey]; !hasMode && !sessionAwaitsAdmission(sess) {
+				if sess.Metadata == nil {
+					sess.Metadata = make(map[string]interface{})
+				}
+				sess.Metadata[sessionQueueModeMetadataKey] = sessionQueueModeSerial
+				sess.Metadata[sessionQueueAutoStartKey] = true
+			} else if !sessionIsQueuePaused(sess) {
 				resp.Skipped = append(resp.Skipped, id)
 				continue
 			}

@@ -11,6 +11,8 @@ import (
 
 const maxProjectEditableFileBytes = 512 * 1024
 
+const maxProjectOpenableFileBytes = 8 * 1024 * 1024
+
 const maxProjectEditableFileLines = 20000
 
 func isPDFFile(name string) bool {
@@ -126,9 +128,9 @@ func isProjectBlockedMediaFileExtension(ext string) bool {
 	}
 }
 
-func validateProjectFileContent(content []byte, action string) error {
-	if len(content) > maxProjectEditableFileBytes {
-		return fmt.Errorf("File is too large to %s (max 512 KiB)", action)
+func validateProjectFileContent(content []byte, action string, maxBytes int) error {
+	if len(content) > maxBytes {
+		return fmt.Errorf("File is too large to %s (max %d KiB)", action, maxBytes/1024)
 	}
 	if bytes.Contains(content, []byte{0}) || !utf8.Valid(content) {
 		return fmt.Errorf("File must be UTF-8 text to %s", action)

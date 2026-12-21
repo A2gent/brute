@@ -173,8 +173,8 @@ func (s *Server) handleGetProjectFile(w http.ResponseWriter, r *http.Request) {
 		s.errorResponse(w, http.StatusBadRequest, "Path is a directory")
 		return
 	}
-	if info.Size() > maxProjectEditableFileBytes {
-		s.errorResponse(w, http.StatusBadRequest, "File is too large to open (max 512 KiB)")
+	if info.Size() > maxProjectOpenableFileBytes {
+		s.errorResponse(w, http.StatusBadRequest, fmt.Sprintf("File is too large to open (max %d KiB)", maxProjectOpenableFileBytes/1024))
 		return
 	}
 
@@ -183,7 +183,7 @@ func (s *Server) handleGetProjectFile(w http.ResponseWriter, r *http.Request) {
 		s.errorResponse(w, http.StatusInternalServerError, "Failed to read file: "+err.Error())
 		return
 	}
-	if err := validateProjectFileContent(content, "open"); err != nil {
+	if err := validateProjectFileContent(content, "open", maxProjectOpenableFileBytes); err != nil {
 		s.errorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -338,7 +338,7 @@ func (s *Server) handleUpsertProjectFile(w http.ResponseWriter, r *http.Request)
 		s.errorResponse(w, http.StatusBadRequest, "Images and videos cannot be created or edited in the project editor")
 		return
 	}
-	if err := validateProjectFileContent([]byte(req.Content), "create or edit"); err != nil {
+	if err := validateProjectFileContent([]byte(req.Content), "create or edit", maxProjectEditableFileBytes); err != nil {
 		s.errorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}

@@ -106,7 +106,7 @@ func (t *recurringJobsTool) Schema() map[string]interface{} {
 			},
 			"queue_name": map[string]interface{}{
 				"type":        "string",
-				"description": "Optional for action=create. Named project queue (pipeline) the runs wait in; must be declared in the project session_queues setting. Empty uses the project default queue.",
+				"description": "Optional for action=create. Queue declared in the Concurrency settings; its runs skip the project limit. Empty uses the project default queue.",
 			},
 			"enabled": map[string]interface{}{
 				"type":        "boolean",

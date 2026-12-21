@@ -181,14 +181,14 @@ func TestQueueLoopSessionsWaitInNamedQueue(t *testing.T) {
 	}
 	other = append(other, defaultQueue)
 
-	named, err := server.serialQueueCandidates(serialQueueScope(projectID, "godot"))
+	named, err := queuedCandidates(server, serialQueueScope(projectID, "godot"))
 	if err != nil {
 		t.Fatalf("named candidates: %v", err)
 	}
 	if len(named) != 2 {
 		t.Fatalf("named queue candidates = %d, want 2", len(named))
 	}
-	unscoped, err := server.serialQueueCandidates(projectID)
+	unscoped, err := queuedCandidates(server, projectID)
 	if err != nil {
 		t.Fatalf("default candidates: %v", err)
 	}
@@ -481,6 +481,11 @@ func TestUnrelatedSettingsSaveKeepsLoopQueueBinding(t *testing.T) {
 	}
 }
 
+func queuedCandidates(server *Server, scope string) ([]*session.Session, error) {
+	queued, err := server.runnableQueuedSessions()
+	return queuedSessionsInScope(queued, scope), err
+}
+
 func newNamedQueueServer(t *testing.T, settings map[string]string) (*Server, *session.Manager) {
 	t.Helper()
 	server, manager, _ := newNamedQueueProjectServer(t, settings)
@@ -489,7 +494,13 @@ func newNamedQueueServer(t *testing.T, settings map[string]string) (*Server, *se
 
 func newNamedQueueProjectServer(t *testing.T, settings map[string]string) (*Server, *session.Manager, string) {
 	t.Helper()
+	return newQueueProjectServerWithProvider(t, settings, func(*http.Request) {})
+}
+
+func newQueueProjectServerWithProvider(t *testing.T, settings map[string]string, onRequest func(*http.Request)) (*Server, *session.Manager, string) {
+	t.Helper()
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		onRequest(r)
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte(`data: {"type":"response.completed","response":{"id":"resp_test","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"done"}]}],"usage":{"input_tokens":3,"output_tokens":2}}}` + "\n\n"))
 		_, _ = w.Write([]byte("data: [DONE]\n\n"))

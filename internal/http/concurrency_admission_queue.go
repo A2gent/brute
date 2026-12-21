@@ -31,7 +31,7 @@ func (s *Server) queueSessionForAdmission(sess *session.Session) error {
 	if err := s.sessionManager.Save(sess); err != nil {
 		return err
 	}
-	s.triggerSerialSessionQueue(serialQueueAdmissionScope)
+	s.triggerSerialSessionQueue(serialQueueScopeForSession(sess))
 	return nil
 }
 

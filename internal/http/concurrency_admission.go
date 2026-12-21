@@ -86,7 +86,7 @@ func (s *Server) activeRunSessionIDs() []string {
 
 // usageLocked counts running top-level sessions: active runs plus slots reserved for runs
 // that are about to start or run outside the active-run registry.
-func (s *Server) usageLocked(st *concurrencyRuntime, exclude string) concurrencyUsage {
+func (s *Server) usageLocked(st *concurrencyRuntime, cfg concurrencyConfig, exclude string) concurrencyUsage {
 	usage := concurrencyUsage{Projects: map[string]int{}, Queues: map[string]int{}}
 	ids := make(map[string]struct{}, len(st.reserved))
 	for id := range st.reserved {
@@ -113,7 +113,7 @@ func (s *Server) usageLocked(st *concurrencyRuntime, exclude string) concurrency
 			continue
 		}
 		usage.Running++
-		if info.projectID != "" {
+		if info.projectID != "" && !cfg.usesNamedQueue(info) {
 			usage.Projects[info.projectID]++
 		}
 		if info.queueName != "" {
@@ -142,18 +142,41 @@ func admissionBlockReason(info sessionSlotInfo, cfg concurrencyConfig, usage con
 	if cfg.MaxSessions > 0 && usage.Running >= cfg.MaxSessions {
 		return "global session limit reached"
 	}
-	if limit := cfg.ProjectLimits[info.projectID]; info.projectID != "" && limit > 0 && usage.Projects[info.projectID] >= limit {
-		return "project session limit reached"
-	}
-	if info.queueName != "" {
-		if limit, ok := cfg.queueLimit(info.queueName); ok && usage.Queues[info.queueName] >= limit {
+	if limit, ok := cfg.queueLimit(info.queueName); ok {
+		if usage.Queues[info.queueName] >= limit {
 			return "queue " + info.queueName + " is full"
 		}
+		return resourceBlock
+	}
+	if limit := cfg.ProjectLimits[info.projectID]; info.projectID != "" && limit > 0 && usage.Projects[info.projectID] >= limit {
+		return "project session limit reached"
 	}
 	return resourceBlock
 }
 
-func (s *Server) sessionAdmissionBlockReason(sess *session.Session) string {
+func pendingNamedQueueSlots(cfg concurrencyConfig, usage concurrencyUsage, reserved map[string]int, queued []*session.Session) int {
+	waiting := make(map[string]int, len(cfg.Queues))
+	for _, sess := range queued {
+		if info := slotInfoForSession(sess); !info.child && reserved[sess.ID] == 0 {
+			waiting[info.queueName]++
+		}
+	}
+	slots := 0
+	for _, queue := range cfg.Queues {
+		slots += max(0, min(waiting[queue.Name], queue.Limit-usage.Queues[queue.Name]))
+	}
+	return slots
+}
+
+func (s *Server) blockReasonLocked(st *concurrencyRuntime, sess *session.Session, info sessionSlotInfo, cfg concurrencyConfig, resourceBlock string, queued []*session.Session) string {
+	usage := s.usageLocked(st, cfg, sess.ID)
+	if !cfg.usesNamedQueue(info) {
+		usage.Running += pendingNamedQueueSlots(cfg, usage, st.reserved, queued)
+	}
+	return admissionBlockReason(info, cfg, usage, resourceBlock)
+}
+
+func (s *Server) queuedSessionBlockReason(sess *session.Session, queued []*session.Session) string {
 	info := slotInfoForSession(sess)
 	if info.child {
 		return ""
@@ -163,12 +186,16 @@ func (s *Server) sessionAdmissionBlockReason(sess *session.Session) string {
 	st := s.concurrencyState()
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	return admissionBlockReason(info, cfg, s.usageLocked(st, sess.ID), resourceBlock)
+	return s.blockReasonLocked(st, sess, info, cfg, resourceBlock, queued)
 }
 
 // reserveSessionSlot admits a session and holds its slot until releaseSessionSlot.
 // Child sessions always pass: a parent waiting on its child must never deadlock.
 func (s *Server) reserveSessionSlot(sess *session.Session) bool {
+	return s.reserveQueuedSessionSlot(sess, nil)
+}
+
+func (s *Server) reserveQueuedSessionSlot(sess *session.Session, queued []*session.Session) bool {
 	info := slotInfoForSession(sess)
 	cfg := s.loadConcurrencyConfig()
 	resourceBlock := ""
@@ -178,7 +205,7 @@ func (s *Server) reserveSessionSlot(sess *session.Session) bool {
 	st := s.concurrencyState()
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if admissionBlockReason(info, cfg, s.usageLocked(st, sess.ID), resourceBlock) != "" {
+	if s.blockReasonLocked(st, sess, info, cfg, resourceBlock, queued) != "" {
 		return false
 	}
 	st.reserved[sess.ID]++
@@ -239,7 +266,11 @@ func (s *Server) waitForSessionSlot(ctx context.Context, sess *session.Session) 
 		st.mu.Lock()
 		wake := st.wake
 		st.mu.Unlock()
-		if waitCtx.Err() == nil && s.reserveSessionSlot(sess) {
+		queued, err := s.runnableQueuedSessions()
+		if err != nil {
+			logging.Warn("Failed to list queued sessions while %s waits for a slot: %v", sess.ID, err)
+		}
+		if waitCtx.Err() == nil && s.reserveQueuedSessionSlot(sess, queued) {
 			if waitCtx.Err() == nil {
 				s.saveSlotWaitStatus(sess, resumeStatus)
 				return release, nil
@@ -309,8 +340,9 @@ func (s *Server) cancelSessionSlotWaiters(sessionID string) int {
 }
 
 func (s *Server) currentConcurrencyUsage() concurrencyUsage {
+	cfg := s.loadConcurrencyConfig()
 	st := s.concurrencyState()
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	return s.usageLocked(st, "")
+	return s.usageLocked(st, cfg, "")
 }

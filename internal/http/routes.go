@@ -359,6 +359,7 @@ func (s *Server) registerSessionRoutes(r chi.Router) {
 		r.Put("/{sessionID}/project", s.handleUpdateSessionProject)
 		r.Put("/{sessionID}/title", s.handleUpdateSessionTitle)
 		r.Put("/{sessionID}/provider", s.handleUpdateSessionProviderTransition)
+		r.Put("/{sessionID}/reasoning-effort", s.handleUpdateSessionReasoningEffort)
 		r.Get("/{sessionID}/provider-transitions", s.handleListProviderTransitions)
 		r.Post("/{sessionID}/provider-transitions", s.handleCreateProviderTransition)
 		r.Post("/{sessionID}/provider-transitions/{transitionID}/decision", s.handleProviderTransitionDecision)

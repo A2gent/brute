@@ -19,10 +19,11 @@ import (
 const providerTransitionModeSetting = "A2GENT_PROVIDER_TRANSITION_MODE"
 
 type createProviderTransitionRequest struct {
-	ID       string `json:"id"`
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-	Mode     string `json:"mode"`
+	ID              string  `json:"id"`
+	Provider        string  `json:"provider"`
+	Model           string  `json:"model"`
+	Mode            string  `json:"mode"`
+	ReasoningEffort *string `json:"reasoning_effort"`
 }
 
 func (s *Server) transitionMode() string {
@@ -149,13 +150,17 @@ func (s *Server) createProviderTransition(w http.ResponseWriter, r *http.Request
 		s.errorResponse(w, 400, "id and provider are required (id max 128 bytes)")
 		return
 	}
+	if req.ReasoningEffort != nil {
+		effort := normalizeReasoningEffort(*req.ReasoningEffort)
+		req.ReasoningEffort = &effort
+	}
 	if req.Model == "" {
 		req.Model = s.resolveModelForProvider(config.ProviderType(req.Provider))
 	}
 	// Retries retain the captured policy even when settings have since changed.
 	for _, old := range session.ProviderTransitions(sess) {
 		if old.ID == req.ID {
-			if old.Target.Provider != req.Provider || old.Target.Model != req.Model || (req.Mode != "" && old.Mode != req.Mode) {
+			if old.Target.Provider != req.Provider || old.Target.Model != req.Model || (req.Mode != "" && old.Mode != req.Mode) || !equalEffort(old.TargetEffort, req.ReasoningEffort) {
 				s.errorResponse(w, 409, "Transition ID reused with different parameters")
 				return
 			}
@@ -188,6 +193,7 @@ func (s *Server) createProviderTransition(w http.ResponseWriter, r *http.Request
 		s.errorResponse(w, 400, err.Error())
 		return
 	}
+	t.TargetEffort = req.ReasoningEffort
 	// Construction validates configuration only; it must never contact the target.
 	if _, _, err := s.resolveTransitionTarget(sess, t.Target); err != nil {
 		s.errorResponse(w, 400, err.Error())
@@ -371,10 +377,11 @@ func (s *Server) startTransitionRun(ctx context.Context, release func(), sess *s
 }
 func (s *Server) handleUpdateSessionProviderTransition(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Provider string `json:"provider"`
-		Model    string `json:"model"`
-		Mode     string `json:"mode"`
-		ID       string `json:"transition_id"`
+		Provider        string  `json:"provider"`
+		Model           string  `json:"model"`
+		Mode            string  `json:"mode"`
+		ID              string  `json:"transition_id"`
+		ReasoningEffort *string `json:"reasoning_effort"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		s.errorResponse(w, 400, "Invalid provider body")
@@ -383,7 +390,56 @@ func (s *Server) handleUpdateSessionProviderTransition(w http.ResponseWriter, r 
 	if req.ID == "" {
 		req.ID = uuid.NewString()
 	}
-	s.createProviderTransition(w, r, createProviderTransitionRequest{ID: req.ID, Provider: req.Provider, Model: req.Model, Mode: req.Mode})
+	s.createProviderTransition(w, r, createProviderTransitionRequest{ID: req.ID, Provider: req.Provider, Model: req.Model, Mode: req.Mode, ReasoningEffort: req.ReasoningEffort})
+}
+
+func normalizeReasoningEffort(effort string) string {
+	return strings.ToLower(strings.TrimSpace(effort))
+}
+
+func equalEffort(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+// WHY: the same model keeps its context, so an effort change needs no transition,
+// compaction or run; the next message simply uses the new effort.
+func (s *Server) handleUpdateSessionReasoningEffort(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ReasoningEffort *string `json:"reasoning_effort"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ReasoningEffort == nil {
+		s.errorResponse(w, http.StatusBadRequest, "reasoning_effort is required")
+		return
+	}
+	id := chi.URLParam(r, "sessionID")
+	if _, err := s.sessionManager.Get(id); err != nil {
+		s.errorResponse(w, http.StatusNotFound, "Session not found")
+		return
+	}
+	_, release, err := s.sessionManager.AcquireRun(r.Context(), id)
+	if err != nil {
+		s.errorResponse(w, http.StatusConflict, "Wait for the active run to reach a safe boundary")
+		return
+	}
+	defer release()
+	sess, err := s.sessionManager.Get(id)
+	if err != nil {
+		s.errorResponse(w, http.StatusNotFound, "Session not found")
+		return
+	}
+	if s.activeSessionRunCount(id) > 0 {
+		s.errorResponse(w, http.StatusConflict, "Wait for the active run to reach a safe boundary")
+		return
+	}
+	session.SetReasoningEffort(sess, normalizeReasoningEffort(*req.ReasoningEffort))
+	if err := s.sessionManager.Save(sess); err != nil {
+		s.errorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.jsonResponse(w, http.StatusOK, s.sessionToResponse(sess))
 }
 
 // WHY: runs live only in this process, so a session still "running" at startup lost its

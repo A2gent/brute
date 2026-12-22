@@ -25,6 +25,7 @@ type Config struct {
 	Provider                 string
 	Model                    string
 	ReasoningEffort          string
+	DefaultReasoningEffort   func(provider string) string
 	SystemPrompt             string
 	SystemPromptForTools     func(*session.Session, []llm.ToolDefinition) string
 	ReadOnlyExtraTools       []string

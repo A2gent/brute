@@ -50,14 +50,16 @@ type TransitionTimeline struct {
 	Sequence       int    `json:"sequence"`
 }
 type ProviderTransition struct {
-	Timeline        *TransitionTimeline  `json:"timeline,omitempty"`
-	SourceOutcome   string               `json:"source_outcome,omitempty"`
-	TargetOutcome   string               `json:"target_outcome,omitempty"`
-	RetryCount      *int                 `json:"retry_count,omitempty"`
-	Version         int                  `json:"version"`
-	ID              string               `json:"id"`
-	Source          ProviderEndpoint     `json:"source"`
-	Target          ProviderEndpoint     `json:"target"`
+	Timeline      *TransitionTimeline `json:"timeline,omitempty"`
+	SourceOutcome string              `json:"source_outcome,omitempty"`
+	TargetOutcome string              `json:"target_outcome,omitempty"`
+	RetryCount    *int                `json:"retry_count,omitempty"`
+	Version       int                 `json:"version"`
+	ID            string              `json:"id"`
+	Source        ProviderEndpoint    `json:"source"`
+	Target        ProviderEndpoint    `json:"target"`
+	// TargetEffort is nil when the switch keeps the session effort; empty resets it to the provider default.
+	TargetEffort    *string              `json:"target_reasoning_effort,omitempty"`
 	Cause           string               `json:"cause"`
 	Reason          string               `json:"reason,omitempty"`
 	Mode            string               `json:"mode"`
@@ -89,6 +91,16 @@ func NewProviderTransition(id string, source, target ProviderEndpoint, cause, mo
 		t.Compaction.Outcome = "skipped"
 	}
 	return t, nil
+}
+func SetReasoningEffort(sess *Session, effort string) {
+	if effort == "" {
+		delete(sess.Metadata, "reasoning_effort")
+		return
+	}
+	if sess.Metadata == nil {
+		sess.Metadata = make(map[string]interface{})
+	}
+	sess.Metadata["reasoning_effort"] = effort
 }
 func (t *ProviderTransition) Terminal() bool {
 	return t.Phase == "completed" || t.Phase == "rejected" || t.Phase == "linked"

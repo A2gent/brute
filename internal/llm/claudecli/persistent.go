@@ -124,6 +124,33 @@ func (p *persistentProcess) close() {
 	<-p.done
 }
 
+// killedFromOutside ignores signals A2gent sent itself while closing the process.
+func (p *persistentProcess) killedFromOutside(err error) error {
+	select {
+	case <-p.stop:
+		return nil
+	default:
+		return asKilled(err)
+	}
+}
+
+// awaitKilled finds the exit reason behind a failed stdin write.
+func (p *persistentProcess) awaitKilled(ctx context.Context) error {
+	timeout := time.After(time.Second)
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-timeout:
+			return nil
+		case line, ok := <-p.lines:
+			if !ok || line.err != nil {
+				return p.killedFromOutside(line.err)
+			}
+		}
+	}
+}
+
 func closePersistentSession(opts Options, sessionID string) {
 	key := persistentKey(opts, sessionID)
 	persistentPool.Lock()
@@ -173,7 +200,8 @@ func (c *Client) startPersistent(ctx context.Context, req *llm.ChatRequest, mode
 		revoke()
 		return nil, bridge.err
 	}
-	args := withStdinPrompt(c.buildStreamArgs(req, model, "", bridge))
+	args, removeFiles := withPrivateArgs(withStdinPrompt(c.buildStreamArgs(req, model, "", bridge)))
+	revoke = func() { cancel(); bridge.revoke(); removeFiles() }
 	cmd := exec.Command(path, args...)
 	cmd.Dir = c.options.WorkDir
 	cmd.Env = c.commandEnv()
@@ -232,7 +260,7 @@ func (c *Client) startPersistent(ctx context.Context, req *llm.ChatRequest, mode
 	return p, nil
 }
 
-func (c *Client) chatPersistent(ctx context.Context, req *llm.ChatRequest, model string, onEvent func(llm.StreamEvent) error) (*llm.ChatResponse, error, bool) {
+func (c *Client) chatPersistent(ctx context.Context, req *llm.ChatRequest, model string, processor *streamProcessor) (*llm.ChatResponse, error, bool) {
 	if err := ctx.Err(); err != nil {
 		return nil, err, true
 	}
@@ -293,7 +321,7 @@ func (c *Client) chatPersistent(ctx context.Context, req *llm.ChatRequest, model
 		timing.reused = true
 	}
 	persistentPool.Unlock()
-	success := false
+	success, killed := false, false
 	defer func() {
 		persistentPool.Lock()
 		if success {
@@ -319,7 +347,7 @@ func (c *Client) chatPersistent(ctx context.Context, req *llm.ChatRequest, model
 			}
 			// After a possibly side-effecting turn fails, only future turns use the
 			// legacy transport. Replaying this turn would duplicate native/MCP tools.
-			if ctx.Err() == nil {
+			if ctx.Err() == nil && !killed {
 				persistentPool.fallback[key] = true
 				time.AfterFunc(defaultPersistentIdle, func() { persistentPool.Lock(); delete(persistentPool.fallback, key); persistentPool.Unlock() })
 			}
@@ -346,9 +374,12 @@ func (c *Client) chatPersistent(ctx context.Context, req *llm.ChatRequest, model
 		if ctx.Err() != nil {
 			return nil, ctx.Err(), true
 		}
+		if killedErr := p.awaitKilled(ctx); killedErr != nil {
+			killed = true
+			return nil, llm.UnsafeForRetry(killedErr), true
+		}
 		return nil, llm.UnsafeForRetry(fmt.Errorf("persistent Claude stdin: %w", err)), true
 	}
-	processor := newStreamProcessor(onEvent)
 	for {
 		select {
 		case <-ctx.Done():
@@ -357,6 +388,10 @@ func (c *Client) chatPersistent(ctx context.Context, req *llm.ChatRequest, model
 			if !ok || line.err != nil {
 				if ctx.Err() != nil {
 					return nil, ctx.Err(), true
+				}
+				if killedErr := p.killedFromOutside(line.err); killedErr != nil {
+					killed = true
+					return nil, llm.UnsafeForRetry(killedErr), true
 				}
 				return nil, llm.UnsafeForRetry(fmt.Errorf("persistent Claude stream ended before result: %v", line.err)), true
 			}
@@ -377,7 +412,7 @@ func (c *Client) chatPersistent(ctx context.Context, req *llm.ChatRequest, model
 			if processor.finalResult.IsError || strings.Contains(strings.ToLower(processor.finalResult.Subtype), "error") {
 				return nil, llm.UnsafeForRetry(fmt.Errorf("%s", normalizeClaudeCLIErrorMessage(firstNonEmpty(processor.finalResult.Error, processor.finalResult.Result, "Claude CLI returned an error result")))), true
 			}
-			if err = processor.finalize(onEvent); err != nil {
+			if err = processor.finalize(); err != nil {
 				return nil, llm.UnsafeForRetry(err), true
 			}
 			detach()

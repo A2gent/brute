@@ -130,8 +130,9 @@ func TestClientChatProviderSessionUsesDeltaPrompt(t *testing.T) {
 	if len(args) < 2 || args[0] != "-p" {
 		t.Fatalf("expected -p prompt flag first, got %#v", args)
 	}
-	if n := len(args); args[n-2] != "--" || args[n-1] != "latest only" {
-		t.Fatalf("expected trailing -- <delta prompt>, got %#v", args)
+	stdin, err := os.ReadFile(argsFile + ".stdin")
+	if err != nil || strings.TrimSpace(string(stdin)) != "latest only" {
+		t.Fatalf("expected only the delta prompt on stdin, got %q, err=%v", stdin, err)
 	}
 }
 
@@ -162,7 +163,8 @@ func writeFakeClaudeScript(t *testing.T, tmp, argsFile, resultJSON string) strin
 	script := "#!/bin/sh\n" +
 		": > \"$ARGS_FILE\"\n" +
 		"for arg in \"$@\"; do printf '%s\\n' \"$arg\" >> \"$ARGS_FILE\"; done\n" +
-		"read -r _ || true\n" +
+		"IFS= read -r line || true\n" +
+		"printf '%s' \"$line\" > \"$ARGS_FILE.stdin\"\n" +
 		"printf '%s\\n' '" + resultJSON + "'\n"
 	if err := os.WriteFile(fakeClaude, []byte(script), 0o755); err != nil {
 		t.Fatalf("failed to write fake claude: %v", err)

@@ -218,7 +218,7 @@ func (c *Client) chatViaSidecar(
 		return nil, unsafeAfterStart(fmt.Errorf("%s", normalizeClaudeCLIErrorMessage(msg)))
 	}
 
-	if err := processor.finalize(onEvent); err != nil {
+	if err := processor.finalize(); err != nil {
 		return nil, unsafeAfterStart(err)
 	}
 	logging.LogResponseWithContent(processor.usage.InputTokens, processor.usage.OutputTokens, 0, finalContent, nil)

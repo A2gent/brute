@@ -310,6 +310,7 @@ func (s *Server) handleSessionChange(change session.Change) {
 	if s == nil || change.ID == "" {
 		return
 	}
+	s.trackAgentHookSession(change)
 	if change.Kind == session.ChangeUpdated {
 		s.scheduleCatalogUpdate(change)
 		return

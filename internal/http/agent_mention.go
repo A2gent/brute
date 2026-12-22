@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -97,5 +98,8 @@ func (s *Server) completeAgentMentionTurn(ctx context.Context, sess *session.Ses
 	}
 	sess.AddAssistantMessageWithMetadata(reply, nil, mentionReplyMetadata(m))
 	sess.SetStatus(session.StatusCompleted)
+	if errors.Is(ctx.Err(), context.Canceled) {
+		sess.SetStatus(session.StatusPaused)
+	}
 	return reply, s.sessionManager.Save(sess)
 }

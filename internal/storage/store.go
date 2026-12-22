@@ -76,7 +76,7 @@ type RecurringJob struct {
 	GateQuestion     string // Optional Jev noul question; defaults to the job task prompt
 	// Event trigger ("hook"): TriggerType "webhook" runs on inbound events instead of the cron schedule.
 	TriggerType          string // "schedule" (default) | "webhook"
-	TriggerSource        string // "github" | "bitbucket" | "generic"; empty accepts any source
+	TriggerSource        string // "github" | "bitbucket" | "circleci" | "generic" (any webhook) | "agent" (local session events)
 	TriggerEvents        string // Comma-separated normalized (ci_failed) or raw (workflow_run) event types; empty = any
 	TriggerBranches      string // Comma-separated branch globs; empty = any
 	TriggerCondition     string // Optional plain-text condition checked by Jev against the event

@@ -340,6 +340,10 @@ func (a *Agent) linkTransition(source, candidate *session.Session, t *session.Pr
 		if value, ok := source.Metadata["work_dir"]; ok {
 			linked.Metadata["work_dir"] = value
 		}
+		linked.SetHookChain(source.HookChain())
+		if root, ok := source.Metadata[session.HookRootKey]; ok {
+			linked.Metadata[session.HookRootKey] = root
+		}
 		linked.Messages = a.getActiveConversationMessages(candidate)
 		for i := range linked.Messages {
 			linked.Messages[i].ID = uuid.NewString()

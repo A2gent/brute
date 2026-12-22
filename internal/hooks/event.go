@@ -1,5 +1,5 @@
 // Package hooks normalizes inbound provider webhooks (GitHub, Bitbucket, CircleCI, generic)
-// into a small Event shape that event-triggered loops can match on.
+// and the local agent's own session events into a small Event shape that event-triggered loops can match on.
 package hooks
 
 import (
@@ -19,6 +19,7 @@ const (
 	SourceBitbucket = "bitbucket"
 	SourceCircleCI  = "circleci"
 	SourceGeneric   = "generic"
+	SourceAgent     = "agent" // this Brute instance: its own sessions, never an inbound webhook
 
 	// Normalized event types shared across providers.
 	TypeCIFailed    = "ci_failed"
@@ -32,6 +33,10 @@ const (
 	TypeIssueOpened = "issue_opened"
 	TypePing        = "ping"
 	TypeOther       = "other"
+
+	TypeSessionCompleted     = "session_completed"
+	TypeSessionFailed        = "session_failed"
+	TypeSessionInputRequired = "session_input_required"
 )
 
 // Event is the provider-independent view of one webhook delivery.
@@ -47,6 +52,10 @@ type Event struct {
 	URL        string `json:"url,omitempty"`
 	Actor      string `json:"actor,omitempty"`
 	Body       []byte `json:"-"`
+	// Chain lists the job IDs that led to this event, so a hook never re-triggers itself.
+	Chain []string `json:"-"`
+	// Root identifies the turn that started the chain; each hook runs once per root.
+	Root string `json:"-"`
 }
 
 // ParseEvent detects the provider from headers and extracts the common fields.

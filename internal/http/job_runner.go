@@ -4,6 +4,7 @@ package http
 import (
 	"context"
 	"fmt"
+	"github.com/A2gent/brute/internal/hooks"
 	"github.com/A2gent/brute/internal/jobs"
 	"github.com/A2gent/brute/internal/logging"
 	"github.com/A2gent/brute/internal/session"
@@ -112,7 +113,7 @@ func (s *Server) ExecuteJob(ctx context.Context, job *storage.RecurringJob) (*st
 	if decision := s.evaluateJobGate(ctx, job); !decision.Run {
 		return s.recordSkippedJobExecution(job, decision.Reason)
 	}
-	prepared, err := s.prepareJobExecution(job, "")
+	prepared, err := s.prepareJobExecution(job, nil, s.callerHookChain(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +127,7 @@ func (s *Server) ExecuteJob(ctx context.Context, job *storage.RecurringJob) (*st
 // StartJobExecutionAsync prepares a loop run and continues execution in the background.
 // Manual "Run Now" uses this so the API can return session_id immediately for UI redirect.
 func (s *Server) StartJobExecutionAsync(job *storage.RecurringJob) (*storage.JobExecution, error) {
-	prepared, err := s.prepareJobExecution(job, "")
+	prepared, err := s.prepareJobExecution(job, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -137,9 +138,9 @@ func (s *Server) StartJobExecutionAsync(job *storage.RecurringJob) (*storage.Job
 	return prepared.exec, nil
 }
 
-// prepareJobExecution creates the execution record and session. extraContext (e.g. the
-// triggering webhook event) is appended to the task prompt when non-empty.
-func (s *Server) prepareJobExecution(job *storage.RecurringJob, extraContext string) (*preparedJobExecution, error) {
+// prepareJobExecution creates the execution record and session. The triggering
+// hook event, when present, is appended to the task prompt; hookChain is the lineage of jobs that led here.
+func (s *Server) prepareJobExecution(job *storage.RecurringJob, event *hooks.Event, hookChain []string) (*preparedJobExecution, error) {
 	now := time.Now()
 
 	exec := &storage.JobExecution{
@@ -173,6 +174,10 @@ func (s *Server) prepareJobExecution(job *storage.RecurringJob, extraContext str
 	}
 
 	jobs.ApplyRunConfigToSession(sess, job)
+	sess.SetHookChain(hookChain)
+	if event != nil && event.Root != "" {
+		sess.Metadata[session.HookRootKey] = event.Root
+	}
 	if err := s.sessionManager.Save(sess); err != nil {
 		logging.Warn("Failed to persist job session run config: %v", err)
 	}
@@ -187,8 +192,8 @@ func (s *Server) prepareJobExecution(job *storage.RecurringJob, extraContext str
 		s.failJobExecution(exec, sess, "Failed to resolve task instructions: "+resolveErr.Error())
 		return &preparedJobExecution{exec: exec, sess: sess, startedAt: now}, nil
 	}
-	if strings.TrimSpace(extraContext) != "" {
-		effectiveTaskPrompt += "\n\n" + strings.TrimSpace(extraContext)
+	if event != nil {
+		effectiveTaskPrompt += "\n\n" + event.PromptContext()
 	}
 	sess.AddUserMessage(effectiveTaskPrompt)
 	slotReserved := !job.QueueSerial && s.reserveSessionSlot(sess)

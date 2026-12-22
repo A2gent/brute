@@ -71,6 +71,7 @@ type Server struct {
 	sessionCatalog           *sessionCatalogHub
 	catalogUpdateMu          sync.Mutex
 	catalogUpdates           map[string]*catalogUpdateState // session_updated throttle windows; guarded by catalogUpdateMu
+	agentHookRuns            sync.Map                       // IDs of sessions seen running; their next settled status is a hook event
 	serialQueueMu            sync.Mutex
 	serialQueueWorkers       map[string]int      // scope -> live worker count; guarded by serialQueueMu
 	serialQueueClaimed       map[string]struct{} // session IDs picked by a worker but not yet finished; guarded by serialQueueMu

@@ -130,19 +130,19 @@ func TestExhaustedClaudeIsUsableAgainOnceCachedUsageExpires(t *testing.T) {
 	node := fallback.Node{Name: string(config.ProviderAnthropic)}
 
 	seedClaudeCLIUsage(t, server, 100, time.Now())
-	if skip, _ := server.fallbackNodeUsageSkip(context.Background(), node); !skip {
+	if skip, _, _ := server.fallbackNodeUsageSkip(context.Background(), node); !skip {
 		t.Fatal("chain skipper must skip Claude while the cached usage says exhausted")
 	}
-	if skip, _ := server.routingRuleUsageSkip(context.Background(), server.newUsageProbe(), rule, nil); !skip {
+	if verdict := server.routingRuleUsageVerdict(context.Background(), server.newUsageProbe(), rule, nil); !verdict.skip {
 		t.Fatal("router must skip the Claude rule while the cached usage says exhausted")
 	}
 
 	seedClaudeCLIUsage(t, server, 100, time.Now().Add(-claudeCLIUsageCacheTTL-time.Second))
-	if skip, reason := server.fallbackNodeUsageSkip(context.Background(), node); skip {
+	if skip, reason, _ := server.fallbackNodeUsageSkip(context.Background(), node); skip {
 		t.Fatalf("chain skipper still skips Claude after the snapshot expired: %s", reason)
 	}
-	if skip, reason := server.routingRuleUsageSkip(context.Background(), server.newUsageProbe(), rule, nil); skip {
-		t.Fatalf("router still skips the Claude rule after the snapshot expired: %s", reason)
+	if verdict := server.routingRuleUsageVerdict(context.Background(), server.newUsageProbe(), rule, nil); verdict.skip {
+		t.Fatalf("router still skips the Claude rule after the snapshot expired: %s", verdict.reason)
 	}
 }
 
@@ -152,7 +152,7 @@ func TestUsageLimitFailureDropsCachedUsage(t *testing.T) {
 	sess := sessionForPreflight(t, server)
 	node := fallback.Node{Name: string(config.ProviderAnthropic)}
 	key := seedClaudeCLIUsage(t, server, 10, time.Now())
-	if skip, _ := server.fallbackNodeUsageSkip(context.Background(), node); skip {
+	if skip, _, _ := server.fallbackNodeUsageSkip(context.Background(), node); skip {
 		t.Fatal("precondition: the cached snapshot says Claude is fine")
 	}
 
@@ -165,7 +165,7 @@ func TestUsageLimitFailureDropsCachedUsage(t *testing.T) {
 	if claudeCLIUsageCached(key) {
 		t.Fatal("a usage-limit failure must drop the cached usage")
 	}
-	if skip, _ := server.fallbackNodeUsageSkip(context.Background(), node); !skip {
+	if skip, _, _ := server.fallbackNodeUsageSkip(context.Background(), node); !skip {
 		t.Fatal("the next probe must read fresh usage and skip the exhausted provider")
 	}
 

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/A2gent/brute/internal/llm"
+	"github.com/A2gent/brute/internal/llm/claudecli"
 	"github.com/A2gent/brute/internal/session"
 )
 
@@ -194,6 +195,42 @@ func lastProviderSessionCursorForRequest(sess *session.Session) string {
 	}
 	raw, _ := sess.Metadata[metadataProviderSessionCursor].(string)
 	return strings.TrimSpace(raw)
+}
+
+func (a *Agent) saveProviderSessionCursor(sess *session.Session, cursor string) map[string]interface{} {
+	cursor = strings.TrimSpace(cursor)
+	if !a.config.UseProviderSession || cursor == "" {
+		return nil
+	}
+	identity := strings.TrimSpace(a.config.ProviderSessionIdentity)
+	rawCursor := cursor
+	if identity != "" {
+		rawCursor = claudecli.UnbindProviderSessionCursor(identity, cursor)
+	}
+	marker := map[string]interface{}{messageMetadataProviderSessionCursor: rawCursor}
+	metadataSetString(sess, metadataProviderSessionCursor, rawCursor)
+	if identity != "" {
+		marker[messageMetadataProviderSessionIdentity] = identity
+		metadataSetString(sess, metadataProviderSessionIdentity, identity)
+	}
+	return marker
+}
+
+func (a *Agent) markStoppedProviderSession(sess *session.Session, acc *runtimeObservabilityAccumulator) {
+	cursor, caughtUp := acc.providerSessionState()
+	marker := a.saveProviderSessionCursor(sess, cursor)
+	if !caughtUp || len(marker) == 0 || len(sess.Messages) == 0 {
+		return
+	}
+	last := &sess.Messages[len(sess.Messages)-1]
+	if last.Metadata == nil {
+		last.Metadata = make(map[string]interface{}, len(marker))
+	}
+	for key, value := range marker {
+		last.Metadata[key] = value
+	}
+	sess.MarkMessageChanged(last.ID)
+	a.mergeFreshSessionState(sess)
 }
 
 func messagesAfterProviderSessionCursor(messages []session.Message, cursor string) []session.Message {

@@ -8,6 +8,10 @@ import (
 )
 
 func (a *Agent) getActiveConversationMessages(sess *session.Session) []session.Message {
+	return ActiveConversationMessages(sess)
+}
+
+func ActiveConversationMessages(sess *session.Session) []session.Message {
 	if sess == nil || len(sess.Messages) == 0 {
 		return nil
 	}

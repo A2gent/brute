@@ -45,6 +45,17 @@ type cliStreamEnvelope struct {
 	Usage           json.RawMessage  `json:"usage"`
 	CompactMetadata json.RawMessage  `json:"compact_metadata"`
 	Event           cliStreamEvent   `json:"event"`
+	Origin          json.RawMessage  `json:"origin"`
+}
+
+func (e cliStreamEnvelope) isNotificationResult() bool {
+	if e.Type != "result" || len(e.Origin) == 0 {
+		return false
+	}
+	var origin struct {
+		Kind string `json:"kind"`
+	}
+	return json.Unmarshal(e.Origin, &origin) == nil && origin.Kind == "task-notification"
 }
 
 func (e *cliStreamEnvelope) UnmarshalJSON(data []byte) error {
@@ -65,6 +76,7 @@ func (e *cliStreamEnvelope) UnmarshalJSON(data []byte) error {
 		Usage           json.RawMessage `json:"usage"`
 		CompactMetadata json.RawMessage `json:"compact_metadata"`
 		Event           cliStreamEvent  `json:"event"`
+		Origin          json.RawMessage `json:"origin"`
 	}
 
 	var raw envelopeFields
@@ -87,6 +99,7 @@ func (e *cliStreamEnvelope) UnmarshalJSON(data []byte) error {
 	e.Usage = raw.Usage
 	e.CompactMetadata = raw.CompactMetadata
 	e.Event = raw.Event
+	e.Origin = raw.Origin
 
 	if len(raw.Message) == 0 {
 		return nil

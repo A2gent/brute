@@ -13,6 +13,16 @@ type turnTiming struct {
 	transport                                     string
 	reused                                        bool
 	started, spawn, firstLine, init, text, result time.Time
+	stop, stopReason                              string
+	stopDuration                                  time.Duration
+}
+
+func (t *turnTiming) recordStop(outcome, reason string, took time.Duration) {
+	t.stop = outcome
+	t.stopDuration = took
+	if outcome == "killed" {
+		t.stopReason = reason
+	}
 }
 
 func newTurnTiming(transport string, reused bool) *turnTiming {
@@ -40,6 +50,13 @@ func (t *turnTiming) metadata() map[string]interface{} {
 	for key, at := range map[string]time.Time{"llm_process_spawn_at": t.spawn, "llm_first_stream_line_at": t.firstLine, "llm_system_init_at": t.init, "llm_first_text_delta_at": t.text, "llm_result_at": t.result} {
 		if !at.IsZero() {
 			m[key] = at.UTC().Format(time.RFC3339Nano)
+		}
+	}
+	if t.stop != "" {
+		m["llm_stop"] = t.stop
+		m["llm_stop_ms"] = t.stopDuration.Milliseconds()
+		if t.stopReason != "" {
+			m["llm_stop_reason"] = t.stopReason
 		}
 	}
 	if !t.firstLine.IsZero() {

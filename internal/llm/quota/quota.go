@@ -16,7 +16,7 @@ import (
 // DefaultBlock is used when a quota failure does not say when the limit resets.
 const DefaultBlock = time.Hour
 
-// RateLimitBlock is used for plain rate-limit failures without a reset hint.
+// RateLimitBlock is used for short-lived limits without a reset hint.
 // WHY: per-minute 429s clear quickly; blocking them for an hour would idle a provider.
 const RateLimitBlock = time.Minute
 
@@ -42,7 +42,7 @@ func ParseLimit(msg string, now time.Time) (time.Time, bool) {
 			return until, true
 		}
 	}
-	if !fallback.IsQuotaError(msg) {
+	if !fallback.IsSpentPlanError(msg) {
 		return now.Add(RateLimitBlock), true
 	}
 	return time.Time{}, true
@@ -201,4 +201,13 @@ func (r *Registry) BlockedUntil(provider string, now time.Time) (time.Time, bool
 		return time.Time{}, false
 	}
 	return until, true
+}
+
+func (r *Registry) ClearShort(provider string, now time.Time) {
+	key := config.NormalizeProviderRef(provider)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if until, ok := r.until[key]; ok && until.Sub(now) <= RateLimitBlock {
+		delete(r.until, key)
+	}
 }

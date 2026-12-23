@@ -33,26 +33,98 @@ turn, not the process; stdin stays open.
 - When the pool is full, starting a process first evicts the least recently used
   idle process (closing it and revoking its bridge token). Busy processes are
   never evicted; if every slot is busy, the turn uses the spawn transport.
-- Active cancellation or callback/protocol/result errors kill the process group,
-  close stdin, wait/reap, and revoke the bridge. Cancelling a context after a
-  successful turn does not kill its idle process.
+- A user stop interrupts the turn and keeps the process (see "Stopping a turn").
+  Callback/protocol/result errors, shutdown and fingerprint changes kill the
+  process group, close stdin, wait/reap, and revoke the bridge.
 - HTTP server shutdown calls `ClosePersistentProcesses`. Other embedders must
   call it on shutdown. Disabling persistent mode for a session closes its cached
   process on the next request.
-- Overlapping turns on the same pool key are rejected, not interleaved.
+- Overlapping turns on the same pool key are rejected, not interleaved. A message
+  that arrives while a stopped turn is still draining waits for it instead.
+- The CLI starts turns by itself: when a background task finishes, and on `--resume`
+  of a session that was killed with one running (an empty zero-turn `result`). Their
+  `result` has `origin.kind = "task-notification"` and never completes the user's turn.
+  In 15 of 15 probes with different timings the user's own message got a separate
+  `result` without an origin.
+- Before an idle process is reused, output it produced on its own is checked. If a
+  background task ended or a turn ran while it was idle, the process is replaced.
 - Startup failures before input submission fall back to the legacy spawn path.
   Once input is written, the current turn is **never replayed automatically**:
   native/MCP tools might already have performed side effects. Such errors are
   unsafe for retry and future requests use the legacy path for 10 minutes.
-  Cancellation evicts without the temporary fallback marker.
+  A stop never sets the temporary fallback marker.
+
+### Stopping a turn
+
+`internal/llm/claudecli/interrupt.go`. When the turn context is cancelled:
+
+1. Wait until the turn has started (first `system/init` or later turn line). A
+   finished notification turn does not count.
+2. Write one line to stdin:
+   `{"type":"control_request","request_id":"<id>","request":{"subtype":"interrupt"}}`
+3. Stop the MCP turn gate (`llm.MCPTurnGate`): in-flight `tools/call` requests are
+   cancelled and new ones are rejected until the next turn. The token stays valid.
+4. Read the old turn until its `result` and the matching `control_response`. The
+   final partial text and tool outputs still belong to the stopped turn.
+5. Wait until no tool process group is left; at the deadline SIGKILL the rest.
+6. Return the process to the pool with the current session cursor.
+
+The whole sequence is bounded by `Options.PersistentStopTimeout` (default 1 s; a
+negative value disables interrupts). A timeout, write error, error response,
+malformed line, unexpected error result, stuck MCP call, an interrupt that hit a
+notification turn, or shutdown falls back to killing the CLI **and** its tool process groups. A cancellation while the prompt is
+still being written also kills. The spawn transport always kills, with the same
+tool cleanup.
+
+The interrupted turn is never replayed. The transport emits
+`StreamEventProviderSession` with the session cursor. If the CLI confirmed the stop,
+the agent loop marks the last message as seen by the CLI, so the next request
+contains only new messages. After an unconfirmed kill the cursor is kept only if the
+turn had produced output, and no message is marked: SIGKILL right after `init` was
+measured to lose the user message from the CLI transcript. The same applies when a
+background task was already running at the start of the turn.
+
+The HTTP cancel handler cancels child delegations twice: at the stop, and again after the
+run has settled, for a delegation that started in between.
+
+Timing logs contain `llm_stop` (`interrupted`, `completed`, `killed`), `llm_stop_ms`
+and `llm_stop_reason`.
+
+#### Why it works this way
+
+Measured on 2026-12-23 with Claude Code 2.1.357 (macOS arm64, `haiku`):
+
+| Active when stopped | Interrupt | SIGKILL of the CLI group (previous behaviour) |
+|---|---|---|
+| Long Bash, Bash children, `nohup` child | gone, no side effects | **kept running and finished** |
+| Bash child that traps TERM | gone ~1.5 s after `result` | **kept running and finished** |
+| `run_in_background` Bash | **keeps running** | **kept running and finished** |
+| Blocked a2gent MCP call | `notifications/cancelled`, HTTP request stays open | ended by token revocation |
+
+- Bash tools run in their own process groups, so killing only the CLI group does not
+  stop them. That is why every user stop now also covers tool groups.
+- When a background task finishes, the idle CLI starts a turn by itself and could run
+  tools. If a background task ran at any time during the turn, or was running when it
+  started, a stop therefore interrupts first (clean transcript) and then kills the CLI
+  with all its tasks, including ones from earlier turns, such as a dev server.
+- An interrupt during a notification turn ends only that turn. The queued user message
+  then ran anyway in 4 of 4 tries, so this case also kills.
+- An interrupt sent before the turn's `init` on a warm process is acknowledged and then
+  **ignored**: the turn ran to its end. Sent after `init` it worked in 14 of 14 tries,
+  2-16 ms to `result`.
+- A late interrupt (turn already finished) has no effect on the next turn.
+
+Not covered: a process that a completed tool detached from the CLI (`cmd &` in a
+finished Bash call) is no longer a descendant and is left running. Idle eviction,
+fingerprint changes, protocol errors and host shutdown still signal only the CLI group.
 
 ### MCP configuration
 
 Brute's a2gent MCP bridge is already an HTTP endpoint, not a new stdio server.
 The old path minted a bearer token per invocation. Persistent mode mints once
 per process using a detached request context, keeps the identical inline config,
-and revokes it when the process ends. Cancellation still cancels blocked bridge
-calls through revocation. Native `--allowedTools`, `--tools`, `--permission-mode`
+and revokes it when the process ends. A stopped turn cancels its blocked bridge
+calls through the turn gate; a killed process does it through revocation. Native `--allowedTools`, `--tools`, `--permission-mode`
 and `--strict-mcp-config` construction are unchanged.
 
 `Options.MCPBridgeGeneration` represents stable endpoint/config identity,
@@ -177,6 +249,8 @@ in MCP until the token is revoked:
 The time from cancel to return is <= 0.43 s, which includes a 0.3 s measurement
 pause. No mode replayed the interrupted tool.
 
+The cancel rows describe the transport before interrupts were added.
+
 Warmup probe (`TestLivePersistentBenchWarmupProbe`): the exact persistent command
 line is started without stdin input. Model requests are counted through a local
 `ANTHROPIC_BASE_URL` forwarding proxy, which the CLI honors with OAuth. The proxy is
@@ -227,6 +301,56 @@ AAGENT_CLAUDE_BENCH_LIVE=1 AAGENT_CLAUDE_BENCH_JSONL=/tmp/long.jsonl \
 The harness writes copies to `~/.claude/projects/<sanitized temp workdir>/` and
 removes that directory on cleanup.
 
+### Stop benchmark, 2026-12-23
+
+`TestLivePersistentStop`, Claude Code 2.1.357, `haiku`, 5 trials per cell, 4 sessions in
+parallel. `kill` is the fallback path (`PersistentStopTimeout: -1`), which matches the
+previous behaviour plus tool cleanup. All numbers are ms.
+
+| Active when stopped | Mode | Stop p50 / max | Next TTFT p50 / max | Process reused |
+|---|---|---:|---:|---:|
+| Text | kill | 25 / 26 | 940 / 1037 | 0/5 |
+| Text | interrupt | 43 / 46 | 647 / 737 | 5/5 |
+| Bash | kill | 25 / 25 | 1020 / 1131 | 0/5 |
+| Bash | interrupt | 71 / 74 | 601 / 911 | 5/5 |
+| Bash that traps TERM | kill | 24 / 27 | 977 / 1169 | 0/5 |
+| Bash that traps TERM | interrupt | 1039 / 1042 | 620 / 701 | 5/5 |
+| Background Bash | kill | 23 / 26 | 928 / 1067 | 0/5 |
+| Background Bash | interrupt, then kill | 47 / 59 | 986 / 1111 | 0/5 |
+| MCP call | kill | 23 / 28 | 937 / 1086 | 0/5 |
+| MCP call | interrupt | 41 / 50 | 609 / 708 | 5/5 |
+
+All 50 follow-up turns recalled a codeword that was only in the stopped message, no Bash
+command finished after the stop, and all blocked MCP calls ended. Sessions were short;
+the T-129 numbers above show the cost of resuming a long transcript.
+
+```sh
+AAGENT_CLAUDE_STOP_LIVE=1 go test -v ./internal/llm/claudecli \
+  -run '^TestLivePersistentStop$' -count=1 -timeout 9m
+```
+
+### Production reuse and spare process, 2026-12-23
+
+Timing logs from 2026-11-23 to 2026-12-23, 1383 turns (46 per day), 1336 persistent:
+
+| Turn | Share | First stream line p50 | TTFT p50 |
+|---|---:|---:|---:|
+| First turn of a session | 76.9% | 224 | 9439 |
+| Cold, less than 10 min after the previous turn | 9.5% | 219 | 4866 |
+| Cold, more than 10 min | 7.2% | 314 | 6892 |
+| Spawn transport | 3.4% | 260 | 20019 |
+| Reused | 3.0% | 6 | 5048 |
+
+- **Do not build a spare pre-started process.** It would save about 0.2-0.3 s on a cold
+  turn whose TTFT p50 is 5-9 s (roughly 2-6%), for ~0.18-0.28 GB of memory and a live MCP token
+  per spare, and nothing when the fingerprint differs.
+- Low reuse is a cursor problem, not a pool problem. Of 170 turns that followed a
+  completed turn within 10 minutes, 41 reused the process. Sessions with a direct Claude
+  provider and no provider switch reused it in 25 of 25 cases. Sessions on
+  `automatic_router` reused it in 0 of 76, because no CLI cursor is stored for them, and
+  switched sessions ignore their cursor. The same sessions also gain nothing from a process
+  kept after a stop.
+
 ## Validation
 
 ```sh
@@ -239,5 +363,6 @@ go build ./cmd/aagent
 
 Critical offline coverage includes reuse across clients, bridge token lifetime,
 idle eviction, LRU pool cap, prompt/tools/model/environment/permission/bridge/cursor changes,
-image stdin, cancellation, malformed output, callback errors, safe pre-send
-fallback, and propagation of response timings to assistant metadata.
+image stdin, malformed output, callback errors, safe pre-send fallback, stop outcomes
+(normal, late, unanswered and rejected interrupts, running tools, background tasks,
+notification turns, blocked MCP calls, shutdown, a message during the drain), and propagation of response timings to assistant metadata.

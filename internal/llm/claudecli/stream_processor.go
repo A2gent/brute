@@ -27,6 +27,8 @@ type streamProcessor struct {
 	providerSessionCursor string
 	finalResult           cliResult
 	sawResult             bool
+	sawAnswer             bool
+	stopConfirmed         bool
 	assistantContent      strings.Builder
 	legacyAssistantText   strings.Builder
 	legacyTextMatched     int
@@ -449,6 +451,7 @@ func (p *streamProcessor) emitToolOutput(toolUseID, fallbackName string, content
 
 func (p *streamProcessor) handleResult(event cliStreamEnvelope) error {
 	p.sawResult = true
+	p.sawAnswer = p.sawAnswer || !event.isNotificationResult()
 	p.finalResult = cliResult{
 		Type:          event.Type,
 		Subtype:       event.Subtype,

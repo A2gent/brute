@@ -127,6 +127,34 @@ func TestAgentHookSkipsLoopsSubagentsAndOtherProjects(t *testing.T) {
 	}
 }
 
+func TestAgentHookFiltersByAgentAndSourceLoop(t *testing.T) {
+	server, store := newHookTestServer(t)
+	source := saveAgentHook(t, store, "source", nil)
+	source.Enabled = false
+	if err := store.SaveJob(source); err != nil {
+		t.Fatal(err)
+	}
+	byAgent, byDefaultAgent, byJob := saveAgentHook(t, store, "by-agent", nil), saveAgentHook(t, store, "by-default-agent", nil), saveAgentHook(t, store, "by-job", nil)
+	byAgent.TriggerAgentID, byDefaultAgent.TriggerAgentID, byJob.TriggerJobID = "dev-coder", builtInHostAgentID, source.ID
+	for _, job := range []*storage.RecurringJob{byAgent, byDefaultAgent, byJob} {
+		if err := store.SaveJob(job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, setup := range []func(*session.Session){
+		func(s *session.Session) { s.Metadata["unified_agent_id"] = "dev-coder" },
+		func(s *session.Session) { s.Metadata["unified_agent_id"] = "dev-qa"; s.JobID = &source.ID },
+		nil,
+	} {
+		server.dispatchAgentHooks(finishTestSession(t, server, session.StatusCompleted, setup).ID)
+	}
+	for _, job := range []*storage.RecurringJob{byAgent, byDefaultAgent, byJob} {
+		if got := hookRunCount(t, store, job.ID, 2, 500*time.Millisecond); got != 1 {
+			t.Errorf("%s ran %d times, want 1", job.ID, got)
+		}
+	}
+}
+
 func TestAgentHookEventCarriesResultAndChain(t *testing.T) {
 	server, store := newHookTestServer(t)
 	first := saveAgentHook(t, store, "first", nil)

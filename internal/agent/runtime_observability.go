@@ -35,7 +35,9 @@ type runtimeObservabilityAccumulator struct {
 	// UI can place each tool call at the point in the text where it started.
 	textUnits int
 	// text keeps the streamed answer so a failed or canceled call still saves it.
-	text strings.Builder
+	text                    strings.Builder
+	providerSessionCursor   string
+	providerSessionCaughtUp bool
 }
 
 func newRuntimeObservabilityAccumulator(turnID string, persistReasoning bool) *runtimeObservabilityAccumulator {
@@ -71,6 +73,18 @@ func (a *runtimeObservabilityAccumulator) observe(ev llm.StreamEvent) {
 	case llm.StreamEventRuntimeWarning:
 		a.observeWarning(ev.RuntimeStatus, ev.RuntimeWarning)
 	}
+}
+
+func (a *runtimeObservabilityAccumulator) observeProviderSession(ev llm.StreamEvent) {
+	a.providerSessionCursor = ev.ProviderSessionCursor
+	a.providerSessionCaughtUp = ev.ProviderSessionCaughtUp
+}
+
+func (a *runtimeObservabilityAccumulator) providerSessionState() (string, bool) {
+	if a == nil {
+		return "", false
+	}
+	return a.providerSessionCursor, a.providerSessionCaughtUp
 }
 
 // resetText drops the text of a previous attempt when the fallback chain starts

@@ -58,6 +58,8 @@ func applyJobTrigger(job *storage.RecurringJob, f JobTriggerFields) error {
 	job.TriggerBranches = strings.TrimSpace(f.TriggerBranches)
 	job.TriggerCondition = strings.TrimSpace(f.TriggerCondition)
 	job.TriggerRepository = strings.TrimSpace(f.TriggerRepository)
+	job.TriggerAgentID = strings.TrimSpace(f.TriggerAgentID)
+	job.TriggerJobID = strings.TrimSpace(f.TriggerJobID)
 	return nil
 }
 
@@ -74,6 +76,8 @@ func applyJobTriggerUpdate(job *storage.RecurringJob, f JobTriggerUpdateFields) 
 	set(&merged.TriggerBranches, f.TriggerBranches)
 	set(&merged.TriggerCondition, f.TriggerCondition)
 	set(&merged.TriggerRepository, f.TriggerRepository)
+	set(&merged.TriggerAgentID, f.TriggerAgentID)
+	set(&merged.TriggerJobID, f.TriggerJobID)
 	return applyJobTrigger(job, merged)
 }
 
@@ -85,6 +89,8 @@ func jobTriggerFieldsFromJob(job *storage.RecurringJob) JobTriggerFields {
 		TriggerBranches:   job.TriggerBranches,
 		TriggerCondition:  job.TriggerCondition,
 		TriggerRepository: job.TriggerRepository,
+		TriggerAgentID:    job.TriggerAgentID,
+		TriggerJobID:      job.TriggerJobID,
 	}
 }
 
@@ -137,7 +143,7 @@ func (s *Server) dispatchHookEvent(job *storage.RecurringJob, headers http.Heade
 
 func (s *Server) acceptHookEvent(job *storage.RecurringJob, ev hooks.Event) hookDispatchResult {
 	res := hookDispatchResult{JobID: job.ID}
-	filter := hooks.Filter{Source: job.TriggerSource, Events: job.TriggerEvents, Branches: job.TriggerBranches, Repository: job.TriggerRepository}
+	filter := hooks.Filter{Source: job.TriggerSource, Events: job.TriggerEvents, Branches: job.TriggerBranches, Repository: job.TriggerRepository, AgentID: job.TriggerAgentID, JobID: job.TriggerJobID}
 	if ok, reason := filter.Matches(ev); !ok {
 		res.Status, res.Reason = "ignored", reason
 		return res

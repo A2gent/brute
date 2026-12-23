@@ -62,6 +62,7 @@ type ProviderTransition struct {
 	TargetEffort    *string              `json:"target_reasoning_effort,omitempty"`
 	Cause           string               `json:"cause"`
 	Reason          string               `json:"reason,omitempty"`
+	ResetsAt        *time.Time           `json:"resets_at,omitempty"`
 	Mode            string               `json:"mode"`
 	Phase           string               `json:"phase"`
 	Confirmation    string               `json:"confirmation"`

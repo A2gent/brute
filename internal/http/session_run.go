@@ -76,7 +76,11 @@ func (s *Server) runSessionWithoutStreaming(ctx context.Context, sess *session.S
 	model := s.resolveSessionModel(sess, providerType)
 	result.ProviderType = providerType
 	routingPrompt := messageForRouting(userMessage, len(lastUserMessageImages(sess)))
+	knownTransitions := len(session.ProviderTransitions(sess))
 	target, err := s.resolveExecutionTarget(ctx, providerType, model, routingPrompt, sess)
+	for _, event := range usageSwitchStreamEvents(sess, knownTransitions) {
+		publishEvent(event)
+	}
 	if err != nil {
 		return result, &sessionProviderConfigError{err: err}
 	}
@@ -117,8 +121,7 @@ func (s *Server) finalizeSessionRunWithoutStreaming(ctx context.Context, sess *s
 			Messages: s.messagesToResponse(sess.Messages),
 		})
 	}
-	if errors.Is(runErr, agent.ErrTransitionPaused) || errors.Is(runErr, agent.ErrLowDiskSpace) {
-		publishError(runErr.Error())
+	if s.publishPausedRun(sess, runErr) {
 		return nil
 	}
 
@@ -200,4 +203,32 @@ func (s *Server) sessionRunHTTPError(result sessionRunResult, runErr error) (int
 	}
 	adaptedErr := s.adaptProviderErrorMessage(result.ProviderType, runErr)
 	return 500, "Agent error: " + adaptedErr.Error()
+}
+
+func (s *Server) publishPausedRun(sess *session.Session, runErr error) bool {
+	if !errors.Is(runErr, agent.ErrTransitionPaused) && !errors.Is(runErr, agent.ErrLowDiskSpace) {
+		return false
+	}
+	if sess.Status == session.StatusRunning {
+		sess.SetStatus(session.StatusPaused)
+		_ = s.sessionManager.Save(sess)
+	}
+	s.publishSessionEvent(sess.ID, ChatStreamEvent{
+		Type:     "error",
+		Error:    runErr.Error(),
+		Status:   string(sess.Status),
+		Messages: s.messagesToResponse(sess.Messages),
+	})
+	return true
+}
+
+func (s *Server) resumedRunObserver(sess *session.Session, providerType config.ProviderType) func(agent.Event) {
+	return func(ev agent.Event) {
+		if ev.Type != agent.EventProviderTrace && ev.Type != agent.EventProviderTransition {
+			return
+		}
+		if event, ok := s.agentEventToStreamEvent(sess, providerType, ev); ok && ev.Type == agent.EventProviderTransition {
+			s.publishSessionEvent(sess.ID, event)
+		}
+	}
 }

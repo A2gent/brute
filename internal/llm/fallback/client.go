@@ -28,8 +28,8 @@ type Node struct {
 }
 
 // NodeSkipFunc reports whether a chain node should be bypassed before any LLM call.
-// The reason is included in logs, traces, and aggregate errors.
-type NodeSkipFunc func(ctx context.Context, node Node) (skip bool, reason string)
+// The reason is included in logs, traces, and aggregate errors. A zero resetsAt means unknown.
+type NodeSkipFunc func(ctx context.Context, node Node) (skip bool, reason string, resetsAt time.Time)
 
 // Client attempts providers in order and falls back on transient/provider-side failures.
 // Each provider is retried up to MaxRetries times before moving to the next.
@@ -112,8 +112,8 @@ func (c *Client) Chat(ctx context.Context, request *llm.ChatRequest) (*llm.ChatR
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if skip, reason := c.shouldSkipNode(ctx, node); skip {
-			if err := c.boundary(ctx, i, reason, "skipped_usage_limit", 0); err != nil {
+		if skip, reason, resetsAt := c.shouldSkipNode(ctx, node); skip {
+			if err := c.boundary(ctx, i, reason, "skipped_usage_limit", 0, resetsAt); err != nil {
 				return nil, err
 			}
 			failures = append(failures, formatSkippedFailure(node.Name, reason))
@@ -154,7 +154,7 @@ func (c *Client) Chat(ctx context.Context, request *llm.ChatRequest) (*llm.ChatR
 		if !isFallbackableError(ctx, lastErr) {
 			return nil, fmt.Errorf("%s failed: %w", node.Name, lastErr)
 		}
-		if err := c.boundary(ctx, i, lastErr.Error(), "failed", attempts); err != nil {
+		if err := c.boundary(ctx, i, lastErr.Error(), "failed", attempts, time.Time{}); err != nil {
 			return nil, err
 		}
 		failures = append(failures, fmt.Sprintf("%s: %v", node.Name, lastErr))
@@ -181,7 +181,7 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if skip, reason := c.shouldSkipNode(ctx, node); skip {
+		if skip, reason, resetsAt := c.shouldSkipNode(ctx, node); skip {
 			nextNode := ""
 			nextModel := ""
 			if i+1 < len(c.nodes) {
@@ -199,7 +199,7 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 				FallbackTo:    nextNode,
 				FallbackModel: nextModel,
 			})
-			if err := c.boundary(ctx, i, reason, "skipped_usage_limit", 0); err != nil {
+			if err := c.boundary(ctx, i, reason, "skipped_usage_limit", 0, resetsAt); err != nil {
 				return nil, err
 			}
 			failures = append(failures, formatSkippedFailure(node.Name, reason))
@@ -413,7 +413,7 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 		if !isFallbackableError(ctx, lastErr) {
 			return nil, fmt.Errorf("%s failed: %w", node.Name, lastErr)
 		}
-		if err := c.boundary(ctx, i, lastErr.Error(), "failed", attempts); err != nil {
+		if err := c.boundary(ctx, i, lastErr.Error(), "failed", attempts, time.Time{}); err != nil {
 			return nil, err
 		}
 		failures = append(failures, fmt.Sprintf("%s: %v", node.Name, lastErr))
@@ -458,20 +458,20 @@ func (c *Client) setCurrentIndex(idx int) {
 	}
 }
 
-func (c *Client) shouldSkipNode(ctx context.Context, node Node) (bool, string) {
+func (c *Client) shouldSkipNode(ctx context.Context, node Node) (bool, string, time.Time) {
 	if c.nodeSkipper == nil {
-		return false, ""
+		return false, "", time.Time{}
 	}
-	skip, reason := c.nodeSkipper(ctx, node)
+	skip, reason, resetsAt := c.nodeSkipper(ctx, node)
 	if !skip {
-		return false, ""
+		return false, "", time.Time{}
 	}
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
 		reason = "usage limit reached"
 	}
 	logging.Warn("Fallback chain skipping provider %s/%s: %s", node.Name, strings.TrimSpace(node.Model), reason)
-	return true, reason
+	return true, reason, resetsAt
 }
 
 func formatSkippedFailure(provider, reason string) string {
@@ -560,7 +560,7 @@ func isRetryableError(ctx context.Context, err error) bool {
 	}
 
 	msg := strings.ToLower(strings.TrimSpace(err.Error()))
-	if msg == "" {
+	if msg == "" || IsSpentPlanError(msg) {
 		return false
 	}
 

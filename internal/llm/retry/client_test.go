@@ -59,6 +59,16 @@ func TestIsRetryableError_UnsafeForRetryMarker(t *testing.T) {
 	}
 }
 
+func TestClientChat_DoesNotRetryUsageLimit(t *testing.T) {
+	inner := &countingLLM{err: errors.New(`OpenAI Codex error (429): {"error":{"type":"usage_limit_reached","resets_at":1798372338}}`)}
+	if _, err := Wrap(inner, WithMaxRetries(3)).Chat(context.Background(), &llm.ChatRequest{}); err == nil {
+		t.Fatal("expected error")
+	}
+	if inner.calls != 1 {
+		t.Fatalf("attempts = %d, want 1", inner.calls)
+	}
+}
+
 func TestClientChat_DoesNotRetryUnsafeError(t *testing.T) {
 	inner := &countingLLM{err: llm.UnsafeForRetry(errors.New("provider failed after process start"))}
 	wrapped := Wrap(inner, WithMaxRetries(3))

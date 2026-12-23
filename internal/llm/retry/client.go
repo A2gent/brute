@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/A2gent/brute/internal/llm"
+	"github.com/A2gent/brute/internal/llm/fallback"
 	"github.com/A2gent/brute/internal/logging"
 )
 
@@ -183,7 +184,7 @@ func IsRetryableError(ctx context.Context, err error) bool {
 	}
 
 	msg := strings.ToLower(strings.TrimSpace(err.Error()))
-	if msg == "" {
+	if msg == "" || fallback.IsSpentPlanError(msg) {
 		return false
 	}
 

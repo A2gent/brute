@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/A2gent/brute/internal/llm"
 )
@@ -74,11 +75,11 @@ func TestClientChat_SkipsNodeWhenUsageLimitKnown(t *testing.T) {
 	client := NewClient([]Node{
 		{Name: "primary", Model: "model-a", Client: primary},
 		{Name: "secondary", Model: "model-b", Client: secondary},
-	}, WithNodeSkipper(func(ctx context.Context, node Node) (bool, string) {
+	}, WithNodeSkipper(func(ctx context.Context, node Node) (bool, string, time.Time) {
 		if node.Name == "primary" {
-			return true, "Claude 5h resets 2026-07-28T20:00:00Z"
+			return true, "Claude 5h resets 2026-07-28T20:00:00Z", time.Time{}
 		}
-		return false, ""
+		return false, "", time.Time{}
 	}))
 
 	_, err := client.Chat(context.Background(), &llm.ChatRequest{})
@@ -127,8 +128,8 @@ func TestClientChat_AllNodesSkippedReturnsAggregateError(t *testing.T) {
 	client := NewClient([]Node{
 		{Name: "primary", Client: primary},
 		{Name: "secondary", Client: &countingLLM{}},
-	}, WithNodeSkipper(func(ctx context.Context, node Node) (bool, string) {
-		return true, "usage limit reached"
+	}, WithNodeSkipper(func(ctx context.Context, node Node) (bool, string, time.Time) {
+		return true, "usage limit reached", time.Time{}
 	}))
 
 	_, err := client.Chat(context.Background(), &llm.ChatRequest{})

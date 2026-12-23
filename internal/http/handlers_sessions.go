@@ -793,6 +793,10 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		if r.URL.Query().Get("local_only") == "true" {
+			s.errorResponse(w, http.StatusNotFound, "Session not found: "+err.Error())
+			return
+		}
 		if resp, ok, proxyErr := s.getDockerDelegatedSession(r.Context(), sessionID, includeMessages, includeMetadata); ok {
 			s.jsonResponse(w, http.StatusOK, resp)
 			return
@@ -945,6 +949,7 @@ func (s *Server) handleCancelSession(w http.ResponseWriter, r *http.Request) {
 		// loaded above would overwrite it, and a "paused" status written before
 		// that save made callers read an incomplete transcript.
 		s.waitForCanceledRunsToSettle(r.Context(), sessionID)
+		s.delegationJobs.cancelParent(sessionID)
 		if fresh, err := s.sessionManager.Get(sessionID); err == nil {
 			sess = fresh
 		}

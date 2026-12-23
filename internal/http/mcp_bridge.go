@@ -192,6 +192,16 @@ func (m *mcpBridgeRPCMessage) isNotification() bool {
 	return len(m.ID) == 0 || string(m.ID) == "null"
 }
 
+const mcpBridgeCallbackCanceledMessage = "MCP callback canceled"
+
+func enterMCPBridgeTurnCall(ctx context.Context, msg *mcpBridgeRPCMessage) (context.Context, func(), error) {
+	gate := llm.MCPTurnGateFrom(ctx)
+	if gate == nil || strings.TrimSpace(msg.Method) != "tools/call" {
+		return ctx, func() {}, nil
+	}
+	return gate.Enter(ctx)
+}
+
 func (s *Server) handleMCPBridge(w http.ResponseWriter, r *http.Request) {
 	if s.mcpBridge == nil {
 		s.errorResponse(w, http.StatusServiceUnavailable, "MCP bridge is unavailable")
@@ -255,13 +265,18 @@ func (s *Server) handleMCPBridge(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	dispatch := func(msg *mcpBridgeRPCMessage) *mcpBridgeRPCResponse {
-		if remote != nil {
-			if msg.isNotification() {
-				return nil
-			}
-			return remote.call(callCtx, msg)
+		if msg.isNotification() {
+			return nil
 		}
-		return s.dispatchMCPBridgeMessage(callCtx, sess, msg)
+		turnCtx, leave, err := enterMCPBridgeTurnCall(callCtx, msg)
+		if err != nil {
+			return &mcpBridgeRPCResponse{JSONRPC: "2.0", ID: msg.ID, Error: &mcpBridgeRPCError{Code: -32603, Message: mcpBridgeCallbackCanceledMessage}}
+		}
+		defer leave()
+		if remote != nil {
+			return remote.call(turnCtx, msg)
+		}
+		return s.dispatchMCPBridgeMessage(turnCtx, sess, msg)
 	}
 
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, mcpBridgeMaxBodyBytes))
@@ -314,7 +329,7 @@ func (s *Server) dispatchMCPBridgeMessage(tokenCtx context.Context, sess *sessio
 	}
 	resp := &mcpBridgeRPCResponse{JSONRPC: "2.0", ID: msg.ID}
 	if err := tokenCtx.Err(); err != nil {
-		resp.Error = &mcpBridgeRPCError{Code: -32603, Message: "MCP callback canceled"}
+		resp.Error = &mcpBridgeRPCError{Code: -32603, Message: mcpBridgeCallbackCanceledMessage}
 		return resp
 	}
 

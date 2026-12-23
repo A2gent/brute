@@ -45,8 +45,12 @@ func asKilled(err error) error {
 func (c *Client) streamWithKillRecovery(ctx context.Context, request *llm.ChatRequest, model string, onEvent func(llm.StreamEvent) error) (*llm.ChatResponse, error) {
 	processor := newStreamProcessor(onEvent)
 	resp, err := c.streamTurn(ctx, request, model, processor)
+	if err != nil && ctx.Err() != nil {
+		c.emitStoppedProviderSession(processor)
+		return resp, err
+	}
 	var killed *killedError
-	if !errors.As(err, &killed) || ctx.Err() != nil {
+	if !errors.As(err, &killed) {
 		return resp, err
 	}
 	retry := *request
@@ -62,11 +66,29 @@ func (c *Client) streamWithKillRecovery(ctx context.Context, request *llm.ChatRe
 	if err := processor.interrupt(killed.Error() + ". The session was resumed automatically."); err != nil {
 		return nil, llm.UnsafeForRetry(err)
 	}
-	return c.streamTurn(ctx, &retry, model, processor)
+	resp, err = c.streamTurn(ctx, &retry, model, processor)
+	if err != nil && ctx.Err() != nil {
+		c.emitStoppedProviderSession(processor)
+	}
+	return resp, err
 }
 
 func (p *streamProcessor) hasOutput() bool {
 	return len(p.toolsByID) > 0 || p.content.Len() > 0
+}
+
+func (c *Client) emitStoppedProviderSession(processor *streamProcessor) {
+	caughtUp := processor.stopConfirmed
+	if !caughtUp && !processor.hasOutput() {
+		return
+	}
+	cursor := c.providerSessionCursor(processor.providerSessionCursor)
+	if cursor == "" {
+		return
+	}
+	if err := processor.emit(llm.StreamEvent{Type: llm.StreamEventProviderSession, ProviderSessionCursor: cursor, ProviderSessionCaughtUp: caughtUp}); err != nil {
+		logging.Warn("Claude CLI provider session cursor was not delivered: %v", err)
+	}
 }
 
 // interrupt closes the open parts of a killed attempt, so that the resumed

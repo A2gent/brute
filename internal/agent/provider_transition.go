@@ -11,6 +11,7 @@ import (
 	"github.com/A2gent/brute/internal/config"
 	"github.com/A2gent/brute/internal/llm"
 	"github.com/A2gent/brute/internal/llm/fallback"
+	"github.com/A2gent/brute/internal/llm/quota"
 	"github.com/A2gent/brute/internal/session"
 	"github.com/google/uuid"
 )
@@ -64,6 +65,7 @@ func (a *Agent) requestFallbackTransition(sess *session.Session, next *fallback.
 		return fmt.Errorf("%w: %v", ErrTransitionPaused, err)
 	}
 	t.Reason = shortTransitionReason(next.Reason)
+	t.ResetsAt = transitionResetsAt(next)
 	t.SourceOutcome = next.SourceOutcome
 	t.RetryCount = &next.RetryCount
 	t.FallbackIndex = next.Index
@@ -82,6 +84,34 @@ func (a *Agent) requestFallbackTransition(sess *session.Session, next *fallback.
 		t.Compaction.Outcome = "skipped"
 	}
 	return a.saveTransition(sess, t, onEvent)
+}
+
+func transitionResetsAt(next *fallback.TransitionRequired) *time.Time {
+	resetsAt := next.ResetsAt
+	if resetsAt.IsZero() && fallback.IsSpentPlanError(next.Reason) {
+		resetsAt, _ = quota.ParseLimit(next.Reason, time.Now())
+	}
+	if resetsAt.IsZero() {
+		return nil
+	}
+	resetsAt = resetsAt.UTC()
+	return &resetsAt
+}
+
+// nextNodeAfterSummaryLimit returns the switch to make when the target itself has no
+// quota for the summary. WHY: a summary runs no tools and leaves the original context
+// intact, so moving on is safe, while a pause ignored later nodes that could still serve.
+func (a *Agent) nextNodeAfterSummaryLimit(t *session.ProviderTransition, err error) *fallback.TransitionRequired {
+	chain, ok := a.llmClient.(*fallback.Client)
+	if !ok || t.Cause != "fallback" {
+		return nil
+	}
+	source, _ := chain.NodeAt(t.FallbackIndex)
+	target, exists := chain.NodeAt(t.FallbackIndex + 1)
+	if !exists || source.Name != t.Target.Provider || source.Model != t.Target.Model {
+		return nil
+	}
+	return &fallback.TransitionRequired{Source: source, Target: target, Index: t.FallbackIndex + 1, Reason: err.Error(), SourceOutcome: "failed"}
 }
 
 // A failed provider cannot wait for a human: confirm would stall the chain, so
@@ -190,6 +220,21 @@ func (a *Agent) transitionBoundary(ctx context.Context, sess *session.Session, o
 			t.Compaction.BeforeEstimate = before
 			if err != nil {
 				t.Compaction.Outcome = "failed"
+				if ctx.Err() == nil && fallback.IsSpentPlanError(err.Error()) {
+					if onEvent != nil {
+						onEvent(Event{Type: EventProviderTrace, Provider: &ProviderTraceEvent{
+							Provider: t.Target.Provider, Model: t.Target.Model, Attempt: 1, MaxAttempts: 1,
+							Phase: "attempt_failed", Reason: err.Error(),
+						}})
+					}
+					if next := a.nextNodeAfterSummaryLimit(t, err); next != nil {
+						session.PutProviderTransition(sess, t)
+						if err := a.requestFallbackTransition(sess, next, onEvent); err != nil {
+							return err
+						}
+						return a.transitionBoundary(ctx, sess, onEvent)
+					}
+				}
 				return a.pauseTransition(sess, t, err, onEvent)
 			}
 			a.activateTransitionSummary(candidate, summary, t.ID)
@@ -201,8 +246,7 @@ func (a *Agent) transitionBoundary(ctx context.Context, sess *session.Session, o
 			a.addTokenUsageMetadata(candidate, usage)
 			t.Compaction.Outcome = "succeeded"
 		}
-		invalidateTransitionState(candidate)
-		candidate.Metadata["provider_context_epoch"] = uuid.NewSHA1(uuid.NameSpaceOID, []byte(candidate.ID+":"+t.ID)).String()
+		startTransitionContext(candidate, t)
 		// Estimate the rebuilt request, not the old provider's reported token count.
 		preview := *a
 		preview.config.Model = t.Target.Model
@@ -229,11 +273,7 @@ func (a *Agent) transitionBoundary(ctx context.Context, sess *session.Session, o
 			progress[t.ChainProvider] = t.FallbackIndex
 			candidate.Metadata["fallback_progress"] = progress
 		} else {
-			candidate.Metadata["provider"] = t.Target.Provider
-			candidate.Metadata["model"] = t.Target.Model
-			if t.TargetEffort != nil {
-				session.SetReasoningEffort(candidate, *t.TargetEffort)
-			}
+			selectManualTarget(candidate, t)
 		}
 		candidate.Metadata["context_window"] = window
 		t.Phase = "ready"
@@ -297,6 +337,32 @@ func (a *Agent) markTransitionResponding(sess *session.Session, onEvent func(Eve
 	session.PutProviderTransition(sess, t)
 	if onEvent != nil {
 		onEvent(Event{Type: EventProviderTransition, Transition: session.CurrentProviderTransition(sess)})
+	}
+}
+
+// ApplyManualTransition commits a manual switch without a run, for a session whose
+// next run is started by something else. History is carried over verbatim.
+func ApplyManualTransition(sess *session.Session, t *session.ProviderTransition, window int) {
+	if sess.Metadata == nil {
+		sess.Metadata = map[string]interface{}{}
+	}
+	startTransitionContext(sess, t)
+	selectManualTarget(sess, t)
+	sess.Metadata["context_window"] = window
+	t.Compaction.TargetWindow = window
+	t.Phase = "completed"
+	t.TargetOutcome = "selected"
+	session.PutProviderTransition(sess, t)
+}
+func startTransitionContext(sess *session.Session, t *session.ProviderTransition) {
+	invalidateTransitionState(sess)
+	sess.Metadata["provider_context_epoch"] = uuid.NewSHA1(uuid.NameSpaceOID, []byte(sess.ID+":"+t.ID)).String()
+}
+func selectManualTarget(sess *session.Session, t *session.ProviderTransition) {
+	sess.Metadata["provider"] = t.Target.Provider
+	sess.Metadata["model"] = t.Target.Model
+	if t.TargetEffort != nil {
+		session.SetReasoningEffort(sess, *t.TargetEffort)
 	}
 }
 func invalidateTransitionState(sess *session.Session) {

@@ -40,13 +40,20 @@ type persistentProcess struct {
 	cmd                  *exec.Cmd
 	stdin                io.WriteCloser
 	lines                chan persistentLine
-	stop, done           chan struct{}
+	stop, done, reaped   chan struct{}
 	stopOnce, revokeOnce sync.Once
 	revoke               func()
 	guard                *processGuard
+	gate                 *llm.MCPTurnGate
 	fingerprint          [32]byte
 	cursor               string
 	busy                 bool
+	turnCtx              context.Context
+	ended                chan struct{}
+	background           bool
+	turnBackground       bool
+	backgroundAtStart    bool
+	toolGroups           []int
 	idle                 *time.Timer
 	lastUsed             time.Time
 }
@@ -124,6 +131,21 @@ func (p *persistentProcess) close() {
 	<-p.done
 }
 
+func (p *persistentProcess) killTree() {
+	select {
+	case <-p.reaped:
+		killKnownToolGroups(p.toolGroups)
+	default:
+		killCommandTree(p.cmd, p.toolGroups)
+	}
+}
+
+func (p *persistentProcess) wait() error {
+	err := p.cmd.Wait()
+	close(p.reaped)
+	return err
+}
+
 // killedFromOutside ignores signals A2gent sent itself while closing the process.
 func (p *persistentProcess) killedFromOutside(err error) error {
 	select {
@@ -187,8 +209,10 @@ func (c *Client) startPersistent(ctx context.Context, req *llm.ChatRequest, mode
 		return nil, err
 	}
 	// The bridge belongs to the process, not the first request's deadline. Each
-	// cancelled/failed active turn closes the process and revokes its token.
+	// failed active turn closes the process and revokes its token.
 	bridgeCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	gate := llm.NewMCPTurnGate()
+	bridgeCtx = llm.WithMCPTurnGate(bridgeCtx, gate)
 	// WHY: after a provider transition req.SessionID is a context epoch, not the
 	// brute session the MCP bridge must resolve; the agent loop sets the real one.
 	if sessionID, _ := ctx.Value("session_id").(string); strings.TrimSpace(sessionID) == "" {
@@ -225,7 +249,7 @@ func (c *Client) startPersistent(ctx context.Context, req *llm.ChatRequest, mode
 		revoke()
 		return nil, err
 	}
-	p := &persistentProcess{cmd: cmd, stdin: stdin, lines: make(chan persistentLine, 32), stop: make(chan struct{}), done: make(chan struct{}), revoke: revoke, guard: guardProcessGroup(cmd), fingerprint: fingerprint, busy: true}
+	p := &persistentProcess{cmd: cmd, stdin: stdin, lines: make(chan persistentLine, 32), stop: make(chan struct{}), done: make(chan struct{}), reaped: make(chan struct{}), revoke: revoke, guard: guardProcessGroup(cmd), gate: gate, fingerprint: fingerprint, busy: true}
 	go func() {
 		defer close(p.done)
 		defer p.guard.release()
@@ -237,7 +261,7 @@ func (c *Client) startPersistent(ctx context.Context, req *llm.ChatRequest, mode
 			select {
 			case p.lines <- persistentLine{text: scanner.Text()}:
 			case <-p.stop:
-				_ = cmd.Wait()
+				_ = p.wait()
 				return
 			}
 		}
@@ -245,7 +269,7 @@ func (c *Client) startPersistent(ctx context.Context, req *llm.ChatRequest, mode
 		if scanErr != nil {
 			killPersistentCommand(cmd)
 		}
-		waitErr := cmd.Wait()
+		waitErr := p.wait()
 		if scanErr == nil {
 			scanErr = waitErr
 		}
@@ -258,6 +282,71 @@ func (c *Client) startPersistent(ctx context.Context, req *llm.ChatRequest, mode
 		}
 	}()
 	return p, nil
+}
+
+func (c *Client) acquirePersistent(ctx context.Context, key string, req *llm.ChatRequest, model string, fingerprint [32]byte, timing *turnTiming) (*persistentProcess, error) {
+	for {
+		persistentPool.Lock()
+		if persistentPool.fallback[key] {
+			persistentPool.Unlock()
+			return nil, nil
+		}
+		p := persistentPool.processes[key]
+		if p != nil && p.busy {
+			if p.turnCtx == nil || p.turnCtx.Err() == nil {
+				persistentPool.Unlock()
+				return nil, llm.UnsafeForRetry(fmt.Errorf("Claude CLI session already has an active turn"))
+			}
+			ended := p.ended
+			persistentPool.Unlock()
+			select {
+			case <-ended:
+				continue
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		if p != nil {
+			dead := false
+			select {
+			case <-p.done:
+				dead = true
+			default:
+			}
+			if dead || p.fingerprint != fingerprint || p.cursor == "" || p.cursor != req.ProviderSessionCursor || p.hasStaleOutput() {
+				delete(persistentPool.processes, key)
+				if p.idle != nil {
+					p.idle.Stop()
+				}
+				p.close()
+				p = nil
+			}
+		}
+		if p == nil && !reservePersistentSlot(c.persistentMaxProcesses()) {
+			persistentPool.Unlock()
+			return nil, nil
+		}
+		if p == nil {
+			started, err := c.startPersistent(ctx, req, model, fingerprint, timing)
+			if err != nil {
+				persistentPool.Unlock()
+				logging.Warn("Persistent Claude startup failed; using spawn transport: %v", err)
+				return nil, nil
+			}
+			p = started
+			persistentPool.processes[key] = p
+		} else {
+			p.idle.Stop()
+			timing.reused = true
+		}
+		p.busy = true
+		p.turnCtx = ctx
+		p.ended = make(chan struct{})
+		p.backgroundAtStart, p.turnBackground = p.background, p.background
+		p.gate.Resume()
+		persistentPool.Unlock()
+		return p, nil
+	}
 }
 
 func (c *Client) chatPersistent(ctx context.Context, req *llm.ChatRequest, model string, processor *streamProcessor) (*llm.ChatResponse, error, bool) {
@@ -275,56 +364,18 @@ func (c *Client) chatPersistent(ctx context.Context, req *llm.ChatRequest, model
 	}
 	timing := newTurnTiming("cli_persistent", false)
 	defer timing.log(req.SessionID)
-	persistentPool.Lock()
-	if persistentPool.fallback[key] {
-		persistentPool.Unlock()
-		return nil, nil, false
-	}
-	p := persistentPool.processes[key]
-	if p != nil && p.busy {
-		persistentPool.Unlock()
-		return nil, llm.UnsafeForRetry(fmt.Errorf("Claude CLI session already has an active turn")), true
-	}
-	if p != nil {
-		dead := false
-		select {
-		case <-p.done:
-			dead = true
-		default:
-		}
-		// A missing/mismatched cursor means reset, fork or stale caller. Never append
-		// that input to an unrelated in-memory conversation.
-		if dead || p.fingerprint != fingerprint || p.cursor == "" || p.cursor != req.ProviderSessionCursor {
-			delete(persistentPool.processes, key)
-			if p.idle != nil {
-				p.idle.Stop()
-			}
-			p.close()
-			p = nil
-		}
-	}
-	if p == nil && !reservePersistentSlot(c.persistentMaxProcesses()) {
-		persistentPool.Unlock()
-		return nil, nil, false
+	p, err := c.acquirePersistent(ctx, key, req, model, fingerprint, timing)
+	if err != nil {
+		return nil, err, true
 	}
 	if p == nil {
-		p, err = c.startPersistent(ctx, req, model, fingerprint, timing)
-		if err != nil {
-			persistentPool.Unlock()
-			logging.Warn("Persistent Claude startup failed; using spawn transport: %v", err)
-			return nil, nil, false
-		}
-		persistentPool.processes[key] = p
-	} else {
-		p.busy = true
-		p.idle.Stop()
-		timing.reused = true
+		return nil, nil, false
 	}
-	persistentPool.Unlock()
-	success, killed := false, false
+	ended := p.ended
+	keep, killed := false, false
 	defer func() {
 		persistentPool.Lock()
-		if success {
+		if keep {
 			p.busy = false
 			p.lastUsed = time.Now()
 			idle := c.options.PersistentIdleTimeout
@@ -353,24 +404,32 @@ func (c *Client) chatPersistent(ctx context.Context, req *llm.ChatRequest, model
 			}
 		}
 		persistentPool.Unlock()
-		if !success {
+		if !keep {
+			if ctx.Err() != nil {
+				p.killTree()
+			}
 			p.close()
 		}
+		close(ended)
 	}()
-	cancelDone := make(chan struct{})
-	stopCancel := context.AfterFunc(ctx, func() { p.close(); close(cancelDone) })
-	var detachOnce sync.Once
-	detach := func() {
-		detachOnce.Do(func() {
-			if !stopCancel() {
-				<-cancelDone
-			}
-		})
-	}
-	defer detach()
+	writeDone, cancelDone := make(chan struct{}), make(chan struct{})
 	// A pipe write can block on a large image; cancellation closes the process
 	// group and pipe, unblocking both writer and reader.
-	if _, err = p.stdin.Write(payload); err != nil {
+	stopCancel := context.AfterFunc(ctx, func() {
+		select {
+		case <-writeDone:
+		default:
+			p.killTree()
+			p.close()
+		}
+		close(cancelDone)
+	})
+	_, err = p.stdin.Write(payload)
+	close(writeDone)
+	if !stopCancel() {
+		<-cancelDone
+	}
+	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err(), true
 		}
@@ -380,10 +439,17 @@ func (c *Client) chatPersistent(ctx context.Context, req *llm.ChatRequest, model
 		}
 		return nil, llm.UnsafeForRetry(fmt.Errorf("persistent Claude stdin: %w", err)), true
 	}
+	started := false
 	for {
+		if ctx.Err() != nil {
+			keep = c.stopPersistentTurn(p, processor, timing, started)
+			if keep {
+				p.cursor = c.providerSessionCursor(processor.providerSessionCursor)
+			}
+			return nil, ctx.Err(), true
+		}
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err(), true
 		case line, ok := <-p.lines:
 			if !ok || line.err != nil {
 				if ctx.Err() != nil {
@@ -398,11 +464,17 @@ func (c *Client) chatPersistent(ctx context.Context, req *llm.ChatRequest, model
 			if strings.TrimSpace(line.text) == "" {
 				continue
 			}
+			p.observeBackground(line.text)
 			event, err := parseCLIStreamEnvelope(line.text)
 			if err != nil {
 				return nil, llm.UnsafeForRetry(err), true
 			}
+			if event.isNotificationResult() {
+				started = false
+				continue
+			}
 			timing.observe(event)
+			started = started || isTurnLine(event)
 			if err = processor.handleEnvelope(event); err != nil {
 				return nil, llm.UnsafeForRetry(err), true
 			}
@@ -415,14 +487,20 @@ func (c *Client) chatPersistent(ctx context.Context, req *llm.ChatRequest, model
 			if err = processor.finalize(); err != nil {
 				return nil, llm.UnsafeForRetry(err), true
 			}
-			detach()
-			if ctx.Err() != nil {
-				return nil, ctx.Err(), true
-			}
+			stopped := ctx.Err() != nil
+			keep = !stopped || !p.turnBackground
+			processor.stopConfirmed = stopped && !p.backgroundAtStart
 			p.cursor = c.providerSessionCursor(firstNonEmpty(processor.providerSessionCursor, processor.finalResult.SessionID))
-			success = true
 			content := processor.finalContent()
 			logging.LogResponseWithContent(processor.usage.InputTokens, processor.usage.OutputTokens, 0, content, nil)
+			if stopped {
+				if keep {
+					timing.recordStop("completed", "", 0)
+				} else {
+					timing.recordStop("killed", "background_tasks", 0)
+				}
+				return nil, ctx.Err(), true
+			}
 			return &llm.ChatResponse{Content: content, Usage: processor.usage, StopReason: firstNonEmpty(processor.stopReason, processor.finalResult.StopReason, processor.finalResult.Subtype), ProviderSessionCursor: p.cursor, TimingMetadata: timing.metadata()}, nil, true
 		}
 	}

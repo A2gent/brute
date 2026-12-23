@@ -290,6 +290,7 @@ func (s *Server) registerSpeechRoutes(r chi.Router) {
 		r.Get("/models", s.handleListSpeechModels)
 		r.Post("/completion", s.handleCompletionSpeech)
 		r.Post("/transcribe", s.handleTranscribeSpeech)
+		r.Post("/addressee", s.handleVoiceAddressee)
 		r.Get("/clips/{clipID}", s.handleGetSpeechClip)
 	})
 }

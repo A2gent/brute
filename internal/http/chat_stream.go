@@ -222,7 +222,11 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 	providerType := s.resolveSessionProviderType(sess)
 	model := s.resolveSessionModel(sess, providerType)
 	routingPrompt := messageForRouting(req.Message, len(images))
+	knownTransitions := len(session.ProviderTransitions(sess))
 	target, err := s.resolveExecutionTarget(runCtx, providerType, model, routingPrompt, sess)
+	for _, event := range usageSwitchStreamEvents(sess, knownTransitions) {
+		_ = writeEvent(event)
+	}
 	if err != nil {
 		sess.AddAssistantMessage(fmt.Sprintf("Unable to start request: %s", err.Error()), nil)
 		sess.SetStatus(session.StatusFailed)

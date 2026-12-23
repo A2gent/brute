@@ -116,6 +116,7 @@ const (
 	StreamEventRuntimeWarning     StreamEventType = "runtime_warning"
 	StreamEventUsage              StreamEventType = "usage"
 	StreamEventProviderTrace      StreamEventType = "provider_trace"
+	StreamEventProviderSession    StreamEventType = "provider_session"
 )
 
 // StreamEvent is emitted during a streaming LLM response.
@@ -143,6 +144,9 @@ type StreamEvent struct {
 
 	RuntimeStatus  string
 	RuntimeWarning string
+
+	ProviderSessionCursor   string
+	ProviderSessionCaughtUp bool
 
 	Usage TokenUsage
 

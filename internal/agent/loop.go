@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/A2gent/brute/internal/llm"
-	"github.com/A2gent/brute/internal/llm/claudecli"
 	"github.com/A2gent/brute/internal/llm/fallback"
 	"github.com/A2gent/brute/internal/logging"
 	"github.com/A2gent/brute/internal/promptcache"
@@ -158,6 +157,7 @@ func (a *Agent) loop(ctx context.Context, sess *session.Session, onEvent func(Ev
 					runtimeAcc,
 				))
 			}
+			a.markStoppedProviderSession(sess, runtimeAcc)
 			sess.SetStatus(session.StatusFailed)
 			// WHY: a stopped run is not a failure; "session failed" hooks must not fire on it.
 			if errors.Is(ctx.Err(), context.Canceled) {
@@ -176,18 +176,8 @@ func (a *Agent) loop(ctx context.Context, sess *session.Session, onEvent func(Ev
 			assistantMetadata[messageMetadataResponseID] = strings.TrimSpace(response.ResponseID)
 			metadataSetString(sess, metadataLastResponseID, strings.TrimSpace(response.ResponseID))
 		}
-		if a.config.UseProviderSession && strings.TrimSpace(response.ProviderSessionCursor) != "" {
-			cursor := strings.TrimSpace(response.ProviderSessionCursor)
-			rawCursor := cursor
-			if identity := strings.TrimSpace(a.config.ProviderSessionIdentity); identity != "" {
-				rawCursor = claudecli.UnbindProviderSessionCursor(identity, cursor)
-			}
-			assistantMetadata[messageMetadataProviderSessionCursor] = rawCursor
-			metadataSetString(sess, metadataProviderSessionCursor, rawCursor)
-			if identity := strings.TrimSpace(a.config.ProviderSessionIdentity); identity != "" {
-				assistantMetadata[messageMetadataProviderSessionIdentity] = identity
-				metadataSetString(sess, metadataProviderSessionIdentity, identity)
-			}
+		for key, value := range a.saveProviderSessionCursor(sess, response.ProviderSessionCursor) {
+			assistantMetadata[key] = value
 		}
 
 		// Accumulate token usage
@@ -460,18 +450,8 @@ func (a *Agent) finalizeAfterStepLimit(ctx context.Context, sess *session.Sessio
 		metadata[messageMetadataResponseID] = strings.TrimSpace(response.ResponseID)
 		metadataSetString(sess, metadataLastResponseID, strings.TrimSpace(response.ResponseID))
 	}
-	if a.config.UseProviderSession && strings.TrimSpace(response.ProviderSessionCursor) != "" {
-		cursor := strings.TrimSpace(response.ProviderSessionCursor)
-		rawCursor := cursor
-		if identity := strings.TrimSpace(a.config.ProviderSessionIdentity); identity != "" {
-			rawCursor = claudecli.UnbindProviderSessionCursor(identity, cursor)
-		}
-		metadata[messageMetadataProviderSessionCursor] = rawCursor
-		metadataSetString(sess, metadataProviderSessionCursor, rawCursor)
-		if identity := strings.TrimSpace(a.config.ProviderSessionIdentity); identity != "" {
-			metadata[messageMetadataProviderSessionIdentity] = identity
-			metadataSetString(sess, metadataProviderSessionIdentity, identity)
-		}
+	for key, value := range a.saveProviderSessionCursor(sess, response.ProviderSessionCursor) {
+		metadata[key] = value
 	}
 
 	if len(response.ToolCalls) > 0 {
@@ -599,6 +579,10 @@ func (a *Agent) callLLM(ctx context.Context, sess *session.Session, request *llm
 
 	started := time.Now()
 	response, err := streamClient.ChatStream(ctx, request, func(ev llm.StreamEvent) error {
+		if ev.Type == llm.StreamEventProviderSession {
+			acc.observeProviderSession(ev)
+			return nil
+		}
 		if acc.ttftMS < 0 && isFirstTokenEvent(ev) {
 			acc.ttftMS = time.Since(started).Milliseconds()
 			a.markTransitionResponding(sess, onEvent)

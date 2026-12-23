@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	stdhttp "net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -139,7 +140,9 @@ func TestGetSessionHydratesLegacyDirectAgentActivity(t *testing.T) {
 	var fetches atomic.Int32
 	serveChild := func(id, source string) *httptest.Server {
 		return httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
-			fetches.Add(1)
+			if r.URL.Query().Get("include_messages") != "false" {
+				fetches.Add(1)
+			}
 			_ = json.NewEncoder(w).Encode(SessionResponse{ID: id, Status: "completed", Messages: directChildTranscript(),
 				Metadata: map[string]interface{}{"source": source, "parent_session_id": parent.ID}})
 		}))
@@ -180,8 +183,8 @@ func TestGetSessionHydratesLegacyDirectAgentActivity(t *testing.T) {
 		t.Fatalf("hydrated messages = %+v", got)
 	}
 	assertSecondTurnActivity(t, got[1:4])
-	if fetches.Load() != 2 {
-		t.Fatalf("child fetches = %d, want 2 (delegated rejected, direct used)", fetches.Load())
+	if fetches.Load() != 1 {
+		t.Fatalf("child transcript fetches = %d, want 1 (delegated rejected, direct used)", fetches.Load())
 	}
 	// The reply can be the first message on a page. Its cursor must remain a
 	// parent-store ID, not one of the display-only child activity IDs.
@@ -357,6 +360,95 @@ func TestHydrateDirectAgentShowsInFlightTurn(t *testing.T) {
 	parent.Status = session.StatusCompleted
 	if done := server.hydrateDirectAgentActivity(context.Background(), parent, stored, true); len(done) != 3 {
 		t.Fatalf("idle session must not get in-flight activity: %+v", done)
+	}
+}
+
+func TestHydrateDirectAgentIgnoresSlowStaleMappings(t *testing.T) {
+	server, _ := newUnifiedAgentsTestServer(t)
+	parent := &session.Session{ID: "parent", Status: session.StatusRunning, Metadata: map[string]interface{}{"docker_agent_id": "direct"}}
+	child := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		_ = json.NewEncoder(w).Encode(SessionResponse{ID: "child", Status: "running", Messages: []MessageResponse{
+			{Role: "user", Content: "review"},
+			{Role: "assistant", Content: "Checking.", Metadata: runtimeTurn("now", nil)},
+		}, Metadata: map[string]interface{}{"source": "direct_agent_session", "parent_session_id": parent.ID}})
+	}))
+	defer child.Close()
+	var staleCalls atomic.Int32
+	stale := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		staleCalls.Add(1)
+		time.Sleep(300 * time.Millisecond)
+		w.WriteHeader(stdhttp.StatusNotFound)
+	}))
+	defer stale.Close()
+	addDockerChildSessionEntry(parent, &LocalDockerAgent{APIURL: child.URL}, "child", nil)
+	for i := range 9 {
+		addDockerChildSessionEntry(parent, &LocalDockerAgent{APIURL: stale.URL}, fmt.Sprintf("stale-%d", i), nil)
+	}
+	stored := []MessageResponse{{Role: "user", Content: "review"}}
+	if got := server.hydrateDirectAgentActivity(context.Background(), parent, stored, true); len(got) != 2 || got[1].Content != "Checking." {
+		t.Fatalf("stale mappings hid in-flight activity: %+v", got)
+	}
+
+	staleCalls.Store(0)
+	for _, entry := range dockerChildSessionEntries(parent.Metadata["docker_child_sessions"])[1:] {
+		entry["source"] = "delegate_to_agent"
+	}
+	if got := server.hydrateDirectAgentActivity(context.Background(), parent, stored, true); len(got) != 2 || staleCalls.Load() != 0 {
+		t.Fatalf("tagged mappings: %d messages, %d stale calls; want 2 and 0", len(got), staleCalls.Load())
+	}
+}
+
+func TestHydrateDirectAgentDoesNotWaitForOlderHungMapping(t *testing.T) {
+	server, _ := newUnifiedAgentsTestServer(t)
+	parent := &session.Session{ID: "parent", Status: session.StatusRunning, Metadata: map[string]interface{}{"docker_agent_id": "direct"}}
+	hung := httptest.NewServer(stdhttp.HandlerFunc(func(_ stdhttp.ResponseWriter, r *stdhttp.Request) { <-r.Context().Done() }))
+	defer hung.Close()
+	child := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		_ = json.NewEncoder(w).Encode(SessionResponse{ID: "child", Status: "running", Messages: []MessageResponse{
+			{Role: "user", Content: "review"},
+			{Role: "assistant", Content: "Checking.", Metadata: runtimeTurn("now", nil)},
+		}, Metadata: map[string]interface{}{"source": "direct_agent_session", "parent_session_id": parent.ID}})
+	}))
+	defer child.Close()
+	addDockerChildSessionEntry(parent, &LocalDockerAgent{APIURL: hung.URL}, "hung", nil)
+	addDockerChildSessionEntry(parent, &LocalDockerAgent{APIURL: child.URL}, "child", nil)
+	start := time.Now()
+	got := server.hydrateDirectAgentActivity(context.Background(), parent, []MessageResponse{{Role: "user", Content: "review"}}, true)
+	if elapsed := time.Since(start); len(got) != 2 || elapsed >= directAgentProbeTimeout {
+		t.Fatalf("got %d messages in %v, want 2 before the probe timeout", len(got), elapsed)
+	}
+}
+
+func TestLocalOnlySessionLookupDoesNotAskOtherAgents(t *testing.T) {
+	server, _ := newUnifiedAgentsTestServer(t)
+	var calls atomic.Int32
+	owner := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, _ *stdhttp.Request) {
+		calls.Add(1)
+		_ = json.NewEncoder(w).Encode(SessionResponse{ID: "child"})
+	}))
+	defer owner.Close()
+	parent, err := server.sessionManager.Create("build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.recordDockerDelegationChildSession(parent.ID, &LocalDockerAgent{Name: "qa", APIURL: owner.URL}, "child", nil)
+	stored, err := server.sessionManager.Get(parent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source := dockerChildSessionEntries(stored.Metadata["docker_child_sessions"])[0]["source"]; source != "delegate_to_agent" {
+		t.Fatalf("delegated mapping source = %v", source)
+	}
+	get := func(query string) int {
+		rec := httptest.NewRecorder()
+		server.router.ServeHTTP(rec, httptest.NewRequest(stdhttp.MethodGet, "/sessions/child"+query, nil))
+		return rec.Code
+	}
+	if code := get("?local_only=true"); code != stdhttp.StatusNotFound || calls.Load() != 0 {
+		t.Fatalf("local_only = %d with %d agent calls, want 404 and 0", code, calls.Load())
+	}
+	if code := get(""); code != stdhttp.StatusOK {
+		t.Fatalf("delegated lookup = %d, want 200", code)
 	}
 }
 

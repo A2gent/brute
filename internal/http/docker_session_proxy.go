@@ -26,6 +26,7 @@ type dockerSessionCandidate struct {
 	AgentName       string
 	Runtime         string // "host" for host-runtime agents; empty means docker
 	ParentSessionID string
+	LocalOnly       bool // ask only the agent's own store, not agents it delegated to
 }
 
 func (s *Server) recordDockerDelegationChildSession(parentSessionID string, agent *LocalDockerAgent, childSessionID string, workspace *dockerWorkspaceBinding) {
@@ -49,14 +50,15 @@ func (s *Server) recordDockerDelegationChildSession(parentSessionID string, agen
 		logging.Warn("Docker delegation: failed to load parent session %s for child mapping: %v", parentSessionID, err)
 		return
 	}
-	addDockerChildSessionEntry(sess, agent, childSessionID, workspace)
+	addDockerChildSessionEntry(sess, agent, childSessionID, workspace)["source"] = "delegate_to_agent"
 	if err := s.sessionManager.Save(sess); err != nil {
 		logging.Warn("Docker delegation: failed to save parent session %s child mapping: %v", parentSessionID, err)
 	}
 }
 
-// addDockerChildSessionEntry records the child mapping on an in-memory session.
-func addDockerChildSessionEntry(sess *session.Session, agent *LocalDockerAgent, childSessionID string, workspace *dockerWorkspaceBinding) {
+// addDockerChildSessionEntry records the child mapping on an in-memory session
+// and returns the stored entry.
+func addDockerChildSessionEntry(sess *session.Session, agent *LocalDockerAgent, childSessionID string, workspace *dockerWorkspaceBinding) map[string]interface{} {
 	parentSessionID := sess.ID
 	if sess.Metadata == nil {
 		sess.Metadata = map[string]interface{}{}
@@ -85,6 +87,7 @@ func addDockerChildSessionEntry(sess *session.Session, agent *LocalDockerAgent, 
 	}
 	next = append(next, entry)
 	sess.Metadata["docker_child_sessions"] = next
+	return entry
 }
 
 // refreshDockerChildAPIURL points a reused child at its agent's current address.
@@ -356,6 +359,9 @@ func fetchDockerSession(ctx context.Context, client *nethttp.Client, candidate d
 		values.Set("include_messages", "false")
 	}
 	values.Set("include_metadata", "true")
+	if candidate.LocalOnly {
+		values.Set("local_only", "true")
+	}
 
 	endpoint := strings.TrimRight(candidate.APIURL, "/") + "/sessions/" + neturl.PathEscape(sessionID)
 	if encoded := values.Encode(); encoded != "" {

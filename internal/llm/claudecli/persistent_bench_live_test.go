@@ -38,6 +38,7 @@ type benchToken struct {
 	session  string
 	ctx      context.Context
 	cancel   context.CancelFunc
+	gate     *llm.MCPTurnGate
 	revoked  bool
 	requests int
 }
@@ -69,7 +70,7 @@ func (m *benchMCP) hook(ctx context.Context, sessionID string) (string, func(), 
 	token := hex.EncodeToString(buf)
 	tctx, cancel := context.WithCancel(ctx)
 	m.mu.Lock()
-	m.tokens[token] = &benchToken{session: sessionID, ctx: tctx, cancel: cancel}
+	m.tokens[token] = &benchToken{session: sessionID, ctx: tctx, cancel: cancel, gate: llm.MCPTurnGateFrom(ctx)}
 	m.minted[sessionID]++
 	m.mu.Unlock()
 	var once sync.Once
@@ -176,15 +177,25 @@ func (m *benchMCP) handle(w http.ResponseWriter, r *http.Request) {
 		result = map[string]any{"tools": benchToolList()}
 	case "tools/call":
 		marker := msg.Params.Arguments["marker"]
+		callCtx := tok.ctx
+		if tok.gate != nil {
+			turnCtx, leave, err := tok.gate.Enter(tok.ctx)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
+			defer leave()
+			callCtx = turnCtx
+		}
 		m.mu.Lock()
 		m.calls[marker]++
 		m.mu.Unlock()
 		text := "recorded " + marker
 		if msg.Params.Name == "bench_wait" {
 			m.waitStarted <- marker
-			// Mirrors a held bridge call: only token revocation (or a long timeout) ends it.
+			// Mirrors a held bridge call: a stopped turn, token revocation or a long timeout ends it.
 			select {
-			case <-tok.ctx.Done():
+			case <-callCtx.Done():
 				text = "cancelled"
 			case <-time.After(2 * time.Minute):
 			}

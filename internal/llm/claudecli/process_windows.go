@@ -1,6 +1,9 @@
 package claudecli
 
-import "os/exec"
+import (
+	"errors"
+	"os/exec"
+)
 
 func configurePersistentCommand(cmd *exec.Cmd) {}
 func killPersistentCommand(cmd *exec.Cmd) {
@@ -8,6 +11,18 @@ func killPersistentCommand(cmd *exec.Cmd) {
 		_ = cmd.Process.Kill()
 	}
 }
+
+func killCommandTree(cmd *exec.Cmd, _ []int) {
+	killPersistentCommand(cmd)
+}
+
+func toolProcessGroups(int, []int) ([]int, error) {
+	return nil, errors.New("process groups are not supported on this platform")
+}
+
+func killProcessGroups([]int) {}
+
+func killKnownToolGroups([]int) {}
 
 type processGuard struct{}
 

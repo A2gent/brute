@@ -36,6 +36,15 @@ done
 		Environment: append(os.Environ(), "TRACE="+filepath.Join(dir, "trace"), "INPUTS="+filepath.Join(dir, "inputs"))}, dir
 }
 
+func waitForFileContaining(ctx context.Context, path, substring string) {
+	for ctx.Err() == nil {
+		if data, err := os.ReadFile(path); err == nil && strings.Contains(string(data), substring) {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func TestPersistentBridgeUsesContextSessionAfterProviderTransition(t *testing.T) {
 	opts, dir := persistentFixture(t)
 	var bridged string
@@ -120,14 +129,17 @@ func TestPersistentCancellationAndMalformedDoNotReplay(t *testing.T) {
 	for _, text := range []string{"hang", "malformed"} {
 		t.Run(text, func(t *testing.T) {
 			opts, dir := persistentFixture(t)
+			opts.PersistentStopTimeout = 200 * time.Millisecond
 			var revoked atomic.Int32
 			opts.MCPBridge = func(context.Context, string) (string, func(), error) { return `{}`, func() { revoked.Add(1) }, nil }
-			timeout := 10 * time.Second
-			if text == "hang" {
-				timeout = 500 * time.Millisecond
-			}
-			ctx, cancel := context.WithTimeout(t.Context(), timeout)
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
+			if text == "hang" {
+				go func() {
+					waitForFileContaining(ctx, filepath.Join(dir, "inputs"), text)
+					cancel()
+				}()
+			}
 			_, err := NewClientWithOptions("sonnet", opts).ChatStream(ctx, &llm.ChatRequest{SessionID: dir, Messages: []llm.Message{{Role: "user", Content: text}}}, nil)
 			if revoked.Load() != 1 {
 				t.Fatal("cancel/error did not revoke bridge")

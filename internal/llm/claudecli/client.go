@@ -48,6 +48,7 @@ type Options struct {
 	Persistent             bool
 	PersistentIdleTimeout  time.Duration
 	PersistentMaxProcesses int
+	PersistentStopTimeout  time.Duration
 
 	// MCPBridge exposes A2gent tools (question, integrations) to the CLI over a
 	// loopback MCP server; only used on the direct (non-sidecar) path.
@@ -392,8 +393,11 @@ func (c *Client) streamTurn(ctx context.Context, request *llm.ChatRequest, model
 		_ = cmd.Wait()
 		return nil, unsafeAfterStart(fmt.Errorf("failed to read Claude CLI stream: %w", scanErr))
 	}
+	waitStarted := time.Now()
 	if err := cmd.Wait(); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
+			timing.recordStop("killed", "cancelled", time.Since(waitStarted))
+			processor.stopConfirmed = processor.sawAnswer
 			return nil, ctxErr
 		}
 		killed := asKilled(err)

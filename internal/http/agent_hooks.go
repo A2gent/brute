@@ -19,6 +19,8 @@ const (
 	// WHY: a cancelled run is saved as failed and then paused, and a follow-up message can
 	// restart a completed session at once. Only a status that survives this delay is an event.
 	agentHookSettleDelay = 2 * time.Second
+	// Caesar's ID for the default agent, whose sessions store no agent ID.
+	builtInHostAgentID = "builtin:host-agent"
 )
 
 func agentHookEventType(status session.Status) string {
@@ -112,6 +114,15 @@ func (s *Server) callerHookChain(ctx context.Context) []string {
 	return caller.HookChain()
 }
 
+func agentHookAgentID(sess *session.Session) string {
+	for _, key := range []string{"unified_agent_id", "docker_agent_id"} {
+		if id := strings.TrimSpace(metadataString(sess.Metadata[key])); id != "" {
+			return id
+		}
+	}
+	return builtInHostAgentID
+}
+
 func (s *Server) agentHookEvent(sess *session.Session) hooks.Event {
 	eventType := agentHookEventType(sess.Status)
 	jobID := ""
@@ -150,6 +161,8 @@ func (s *Server) agentHookEvent(sess *session.Session) hooks.Event {
 		Title:      sess.Title,
 		Actor:      metadataString(sess.Metadata["unified_agent_id"]),
 		Body:       body,
+		AgentID:    agentHookAgentID(sess),
+		JobID:      jobID,
 		Chain:      sess.HookChain(),
 		Root:       root,
 	}

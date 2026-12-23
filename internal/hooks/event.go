@@ -52,6 +52,9 @@ type Event struct {
 	URL        string `json:"url,omitempty"`
 	Actor      string `json:"actor,omitempty"`
 	Body       []byte `json:"-"`
+	// AgentID and JobID identify who ran a local session; webhooks leave them empty.
+	AgentID string `json:"-"`
+	JobID   string `json:"-"`
 	// Chain lists the job IDs that led to this event, so a hook never re-triggers itself.
 	Chain []string `json:"-"`
 	// Root identifies the turn that started the chain; each hook runs once per root.
@@ -263,6 +266,8 @@ type Filter struct {
 	Events     string // comma-separated
 	Branches   string // comma-separated globs
 	Repository string // URL, SSH remote, owner/name, or CircleCI slug; empty = any
+	AgentID    string // agent of the finished session; empty = any
+	JobID      string // loop or hook that started the finished session; empty = any
 }
 
 // RepositoryKey reduces a pasted URL, SSH remote, owner/name, or CircleCI slug
@@ -357,6 +362,12 @@ func (f Filter) Matches(ev Event) (bool, string) {
 		} else if !strings.EqualFold(strings.TrimSpace(ev.Repository), wanted) {
 			return false, fmt.Sprintf("repository %q is not %s", ev.Repository, wanted)
 		}
+	}
+	if f.AgentID != "" && f.AgentID != ev.AgentID {
+		return false, fmt.Sprintf("agent %q is not %s", ev.AgentID, f.AgentID)
+	}
+	if f.JobID != "" && f.JobID != ev.JobID {
+		return false, fmt.Sprintf("loop %q is not %s", ev.JobID, f.JobID)
 	}
 	return true, ""
 }

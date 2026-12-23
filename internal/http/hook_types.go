@@ -10,6 +10,8 @@ type JobTriggerFields struct {
 	TriggerBranches   string `json:"trigger_branches,omitempty"`
 	TriggerCondition  string `json:"trigger_condition,omitempty"`
 	TriggerRepository string `json:"trigger_repository,omitempty"`
+	TriggerAgentID    string `json:"trigger_agent_id,omitempty"`
+	TriggerJobID      string `json:"trigger_job_id,omitempty"`
 }
 
 // JobTriggerUpdateFields is embedded in UpdateJobRequest; nil leaves a field unchanged.
@@ -20,6 +22,8 @@ type JobTriggerUpdateFields struct {
 	TriggerBranches   *string `json:"trigger_branches,omitempty"`
 	TriggerCondition  *string `json:"trigger_condition,omitempty"`
 	TriggerRepository *string `json:"trigger_repository,omitempty"`
+	TriggerAgentID    *string `json:"trigger_agent_id,omitempty"`
+	TriggerJobID      *string `json:"trigger_job_id,omitempty"`
 }
 
 // JobWebhookFields exposes the Square connection of a webhook-triggered loop.

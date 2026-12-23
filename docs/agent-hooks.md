@@ -10,6 +10,8 @@ A hook (`trigger_type: webhook`) with `trigger_source: agent` listens to the ses
 
 The new session gets the hook's instructions plus the finished session's ID, title, first request and last answer. `trigger_condition` ("Only if") is checked against the same data.
 
+`trigger_agent_id` and `trigger_job_id` narrow the hook to sessions of one agent or one loop/hook. Both are optional; when both are set, both must match. `builtin:host-agent` matches sessions without an agent.
+
 ## Rules
 
 - **Scope:** a hook with a project sees only that project's sessions; a hook without one sees all.

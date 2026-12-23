@@ -201,8 +201,7 @@ func (a *Agent) transitionBoundary(ctx context.Context, sess *session.Session, o
 			a.addTokenUsageMetadata(candidate, usage)
 			t.Compaction.Outcome = "succeeded"
 		}
-		invalidateTransitionState(candidate)
-		candidate.Metadata["provider_context_epoch"] = uuid.NewSHA1(uuid.NameSpaceOID, []byte(candidate.ID+":"+t.ID)).String()
+		startTransitionContext(candidate, t)
 		// Estimate the rebuilt request, not the old provider's reported token count.
 		preview := *a
 		preview.config.Model = t.Target.Model
@@ -229,11 +228,7 @@ func (a *Agent) transitionBoundary(ctx context.Context, sess *session.Session, o
 			progress[t.ChainProvider] = t.FallbackIndex
 			candidate.Metadata["fallback_progress"] = progress
 		} else {
-			candidate.Metadata["provider"] = t.Target.Provider
-			candidate.Metadata["model"] = t.Target.Model
-			if t.TargetEffort != nil {
-				session.SetReasoningEffort(candidate, *t.TargetEffort)
-			}
+			selectManualTarget(candidate, t)
 		}
 		candidate.Metadata["context_window"] = window
 		t.Phase = "ready"
@@ -297,6 +292,32 @@ func (a *Agent) markTransitionResponding(sess *session.Session, onEvent func(Eve
 	session.PutProviderTransition(sess, t)
 	if onEvent != nil {
 		onEvent(Event{Type: EventProviderTransition, Transition: session.CurrentProviderTransition(sess)})
+	}
+}
+
+// ApplyManualTransition commits a manual switch without a run, for a session whose
+// next run is started by something else. History is carried over verbatim.
+func ApplyManualTransition(sess *session.Session, t *session.ProviderTransition, window int) {
+	if sess.Metadata == nil {
+		sess.Metadata = map[string]interface{}{}
+	}
+	startTransitionContext(sess, t)
+	selectManualTarget(sess, t)
+	sess.Metadata["context_window"] = window
+	t.Compaction.TargetWindow = window
+	t.Phase = "completed"
+	t.TargetOutcome = "selected"
+	session.PutProviderTransition(sess, t)
+}
+func startTransitionContext(sess *session.Session, t *session.ProviderTransition) {
+	invalidateTransitionState(sess)
+	sess.Metadata["provider_context_epoch"] = uuid.NewSHA1(uuid.NameSpaceOID, []byte(sess.ID+":"+t.ID)).String()
+}
+func selectManualTarget(sess *session.Session, t *session.ProviderTransition) {
+	sess.Metadata["provider"] = t.Target.Provider
+	sess.Metadata["model"] = t.Target.Model
+	if t.TargetEffort != nil {
+		session.SetReasoningEffort(sess, *t.TargetEffort)
 	}
 }
 func invalidateTransitionState(sess *session.Session) {

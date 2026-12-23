@@ -48,8 +48,13 @@ func transitionContextFits(sess *session.Session, window int) bool {
 	if window <= 0 {
 		return false
 	}
+	tokens := transitionContextTokens(sess.Messages)
+	return tokens <= smallSwitchContextTokens && tokens*2 <= window
+}
+
+func transitionContextTokens(messages []session.Message) int {
 	tokens := 0
-	for _, msg := range sess.Messages {
+	for _, msg := range messages {
 		tokens += estimateTokensApprox(msg.Content)
 		for _, call := range msg.ToolCalls {
 			tokens += estimateTokensApprox(string(call.Input))
@@ -58,7 +63,7 @@ func transitionContextFits(sess *session.Session, window int) bool {
 			tokens += estimateTokensApprox(result.Content)
 		}
 	}
-	return tokens <= smallSwitchContextTokens && tokens*2 <= window
+	return tokens
 }
 
 func (s *Server) resolveTransitionTarget(sess *session.Session, endpoint session.ProviderEndpoint) (llm.Client, int, error) {
@@ -140,8 +145,9 @@ func (s *Server) createProviderTransition(w http.ResponseWriter, r *http.Request
 		s.errorResponse(w, 404, "Session not found")
 		return
 	}
-	if sess.Status == session.StatusQueued {
-		s.errorResponse(w, 409, "Cannot switch provider on a queued session before it starts")
+	queued := sess.Status == session.StatusQueued
+	if queued && !sessionIsQueuePaused(sess) {
+		s.errorResponse(w, 409, "Pause the queued session before switching its provider")
 		return
 	}
 	req.ID = strings.TrimSpace(req.ID)
@@ -176,6 +182,13 @@ func (s *Server) createProviderTransition(w http.ResponseWriter, r *http.Request
 		s.errorResponse(w, 409, "Resolve the existing transition first")
 		return
 	}
+	if queued {
+		if req.Mode != "" && req.Mode != "switch_auto" {
+			s.errorResponse(w, 409, "A paused queued session supports only the switch_auto mode")
+			return
+		}
+		req.Mode = "switch_auto"
+	}
 	if req.Mode == "" {
 		req.Mode = s.transitionMode()
 		if req.Mode != "linked_session" && transitionContextFits(sess, s.resolveContextWindowForProvider(config.ProviderType(req.Provider), req.Model)) {
@@ -195,12 +208,29 @@ func (s *Server) createProviderTransition(w http.ResponseWriter, r *http.Request
 	}
 	t.TargetEffort = req.ReasoningEffort
 	// Construction validates configuration only; it must never contact the target.
-	if _, _, err := s.resolveTransitionTarget(sess, t.Target); err != nil {
+	_, window, err := s.resolveTransitionTarget(sess, t.Target)
+	if err != nil {
 		s.errorResponse(w, 400, err.Error())
+		return
+	}
+	if queued && window > 0 && transitionContextTokens(agent.ActiveConversationMessages(sess))*2 > window {
+		s.errorResponse(w, 409, "Session history is too large to switch while queued; start the session and switch then, or choose a model with a larger context window")
 		return
 	}
 	if err := s.settlePausedTransition(sess, "superseded by manual switch "+req.ID); err != nil {
 		s.errorResponse(w, 500, err.Error())
+		return
+	}
+	// WHY: the user paused this session, so a switch must not start it. A pending
+	// transition would also be turned into a plain paused session by a server restart.
+	if queued {
+		agent.ApplyManualTransition(sess, t, window)
+		if err := s.sessionManager.Save(sess); err != nil {
+			s.errorResponse(w, 500, err.Error())
+			return
+		}
+		s.publishTransition(sess, t)
+		s.jsonResponse(w, 200, t)
 		return
 	}
 	session.PutProviderTransition(sess, t)

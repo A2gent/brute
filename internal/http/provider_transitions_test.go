@@ -2,11 +2,14 @@ package http
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/A2gent/brute/internal/config"
 	"github.com/A2gent/brute/internal/session"
 )
 
@@ -263,5 +266,135 @@ func TestProviderSwitchStoresReasoningEffort(t *testing.T) {
 	fresh, _ := s.sessionManager.Get(sess.ID)
 	if effort := session.CurrentProviderTransition(fresh).TargetEffort; effort == nil || *effort != "high" || sessionReasoningEffort(fresh) != "low" {
 		t.Fatalf("target effort %v, session effort %q", effort, sessionReasoningEffort(fresh))
+	}
+}
+
+func queuedTransitionSession(t *testing.T, s *Server, paused bool, prompt string) *session.Session {
+	t.Helper()
+	sess, err := s.sessionManager.CreateQueued("build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess.Metadata = map[string]interface{}{
+		"provider": "lmstudio", "model": "source", "routed_provider": "lmstudio", "routed_model": "routed",
+		sessionQueueModeMetadataKey: sessionQueueModeSerial, sessionQueueAutoStartKey: true,
+	}
+	setSessionQueuePaused(sess, paused)
+	sess.AddUserMessage(prompt)
+	if err := s.sessionManager.Save(sess); err != nil {
+		t.Fatal(err)
+	}
+	return sess
+}
+
+func putSessionProvider(s *Server, id, body string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	s.router.ServeHTTP(rec, httptest.NewRequest("PUT", "/sessions/"+id+"/provider", strings.NewReader(body)))
+	return rec
+}
+
+func TestQueuedSessionProviderSwitchRequiresPause(t *testing.T) {
+	s, _ := newBruteHTTPProxyTestServer(t)
+	sess := queuedTransitionSession(t, s, false, "task")
+	rec := putSessionProvider(s, sess.ID, `{"provider":"lmstudio","model":"target","transition_id":"t"}`)
+	if rec.Code != 409 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	fresh, _ := s.sessionManager.Get(sess.ID)
+	if fresh.Metadata["model"] != "source" || session.CurrentProviderTransition(fresh) != nil {
+		t.Fatalf("rejected switch changed the session: %v", fresh.Metadata)
+	}
+}
+
+func TestPausedQueuedSessionProviderSwitchAppliesWithoutStarting(t *testing.T) {
+	s, _ := newBruteHTTPProxyTestServer(t)
+	sess := queuedTransitionSession(t, s, true, "task")
+	body := `{"provider":"lmstudio","model":"target","transition_id":"t","reasoning_effort":"High"}`
+	for range 2 {
+		if rec := putSessionProvider(s, sess.ID, body); rec.Code != 200 {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+	}
+	if rec := putSessionProvider(s, sess.ID, `{"provider":"lmstudio","model":"second","transition_id":"t2"}`); rec.Code != 200 {
+		t.Fatalf("second switch: %d %s", rec.Code, rec.Body)
+	}
+	s.recoverProviderTransitions()
+	fresh, _ := s.sessionManager.Get(sess.ID)
+	if fresh.Status != session.StatusQueued || !sessionIsQueuePaused(fresh) || !sessionIsSerialQueuedAutoRun(fresh) || s.activeSessionRunCount(sess.ID) != 0 {
+		t.Fatalf("switch started or unqueued the session: %s %v", fresh.Status, fresh.Metadata)
+	}
+	ts := session.ProviderTransitions(fresh)
+	if len(ts) != 2 || !ts[0].Terminal() || !ts[1].Terminal() || ts[1].Source.Model != "target" {
+		t.Fatalf("transitions: %+v", ts)
+	}
+	routed, _ := sessionRoutedProviderAndModel(fresh)
+	if fresh.Metadata["model"] != "second" || sessionReasoningEffort(fresh) != "high" || routed != "" || len(fresh.Messages) != 1 {
+		t.Fatalf("target not committed: %v", fresh.Metadata)
+	}
+}
+
+func TestPausedQueuedSessionRejectsUnsafeSwitch(t *testing.T) {
+	s, _ := newBruteHTTPProxyTestServer(t)
+	window := s.resolveContextWindowForProvider("lmstudio", "target")
+	if window <= 0 {
+		t.Fatal("no context window for test provider")
+	}
+	for _, tc := range []struct{ name, prompt, body string }{
+		{"history", strings.Repeat("x", window*4), `{"provider":"lmstudio","model":"target"}`},
+		{"mode", "task", `{"provider":"lmstudio","model":"target","mode":"compact_auto"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sess := queuedTransitionSession(t, s, true, tc.prompt)
+			if rec := putSessionProvider(s, sess.ID, tc.body); rec.Code != 409 {
+				t.Fatalf("%d %s", rec.Code, rec.Body)
+			}
+			fresh, _ := s.sessionManager.Get(sess.ID)
+			if fresh.Metadata["model"] != "source" || !sessionIsQueuePaused(fresh) {
+				t.Fatalf("rejected switch changed the session: %v", fresh.Metadata)
+			}
+		})
+	}
+}
+
+func TestResumedQueuedSessionRunsOnSwitchedModel(t *testing.T) {
+	models := make(chan string, 16)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var req struct {
+			Model string `json:"model"`
+		}
+		if json.Unmarshal(raw, &req) == nil && req.Model != "" {
+			select {
+			case models <- req.Model:
+			default:
+			}
+		}
+		http.Error(w, `{"error":"stop"}`, http.StatusBadRequest)
+	}))
+	defer upstream.Close()
+	s, _ := newBruteHTTPProxyTestServer(t)
+	provider := s.config.Providers[string(config.ProviderLMStudio)]
+	provider.BaseURL = upstream.URL + "/v1"
+	s.config.SetProvider(config.ProviderLMStudio, provider)
+	sess := queuedTransitionSession(t, s, true, "task")
+	if rec := putSessionProvider(s, sess.ID, `{"provider":"lmstudio","model":"target"}`); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	rec := httptest.NewRecorder()
+	s.router.ServeHTTP(rec, httptest.NewRequest("POST", "/sessions/"+sess.ID+"/start", nil))
+	if rec.Code != 200 {
+		t.Fatalf("start %d %s", rec.Code, rec.Body)
+	}
+	select {
+	case got := <-models:
+		if got != "target" {
+			t.Fatalf("resumed on %q, want target", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("resumed session made no model request")
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for s.activeSessionRunCount(sess.ID) > 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
 	}
 }

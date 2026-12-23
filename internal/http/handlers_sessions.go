@@ -787,6 +787,10 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		if r.URL.Query().Get("local_only") == "true" {
+			s.errorResponse(w, http.StatusNotFound, "Session not found: "+err.Error())
+			return
+		}
 		if resp, ok, proxyErr := s.getDockerDelegatedSession(r.Context(), sessionID, includeMessages, includeMetadata); ok {
 			s.jsonResponse(w, http.StatusOK, resp)
 			return

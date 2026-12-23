@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"fmt"
+	"iter"
 	nethttp "net/http"
 	neturl "net/url"
 	"strings"
@@ -126,7 +127,7 @@ func (s *Server) runDirectAgentSession(ctx context.Context, sess *session.Sessio
 		childID = created.ID
 		// Record on the in-memory session: the caller saves it after the run and
 		// would overwrite a mapping written only to a freshly loaded copy.
-		addDockerChildSessionEntry(sess, agent, childID, workspace)
+		addDockerChildSessionEntry(sess, agent, childID, workspace)["source"] = "direct_agent_session"
 		if err := s.sessionManager.Save(sess); err != nil {
 			logging.Warn("Direct agent: failed to save child mapping for %s: %v", sess.ID, err)
 		}
@@ -374,6 +375,43 @@ func sessionMessageFromResponse(m MessageResponse) session.Message {
 // stopped or hung agent cannot stall opening an old session.
 const directAgentHydrationTimeout = 2 * time.Second
 
+const directAgentProbeTimeout = time.Second
+
+// directAgentChildCandidates yields the direct children of sess, newest first.
+// WHY: mappings saved before entries had a source are checked concurrently and
+// without transcripts. Asking one by one let stale delegate_to_agent mappings
+// use up the hydration budget before the direct child was reached.
+func (s *Server) directAgentChildCandidates(ctx context.Context, client *nethttp.Client, sess *session.Session) iter.Seq[map[string]interface{}] {
+	return func(yield func(map[string]interface{}) bool) {
+		probeCtx, cancel := context.WithTimeout(ctx, directAgentProbeTimeout)
+		defer cancel()
+		entries := dockerChildSessionEntries(sess.Metadata["docker_child_sessions"])
+		direct := make([]chan bool, len(entries))
+		for i, entry := range entries {
+			childID := strings.TrimSpace(metadataString(entry["child_session_id"]))
+			apiURL := strings.TrimSpace(metadataString(entry["agent_api_url"]))
+			if parent := metadataString(entry["parent_session_id"]); childID == "" || (parent != "" && parent != sess.ID) || !isLoopbackAPIURL(apiURL) || s.isSelfAPIURL(apiURL) {
+				continue
+			}
+			result := make(chan bool, 1)
+			direct[i] = result
+			if source := metadataString(entry["source"]); source != "" {
+				result <- source == "direct_agent_session"
+				continue
+			}
+			go func() {
+				child, err := fetchDockerSession(probeCtx, client, dockerSessionCandidate{APIURL: apiURL, LocalOnly: true}, childID, false)
+				result <- err == nil && metadataString(child.Metadata["source"]) == "direct_agent_session"
+			}()
+		}
+		for i := len(entries) - 1; i >= 0; i-- {
+			if direct[i] != nil && <-direct[i] && !yield(entries[i]) {
+				return
+			}
+		}
+	}
+}
+
 // hydrateDirectAgentActivity inserts, for display only, the child-turn activity
 // of replies saved before appendDirectAgentReply existed. Nothing is written
 // back. Only children this session created as direct-agent children are read
@@ -409,15 +447,10 @@ func (s *Server) hydrateDirectAgentActivity(ctx context.Context, sess *session.S
 	client := &nethttp.Client{Timeout: directAgentHydrationTimeout, CheckRedirect: func(*nethttp.Request, []*nethttp.Request) error { return nethttp.ErrUseLastResponse }}
 	activity := map[int][]MessageResponse{}
 	parked := map[int]bool{}
-	entries := dockerChildSessionEntries(sess.Metadata["docker_child_sessions"])
-	for i := len(entries) - 1; i >= 0 && (len(pending) > 0 || inFlight) && ctx.Err() == nil; i-- {
-		entry := entries[i]
+	for entry := range s.directAgentChildCandidates(ctx, client, sess) {
 		childID := strings.TrimSpace(metadataString(entry["child_session_id"]))
 		apiURL := strings.TrimSpace(metadataString(entry["agent_api_url"]))
-		if parent := metadataString(entry["parent_session_id"]); childID == "" || (parent != "" && parent != sess.ID) || !isLoopbackAPIURL(apiURL) || s.isSelfAPIURL(apiURL) {
-			continue
-		}
-		child, err := fetchDockerSession(ctx, client, dockerSessionCandidate{APIURL: apiURL}, childID, true)
+		child, err := fetchDockerSession(ctx, client, dockerSessionCandidate{APIURL: apiURL, LocalOnly: true}, childID, true)
 		if err != nil {
 			logging.Debug("Direct agent: activity hydration skipped child %s of %s: %v", childID, sess.ID, err)
 			continue
@@ -445,6 +478,9 @@ func (s *Server) hydrateDirectAgentActivity(ctx context.Context, sess *session.S
 			delete(pending, turnID)
 			activity[at] = directAgentTurnActivity(child.Messages, j)
 			parked[at] = len(m.ToolCalls) > 0 && len(activity[at]) > 0
+		}
+		if (len(pending) == 0 && !inFlight) || ctx.Err() != nil {
+			break
 		}
 	}
 	if len(activity) == 0 && len(inFlightActivity) == 0 {

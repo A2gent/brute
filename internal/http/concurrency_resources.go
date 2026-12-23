@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"runtime"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/shirou/gopsutil/v4/cpu"
@@ -15,8 +16,9 @@ import (
 
 const (
 	concurrencyMonitorInterval   = 10 * time.Second
-	concurrencyCPUSampleWindow   = 250 * time.Millisecond
 	concurrencyGPUCommandTimeout = 3 * time.Second
+	// Weight of the newest sample: with one sample per 10 s a load change counts fully after about 30 s.
+	concurrencySampleWeight = 0.35
 )
 
 type resourceReading struct {
@@ -28,10 +30,44 @@ type resourceReading struct {
 
 var ioregGPUUtilization = regexp.MustCompile(`"Device Utilization %"\s*=\s*(\d+)`)
 
+// cpuMeter reports the mean load since its previous call. It keeps its own counters because
+// cpu.Percent(0) shares them with the system resources page, whose polling would shorten the window.
+type cpuMeter struct {
+	mu   sync.Mutex
+	last *cpu.TimesStat
+}
+
+var concurrencyCPUMeter cpuMeter
+
+func (m *cpuMeter) percent() (float64, bool) {
+	times, err := cpu.Times(false)
+	if err != nil || len(times) == 0 {
+		return 0, false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	previous := m.last
+	m.last = &times[0]
+	if previous == nil {
+		previous = &cpu.TimesStat{}
+	}
+	return cpuBusyPercent(*previous, times[0])
+}
+
+func cpuBusyPercent(previous, next cpu.TimesStat) (float64, bool) {
+	idle := next.Idle + next.Iowait - previous.Idle - previous.Iowait
+	busy := next.User + next.System + next.Nice + next.Irq + next.Softirq + next.Steal -
+		(previous.User + previous.System + previous.Nice + previous.Irq + previous.Softirq + previous.Steal)
+	if busy < 0 || idle < 0 || busy+idle <= 0 {
+		return 0, false
+	}
+	return 100 * busy / (busy + idle), true
+}
+
 func sampleResourceReading() resourceReading {
 	var reading resourceReading
-	if pct, err := cpu.Percent(concurrencyCPUSampleWindow, false); err == nil && len(pct) > 0 {
-		reading.CPUPercent = pct[0]
+	if pct, ok := concurrencyCPUMeter.percent(); ok {
+		reading.CPUPercent = pct
 	}
 	if vm, err := mem.VirtualMemory(); err == nil {
 		reading.RAMPercent = vm.UsedPercent
@@ -86,6 +122,20 @@ func (s *Server) currentResourceReading() resourceReading {
 	return *st.sample
 }
 
+// smoothReading averages CPU and GPU load over time, so one short burst neither blocks nor opens
+// the queue. RAM stays as measured: running out of it is an immediate problem.
+func smoothReading(previous, next resourceReading) resourceReading {
+	mix := func(old, fresh float64) float64 {
+		return old + concurrencySampleWeight*(fresh-old)
+	}
+	next.CPUPercent = mix(previous.CPUPercent, next.CPUPercent)
+	if previous.GPUPercent != nil && next.GPUPercent != nil {
+		gpu := mix(*previous.GPUPercent, *next.GPUPercent)
+		next.GPUPercent = &gpu
+	}
+	return next
+}
+
 func (s *Server) refreshResourceReading() {
 	st := s.concurrencyState()
 	st.sampleMu.Lock()
@@ -93,6 +143,9 @@ func (s *Server) refreshResourceReading() {
 	st.sampleMu.Unlock()
 	reading := sampler()
 	st.sampleMu.Lock()
+	if st.sample != nil {
+		reading = smoothReading(*st.sample, reading)
+	}
 	st.sample = &reading
 	st.sampleMu.Unlock()
 }

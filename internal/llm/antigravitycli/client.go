@@ -191,9 +191,7 @@ func (c *Client) chatSpawn(ctx context.Context, request *llm.ChatRequest, model,
 	prompt := promptFor(request, messages, resumeID, len(bridge.env) > 0)
 	cmd := exec.CommandContext(ctx, agyPath, c.buildPrintArgs(model, prompt, resumeID)...)
 	cmd.Dir = c.options.WorkDir
-	if len(bridge.env) > 0 {
-		cmd.Env = append(os.Environ(), bridge.env...)
-	}
+	cmd.Env = llm.EnvWithSessionID(append(os.Environ(), bridge.env...), llm.SessionIDFromContext(ctx))
 	cmd.WaitDelay = commandWaitDelay
 	configureCommand(cmd)
 	stdoutPipe, err := cmd.StdoutPipe()

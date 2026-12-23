@@ -201,7 +201,7 @@ func (c *Client) chatOnce(ctx context.Context, model, prompt, resumeID string, b
 
 	cmd := exec.CommandContext(ctx, agentPath, args...)
 	cmd.Dir = c.options.WorkDir
-	cmd.Env = c.commandEnv()
+	cmd.Env = llm.EnvWithSessionID(c.commandEnv(), llm.SessionIDFromContext(ctx))
 
 	var stdout limitedBuffer
 	var stderr limitedBuffer
@@ -289,7 +289,7 @@ func (c *Client) chatStreamOnce(ctx context.Context, model, prompt, resumeID str
 
 	cmd := exec.CommandContext(ctx, agentPath, args...)
 	cmd.Dir = c.options.WorkDir
-	cmd.Env = c.commandEnv()
+	cmd.Env = llm.EnvWithSessionID(c.commandEnv(), llm.SessionIDFromContext(ctx))
 
 	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {

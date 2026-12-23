@@ -40,7 +40,7 @@ func normalizeJobTriggerType(value string) string {
 
 func normalizeHookSource(value string) (string, error) {
 	switch v := strings.TrimSpace(value); v {
-	case "", hooks.SourceGitHub, hooks.SourceBitbucket, hooks.SourceCircleCI, hooks.SourceGeneric:
+	case "", hooks.SourceGitHub, hooks.SourceBitbucket, hooks.SourceCircleCI, hooks.SourceGeneric, hooks.SourceAgent:
 		return v, nil
 	default:
 		return "", fmt.Errorf("unsupported trigger source: %s", v)
@@ -132,7 +132,11 @@ func (s *Server) dispatchHookEvent(job *storage.RecurringJob, headers http.Heade
 		res.Status, res.Reason = "rejected", err.Error()
 		return res
 	}
-	ev := hooks.ParseEvent(headers, body)
+	return s.acceptHookEvent(job, hooks.ParseEvent(headers, body))
+}
+
+func (s *Server) acceptHookEvent(job *storage.RecurringJob, ev hooks.Event) hookDispatchResult {
+	res := hookDispatchResult{JobID: job.ID}
 	filter := hooks.Filter{Source: job.TriggerSource, Events: job.TriggerEvents, Branches: job.TriggerBranches, Repository: job.TriggerRepository}
 	if ok, reason := filter.Matches(ev); !ok {
 		res.Status, res.Reason = "ignored", reason
@@ -154,7 +158,16 @@ func (s *Server) runHookEvent(ctx context.Context, job *storage.RecurringJob, ev
 		}
 		return
 	}
-	prepared, err := s.prepareJobExecution(job, ev.PromptContext())
+	if ctx.Err() != nil {
+		return
+	}
+	// WHY: several unconditional hooks would also start each other, multiplying sessions. Checked
+	// after the condition, so a hook that declined one step can still run on a later one.
+	if ev.Root != "" && hookSeenRecently(job.ID, "root:"+ev.Root+":"+ev.Type, time.Now()) {
+		logging.Info("Hook %q already ran for %s", job.Name, ev.Root)
+		return
+	}
+	prepared, err := s.prepareJobExecution(job, &ev, ev.Chain)
 	if err != nil {
 		logging.Error("Failed to start hook %s: %v", job.ID, err)
 		return
@@ -182,7 +195,7 @@ func (s *Server) evaluateHookCondition(ctx context.Context, job *storage.Recurri
 	defer cancel()
 	resp, err := client.SystemOne(gateCtx, jev.SystemOneRequest{
 		State:     state,
-		Questions: map[string]jev.Question{"match": {Type: "noul", Instructions: "Does this webhook event satisfy the condition? Condition: " + condition}},
+		Questions: map[string]jev.Question{"match": {Type: "noul", Instructions: "Does this event satisfy the condition? Condition: " + condition}},
 	})
 	if err != nil {
 		logging.Warn("Hook %s condition check failed, running anyway: %v", job.ID, err)

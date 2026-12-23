@@ -215,7 +215,7 @@ func writeAgentFakeClaude(t *testing.T, tmp, argsFile, callFile string) string {
 call=1
 if [ -f "$CALL_FILE" ]; then call=$(($(cat "$CALL_FILE") + 1)); fi
 printf '%s' "$call" > "$CALL_FILE"
-printf '%s\0' "$@" >> "$ARGS_FILE"
+{ printf '%s\0' "$@" stdin; cat; printf '\0'; } >> "$ARGS_FILE"
 printf '\036' >> "$ARGS_FILE"
 if [ "$call" -eq 2 ]; then result="compacted summary"; else result="answer $call"; fi
 printf '{"type":"result","subtype":"success","result":"%s","session_id":"claude-session-%s","usage":{"input_tokens":1,"output_tokens":1}}\n' "$result" "$call"
@@ -260,11 +260,11 @@ func assertClaudeArgsContainPair(t *testing.T, args []string, flag, value string
 
 func claudePromptArg(t *testing.T, args []string) string {
 	t.Helper()
-	// The prompt is passed positionally after `--` so leading dashes are safe.
-	if n := len(args); n >= 2 && args[n-2] == "--" {
+	// The fake records the stdin prompt as the last pair of the frame.
+	if n := len(args); n >= 2 && args[n-2] == "stdin" {
 		return args[n-1]
 	}
-	t.Fatal(fmt.Sprintf("Claude args missing trailing -- prompt: %#v", args))
+	t.Fatal(fmt.Sprintf("Claude args missing stdin prompt: %#v", args))
 	return ""
 }
 

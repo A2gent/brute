@@ -84,7 +84,7 @@ func TestJobWithRenamedAgentShowsConfigErrorAndDoesNotLaunch(t *testing.T) {
 		t.Fatalf("config error = %+v, want field %q", resp.ConfigError, jobConfigFieldAgent)
 	}
 
-	prepared, err := server.prepareJobExecution(job, "")
+	prepared, err := server.prepareJobExecution(job, nil, nil)
 	if err != nil {
 		t.Fatalf("prepare: %v", err)
 	}

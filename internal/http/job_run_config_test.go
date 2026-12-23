@@ -57,6 +57,29 @@ func TestApplyUpdateJobRunConfigPersistsProviderAndModel(t *testing.T) {
 	}
 }
 
+func TestJobIgnoreResourceLimitsDefaultsOffAndKeepsValueWhenAbsent(t *testing.T) {
+	created := &storage.RecurringJob{}
+	applyCreateJobRunConfig(created, CreateJobRequest{})
+	if created.IgnoreResourceLimits {
+		t.Fatal("create without ignore_resource_limits enabled the option")
+	}
+	applyCreateJobRunConfig(created, CreateJobRequest{IgnoreResourceLimits: true})
+	if !created.IgnoreResourceLimits {
+		t.Fatal("create with ignore_resource_limits=true did not enable the option")
+	}
+
+	job := &storage.RecurringJob{IgnoreResourceLimits: true}
+	applyUpdateJobRunConfig(job, UpdateJobRequest{Name: "renamed"})
+	if !job.IgnoreResourceLimits {
+		t.Fatal("update without ignore_resource_limits cleared the option")
+	}
+	off := false
+	applyUpdateJobRunConfig(job, UpdateJobRequest{IgnoreResourceLimits: &off})
+	if job.IgnoreResourceLimits {
+		t.Fatal("update with ignore_resource_limits=false did not clear the option")
+	}
+}
+
 func TestApplyUpdateJobRunConfigProviderOnlyWithoutRunTarget(t *testing.T) {
 	job := &storage.RecurringJob{
 		RunTarget:   jobs.RunTargetAgent,

@@ -74,9 +74,11 @@ type RecurringJob struct {
 	GateTool         string // Optional read-only fetch tool (e.g. gmail_query) run before the LLM; empty disables the Jev gate
 	GateParams       string // JSON params for GateTool
 	GateQuestion     string // Optional Jev noul question; defaults to the job task prompt
+
+	IgnoreResourceLimits bool // Start the run even while CPU/RAM/GPU limits block; session, project and queue limits still apply
 	// Event trigger ("hook"): TriggerType "webhook" runs on inbound events instead of the cron schedule.
 	TriggerType          string // "schedule" (default) | "webhook"
-	TriggerSource        string // "github" | "bitbucket" | "generic"; empty accepts any source
+	TriggerSource        string // "github" | "bitbucket" | "circleci" | "generic" (any webhook) | "agent" (local session events)
 	TriggerEvents        string // Comma-separated normalized (ci_failed) or raw (workflow_run) event types; empty = any
 	TriggerBranches      string // Comma-separated branch globs; empty = any
 	TriggerCondition     string // Optional plain-text condition checked by Jev against the event

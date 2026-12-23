@@ -159,6 +159,10 @@ func (a *Agent) loop(ctx context.Context, sess *session.Session, onEvent func(Ev
 				))
 			}
 			sess.SetStatus(session.StatusFailed)
+			// WHY: a stopped run is not a failure; "session failed" hooks must not fire on it.
+			if errors.Is(ctx.Err(), context.Canceled) {
+				sess.SetStatus(session.StatusPaused)
+			}
 			a.sessionManager.Save(sess)
 			return "", totalUsage, fmt.Errorf("LLM error: %w", err)
 		}

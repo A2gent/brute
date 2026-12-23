@@ -131,13 +131,11 @@ func TestClientChatInvokesClaudeExecutable(t *testing.T) {
 	joined := strings.Join(args, "\n")
 	for _, want := range []string{
 		"-p",
-		"hello",
 		"--output-format",
 		"json",
 		"--model",
 		"claude-sonnet-4-6",
-		"--append-system-prompt",
-		"Be brief.",
+		"--append-system-prompt-file",
 		"--no-session-persistence",
 		"--tools",
 		"Edit,Glob,Grep,LS,MultiEdit,Read",
@@ -148,6 +146,11 @@ func TestClientChatInvokesClaudeExecutable(t *testing.T) {
 	} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("captured args missing %q: %#v", want, args)
+		}
+	}
+	for _, private := range []string{"Be brief.", "hello"} {
+		if strings.Contains(joined, private) {
+			t.Fatalf("prompt text %q must not be visible in argv: %#v", private, args)
 		}
 	}
 }

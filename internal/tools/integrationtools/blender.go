@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/A2gent/brute/internal/heavyslot"
 	"github.com/A2gent/brute/internal/storage"
 	"github.com/A2gent/brute/internal/tools"
 	"github.com/google/uuid"
@@ -23,6 +24,7 @@ const (
 	blenderDefaultTimeout = 30 * time.Minute
 	blenderMaxLogBytes    = 24 * 1024
 	blenderOutputDirEnv   = "A2GENT_BLENDER_OUTPUT_DIR"
+	blenderCores          = 2
 )
 
 // blenderRunner resolves the Blender integration and executes the host binary.
@@ -104,6 +106,12 @@ func (r *blenderRunner) run(ctx context.Context, integration *storage.Integratio
 		return "", "", err
 	}
 
+	slots, err := heavyslot.AcquireWithMemory(ctx, blenderCores, "blender tool")
+	if err != nil {
+		return "", "", fmt.Errorf("blender got no CPU slot: %w", err)
+	}
+	defer slots.Release()
+
 	timeout := blenderDefaultTimeout
 	if seconds := parsePositiveInt(integration.Config["timeout_seconds"]); seconds > 0 {
 		timeout = time.Duration(seconds) * time.Second
@@ -115,7 +123,7 @@ func (r *blenderRunner) run(ctx context.Context, integration *storage.Integratio
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	cmd.Env = append(os.Environ(), extraEnv...)
+	cmd.Env = append(append(os.Environ(), heavyslot.HeldEnv+"=1"), extraEnv...)
 
 	err = cmd.Run()
 	out := tailLog(stdout.String())

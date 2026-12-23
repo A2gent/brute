@@ -21,6 +21,7 @@ func applyCreateJobRunConfig(job *storage.RecurringJob, req CreateJobRequest) {
 	job.LLMModel = strings.TrimSpace(req.LLMModel)
 	job.QueueSerial = req.QueueSerial == nil || *req.QueueSerial
 	job.QueueName = strings.TrimSpace(req.QueueName)
+	job.IgnoreResourceLimits = req.IgnoreResourceLimits
 	job.GateTool = strings.TrimSpace(req.GateTool)
 	job.GateParams = strings.TrimSpace(req.GateParams)
 	job.GateQuestion = strings.TrimSpace(req.GateQuestion)
@@ -47,6 +48,9 @@ func applyUpdateJobRunConfig(job *storage.RecurringJob, req UpdateJobRequest) {
 	}
 	if req.QueueName != nil {
 		job.QueueName = strings.TrimSpace(*req.QueueName)
+	}
+	if req.IgnoreResourceLimits != nil {
+		job.IgnoreResourceLimits = *req.IgnoreResourceLimits
 	}
 	if req.GateTool != nil {
 		job.GateTool = strings.TrimSpace(*req.GateTool)

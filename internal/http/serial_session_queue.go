@@ -96,12 +96,11 @@ func (s *Server) triggerSerialSessionQueue(scope string) {
 	if scope == "" {
 		scope = serialQueueGlobalScope
 	}
-	limit := s.serialQueueLimitForScope(scope)
-
 	s.serialQueueMu.Lock()
 	if s.serialQueueWorkers == nil {
 		s.serialQueueWorkers = make(map[string]int)
 	}
+	limit := s.serialQueueWorkerLimitLocked(scope)
 	spawn := limit - s.serialQueueWorkers[scope]
 	if spawn > 0 {
 		s.serialQueueWorkers[scope] += spawn
@@ -111,6 +110,24 @@ func (s *Server) triggerSerialSessionQueue(scope string) {
 	for i := 0; i < spawn; i++ {
 		go s.runSerialSessionQueueWorker(s.sessionRunParentContext(), scope)
 	}
+}
+
+func (s *Server) serialQueueWorkerLimitLocked(scope string) int {
+	limit := s.serialQueueLimitForScope(scope)
+	if limit < 2 {
+		return limit
+	}
+	waiting := 0
+	tracker := s.activity()
+	for sessionID, claimedScope := range s.serialQueueClaimed {
+		if claimedScope != scope {
+			continue
+		}
+		if tracker.isWaiting(sessionID) {
+			waiting++
+		}
+	}
+	return min(limit+waiting, 2*limit)
 }
 
 // triggerQueuedSessionScopes tops up every queue that already holds queued sessions of a
@@ -202,9 +219,9 @@ func (s *Server) runSerialSessionQueueWorker(ctx context.Context, scope string) 
 // instead of running out the old limit. The check and the decrement share one lock so two
 // finished workers cannot both retire and leave the scope with no worker at all.
 func (s *Server) retireSurplusSerialQueueWorker(scope string) bool {
-	limit := s.serialQueueLimitForScope(scope)
 	s.serialQueueMu.Lock()
 	defer s.serialQueueMu.Unlock()
+	limit := s.serialQueueWorkerLimitLocked(scope)
 	workers := s.serialQueueWorkers[scope]
 	if workers <= limit {
 		return false
@@ -234,25 +251,29 @@ func (s *Server) releaseSerialQueueClaim(sessionID string) {
 }
 
 func (s *Server) nextSerialQueuedSession(scope string) (*session.Session, error) {
-	candidates, err := s.serialQueueCandidates(scope)
-	if err != nil || len(candidates) == 0 {
+	queued, err := s.runnableQueuedSessions()
+	if err != nil {
 		return nil, err
+	}
+	candidates := queuedSessionsInScope(queued, scope)
+	if len(candidates) == 0 {
+		return nil, nil
 	}
 	// Parallel workers share a scope: claim atomically so two never pick the same session
 	// in the window before it is marked running.
 	s.serialQueueMu.Lock()
 	defer s.serialQueueMu.Unlock()
 	if s.serialQueueClaimed == nil {
-		s.serialQueueClaimed = make(map[string]struct{})
+		s.serialQueueClaimed = make(map[string]string)
 	}
 	for _, c := range candidates {
 		if _, taken := s.serialQueueClaimed[c.ID]; taken {
 			continue
 		}
-		if !s.reserveSessionSlot(c) {
+		if !s.reserveQueuedSessionSlot(c, queued) {
 			continue
 		}
-		s.serialQueueClaimed[c.ID] = struct{}{}
+		s.serialQueueClaimed[c.ID] = scope
 		return c, nil
 	}
 	return nil, nil
@@ -260,22 +281,22 @@ func (s *Server) nextSerialQueuedSession(scope string) (*session.Session, error)
 
 // hasUnclaimedSerialQueuedSession reports pending work without claiming it.
 func (s *Server) hasUnclaimedSerialQueuedSession(scope string) bool {
-	candidates, err := s.serialQueueCandidates(scope)
+	queued, err := s.runnableQueuedSessions()
 	if err != nil {
 		return false
 	}
 	s.serialQueueMu.Lock()
 	defer s.serialQueueMu.Unlock()
-	for _, c := range candidates {
-		if _, taken := s.serialQueueClaimed[c.ID]; !taken && s.sessionAdmissionBlockReason(c) == "" {
+	for _, c := range queuedSessionsInScope(queued, scope) {
+		if _, taken := s.serialQueueClaimed[c.ID]; !taken && s.queuedSessionBlockReason(c, queued) == "" {
 			return true
 		}
 	}
 	return false
 }
 
-// serialQueueCandidates lists runnable queued sessions of a scope, oldest first.
-func (s *Server) serialQueueCandidates(scope string) ([]*session.Session, error) {
+// runnableQueuedSessions lists queued sessions a worker may start, oldest first.
+func (s *Server) runnableQueuedSessions() ([]*session.Session, error) {
 	sessions, err := s.sessionManager.List()
 	if err != nil {
 		return nil, err
@@ -296,9 +317,6 @@ func (s *Server) serialQueueCandidates(scope string) ([]*session.Session, error)
 		if !sessionIsSerialQueuedAutoRun(sess) {
 			continue
 		}
-		if serialQueueScopeForSession(sess) != scope {
-			continue
-		}
 		candidates = append(candidates, sess)
 	}
 	sort.SliceStable(candidates, func(i, j int) bool {
@@ -307,16 +325,29 @@ func (s *Server) serialQueueCandidates(scope string) ([]*session.Session, error)
 	return candidates, nil
 }
 
-func serialQueueScopeForSession(sess *session.Session) string {
-	if sessionAwaitsAdmission(sess) {
-		return serialQueueAdmissionScope
-	}
-	if sess != nil && sess.ProjectID != nil {
-		if projectID := strings.TrimSpace(*sess.ProjectID); projectID != "" {
-			return serialQueueScope(projectID, sessionQueueName(sess))
+func queuedSessionsInScope(queued []*session.Session, scope string) []*session.Session {
+	inScope := make([]*session.Session, 0, len(queued))
+	for _, sess := range queued {
+		if serialQueueScopeForSession(sess) == scope {
+			inScope = append(inScope, sess)
 		}
 	}
-	return serialQueueGlobalScope
+	return inScope
+}
+
+func serialQueueScopeForSession(sess *session.Session) string {
+	projectID := ""
+	if sess != nil && sess.ProjectID != nil {
+		projectID = strings.TrimSpace(*sess.ProjectID)
+	}
+	queueName := sessionQueueName(sess)
+	if sessionAwaitsAdmission(sess) && (projectID == "" || queueName == "") {
+		return serialQueueAdmissionScope
+	}
+	if projectID == "" {
+		return serialQueueGlobalScope
+	}
+	return serialQueueScope(projectID, queueName)
 }
 
 // runSerialQueuedSession returns whether the worker may continue.

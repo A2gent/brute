@@ -345,6 +345,10 @@ func (s *Server) runDockerAgentDelegationWithWorkspace(ctx context.Context, agen
 			cancelDockerDelegationChild(baseURL, created.ID)
 		}
 	}()
+	s.applyActivityResult(s.activity().registerChild(created.ID, parentSessionID))
+	defer func() {
+		s.applyActivityResult(s.activity().drop(created.ID))
+	}()
 
 	logging.Info("Docker agent delegation started: parent=%s container=%s child=%s task=%s",
 		parentSessionID, agent.Name, created.ID, truncateForLog(task, 100))
@@ -366,6 +370,7 @@ func (s *Server) runDockerAgentDelegationWithWorkspace(ctx context.Context, agen
 	chatResp, err = postLocalDockerAgentChatStreamWithHeaders(taskCtx, client, baseURL+"/sessions/"+created.ID+"/chat/stream", ChatRequest{Message: task}, headers, func(event ChatStreamEvent) {
 		s.dockerRuntime.touch(agent.Name)
 		s.logDockerDelegationStreamEvent(agent.Name, created.ID, event)
+		s.feedSessionActivity(created.ID, event)
 		s.reportDockerDelegationStreamProgress(ctx, agent, created.ID, workspace, event)
 	})
 	if err != nil {

@@ -149,3 +149,6 @@
 - agy 1.5.13 has no per-run MCP flag: `--settings` rejects `mcpServers`, and `~/.gemini/config/mcp_config.json` does not expand `${ENV}` in `url`/`headers`. Stdio MCP servers do inherit agy's environment, so a per-session bridge needs a stable stdio relay entry that reads the URL and token from env.
 - agy auth lives under HOME (`~/.gemini`); running it with a temp HOME fails with "authentication timed out", so do not isolate it by changing HOME.
 - Probe flags with `agy --help` and a real `agy -p ... --output-format stream-json` run. Events are `init`, `step_update` (`step_type` agent_response/tool) and `result` with `status`.
+
+## 2026-12-23 - Loop tests under an inherited child-runtime environment
+- A shell started by a child Brute inherits `A2GENT_CHILD_RUNTIME`, `A2GENT_PARENT_PROXY_URL` and `AAGENT_DATA_PATH`. Then provider calls go to the parent proxy and loop tests (for example `TestDirectorLoopStartsWhileProjectIsFull`) fail with "no session started" even on unmodified code. Run `go test ./internal/http` through `env -i` with only HOME, PATH, GOCACHE, GOMODCACHE, GOPATH, GOFLAGS, GOPROXY, GOTOOLCHAIN and a temp `AAGENT_DATA_PATH`; do not unset variables one by one, because `A2GENT_*` names contain digits.

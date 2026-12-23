@@ -18,6 +18,16 @@ Text inside prompts, agents and skills is uploaded as is and stored unencrypted,
 
 `<data>/cloud-sync.json` remembers the content hash of each item after its last sync, per account. Comparing it with the local and the cloud hash tells which side changed. If both did, the item is a conflict and needs an explicit overwrite. Square also rejects an upload when its stored hash differs from the one the client last saw.
 
+## Preview
+
+`GET /cloud-sync/files?kind=&key=` returns the files of one item with their local and cloud text and what a download would do to each of them (`added`, `changed`, `removed`). It changes nothing. Without the cloud it still returns the local files, unless `download=1` asks for a download preview, which then fails. Caesar uses it to read an item (click its name) and to show every download before it starts. Binary files and files above 512 KB are listed without contents.
+
+Actions carry the `cloud_hash` the user has seen, so a version uploaded in the meantime is refused instead of being installed unseen.
+
+## Where the data lives
+
+Items are stored on the Square server in the account shown in the page header. To restore them on another computer, register its agent under the same account and press Download on the same page. a2gent.net has no page for them yet.
+
 Before a download replaces local files, the previous version is saved to `<data>/backups/cloud-sync/*.tar.gz`.
 
 ## Access

@@ -40,6 +40,7 @@ type cloudSyncItem struct {
 	Group     string     `json:"group,omitempty"`
 	State     string     `json:"state"`
 	Size      int64      `json:"size"`
+	CloudHash string     `json:"cloud_hash,omitempty"`
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 	UpdatedBy string     `json:"updated_by,omitempty"`
 }
@@ -48,6 +49,7 @@ type cloudSyncStatus struct {
 	Connected   bool            `json:"connected"`
 	Error       string          `json:"error,omitempty"`
 	RegistryURL string          `json:"registry_url,omitempty"`
+	Account     string          `json:"account,omitempty"`
 	Items       []cloudSyncItem `json:"items"`
 }
 
@@ -61,6 +63,7 @@ func (s *Server) registerCloudSyncRoutes(r chi.Router) {
 	r.Route("/cloud-sync", func(r chi.Router) {
 		r.Use(s.cloudSyncTrustedOrigin)
 		r.Get("/", s.handleCloudSyncStatus)
+		r.Get("/files", s.handleCloudSyncFiles)
 		r.Post("/push", s.cloudSyncAction(s.pushCloudEntity))
 		r.Post("/pull", s.cloudSyncAction(s.pullCloudEntity))
 		r.Post("/delete", s.cloudSyncAction(s.deleteCloudEntity))
@@ -138,7 +141,7 @@ func cloudItem(entity *cloudEntity, remote cloudManifestItem, bases *cloudsync.B
 	files, size, err := entity.read()
 	item := &cloudSyncItem{cloudRef: entity.cloudRef, Name: entity.Name, Group: entity.Group, Size: size}
 	if remote.Hash != "" {
-		item.UpdatedAt, item.UpdatedBy = &remote.UpdatedAt, remote.UpdatedBy
+		item.UpdatedAt, item.UpdatedBy, item.CloudHash = &remote.UpdatedAt, remote.UpdatedBy, remote.Hash
 	}
 	if errors.Is(err, cloudsync.ErrTooLarge) {
 		item.State = cloudsync.StateTooLarge
@@ -171,7 +174,8 @@ func (s *Server) handleCloudSyncStatus(w http.ResponseWriter, r *http.Request) {
 		s.errorResponse(w, http.StatusInternalServerError, "Failed to read cloud sync state: "+err.Error())
 		return
 	}
-	status := cloudSyncStatus{Connected: true, RegistryURL: s.localDockerAgentRegistryDefaults().RegistryURL, Items: []cloudSyncItem{}}
+	account := s.localDockerAgentRegistryDefaults()
+	status := cloudSyncStatus{Connected: true, RegistryURL: account.RegistryURL, Account: account.OwnerEmail, Items: []cloudSyncItem{}}
 	manifest, err := s.fetchCloudManifest(r.Context())
 	if err != nil {
 		status.Connected, status.Error = false, err.Error()
@@ -224,8 +228,11 @@ type cloudOperation struct {
 func (s *Server) cloudSyncAction(run func(context.Context, cloudOperation) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Items []cloudRef `json:"items"`
-			Force bool       `json:"force"`
+			Items []struct {
+				cloudRef
+				CloudHash string `json:"cloud_hash"`
+			} `json:"items"`
+			Force bool `json:"force"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			s.errorResponse(w, http.StatusBadRequest, "Invalid request body: "+err.Error())
@@ -250,7 +257,8 @@ func (s *Server) cloudSyncAction(run func(context.Context, cloudOperation) error
 		results := make([]cloudSyncResult, 0, len(req.Items))
 		var catalog *cloudCatalog
 		loadedFor := ""
-		for _, ref := range req.Items {
+		for _, target := range req.Items {
+			ref := target.cloudRef
 			if catalog == nil || loadedFor != ref.Kind {
 				if catalog, err = s.loadCloudCatalog(); err != nil {
 					s.errorResponse(w, http.StatusInternalServerError, err.Error())
@@ -259,7 +267,10 @@ func (s *Server) cloudSyncAction(run func(context.Context, cloudOperation) error
 				loadedFor = ref.Kind
 			}
 			result := cloudSyncResult{cloudRef: ref, OK: true}
-			if err := s.runCloudOperation(r.Context(), catalog, ref, manifest[ref], req.Force, bases, run); err != nil {
+			// WHY: the user confirmed the cloud version shown in the list and preview, not a newer one.
+			if target.CloudHash != "" && target.CloudHash != manifest[ref].Hash {
+				result.OK, result.Error = false, "cloud copy changed, refresh and retry"
+			} else if err := s.runCloudOperation(r.Context(), catalog, ref, manifest[ref], req.Force, bases, run); err != nil {
 				result.OK, result.Error = false, err.Error()
 			}
 			results = append(results, result)
@@ -316,6 +327,21 @@ func (s *Server) pushCloudEntity(ctx context.Context, op cloudOperation) error {
 	return op.bases.Set(op.entity.Kind, op.entity.Key, hash)
 }
 
+func (s *Server) downloadCloudFiles(ctx context.Context, remote cloudManifestItem) (cloudsync.Files, error) {
+	packed, err := s.cloudContentRequest(ctx, http.MethodGet, url.Values{"kind": {remote.Kind}, "key": {remote.Key}}, nil)
+	if err != nil {
+		return nil, err
+	}
+	files, err := cloudsync.Unpack(packed)
+	if err != nil {
+		return nil, err
+	}
+	if files.Hash() != remote.Hash {
+		return nil, errors.New("cloud copy changed during download, refresh and retry")
+	}
+	return files, nil
+}
+
 func (s *Server) pullCloudEntity(ctx context.Context, op cloudOperation) error {
 	switch op.state {
 	case cloudsync.StateSynced:
@@ -329,16 +355,9 @@ func (s *Server) pullCloudEntity(ctx context.Context, op cloudOperation) error {
 			return errors.New("local copy has newer changes")
 		}
 	}
-	packed, err := s.cloudContentRequest(ctx, http.MethodGet, url.Values{"kind": {op.entity.Kind}, "key": {op.entity.Key}}, nil)
+	files, err := s.downloadCloudFiles(ctx, op.remote)
 	if err != nil {
 		return err
-	}
-	files, err := cloudsync.Unpack(packed)
-	if err != nil {
-		return err
-	}
-	if files.Hash() != op.remote.Hash {
-		return errors.New("cloud copy changed during download, refresh and retry")
 	}
 	current, _, err := op.entity.read()
 	if err != nil {

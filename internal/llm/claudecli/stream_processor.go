@@ -22,6 +22,7 @@ type streamProcessor struct {
 	content               strings.Builder
 	usage                 llm.TokenUsage
 	live                  liveUsage
+	interrupted           llm.TokenUsage
 	stopReason            string
 	providerSessionCursor string
 	finalResult           cliResult
@@ -488,13 +489,12 @@ func (p *streamProcessor) handleResult(event cliStreamEnvelope) error {
 	return nil
 }
 
-func (p *streamProcessor) finalize(onEvent func(llm.StreamEvent) error) error {
-	if onEvent != nil {
-		if err := onEvent(llm.StreamEvent{Type: llm.StreamEventUsage, Usage: p.usage}); err != nil {
-			return err
-		}
-	}
-	return nil
+func (p *streamProcessor) finalize() error {
+	p.usage.InputTokens += p.interrupted.InputTokens
+	p.usage.OutputTokens += p.interrupted.OutputTokens
+	p.usage.CachedInputTokens += p.interrupted.CachedInputTokens
+	p.usage.ReasoningTokens += p.interrupted.ReasoningTokens
+	return p.emit(llm.StreamEvent{Type: llm.StreamEventUsage, Usage: p.usage})
 }
 
 // Only our bridge namespace maps to Brute tool names. These remain runtime

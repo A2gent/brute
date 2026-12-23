@@ -231,6 +231,9 @@ func (a *Agent) transitionBoundary(ctx context.Context, sess *session.Session, o
 		} else {
 			candidate.Metadata["provider"] = t.Target.Provider
 			candidate.Metadata["model"] = t.Target.Model
+			if t.TargetEffort != nil {
+				session.SetReasoningEffort(candidate, *t.TargetEffort)
+			}
 		}
 		candidate.Metadata["context_window"] = window
 		t.Phase = "ready"
@@ -251,6 +254,12 @@ func (a *Agent) transitionBoundary(ctx context.Context, sess *session.Session, o
 	a.config.UsePreviousResponse = false
 	a.config.UseProviderSession = false
 	a.config.ReasoningEffort = ""
+	if t.Cause == "manual" {
+		a.config.ReasoningEffort, _ = sess.Metadata["reasoning_effort"].(string)
+		if a.config.ReasoningEffort == "" && a.config.DefaultReasoningEffort != nil {
+			a.config.ReasoningEffort = a.config.DefaultReasoningEffort(t.Target.Provider)
+		}
+	}
 	t.Phase = "continuing"
 	if err := a.saveTransition(sess, t, onEvent); err != nil {
 		return err
@@ -337,8 +346,17 @@ func (a *Agent) linkTransition(source, candidate *session.Session, t *session.Pr
 		linked.ProjectID = source.ProjectID
 		linked.Title = source.Title
 		linked.Metadata = map[string]interface{}{"provider": t.Target.Provider, "model": t.Target.Model, "link_type": "continuation", "continuation_source_id": source.ID, "provider_transition_id": t.ID}
+		effort, _ := source.Metadata["reasoning_effort"].(string)
+		if t.TargetEffort != nil {
+			effort = *t.TargetEffort
+		}
+		session.SetReasoningEffort(linked, effort)
 		if value, ok := source.Metadata["work_dir"]; ok {
 			linked.Metadata["work_dir"] = value
+		}
+		linked.SetHookChain(source.HookChain())
+		if root, ok := source.Metadata[session.HookRootKey]; ok {
+			linked.Metadata[session.HookRootKey] = root
 		}
 		linked.Messages = a.getActiveConversationMessages(candidate)
 		for i := range linked.Messages {

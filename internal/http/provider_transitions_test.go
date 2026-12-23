@@ -211,3 +211,57 @@ func TestTransitionContextFitsCapsAtSmallSessionSize(t *testing.T) {
 		t.Fatal("a session under the cap must switch verbatim")
 	}
 }
+
+func TestUpdateSessionReasoningEffortKeepsModelAndHistory(t *testing.T) {
+	s, _ := newBruteHTTPProxyTestServer(t)
+	sess, _ := s.sessionManager.Create("test")
+	sess.Metadata = map[string]interface{}{"provider": "lmstudio", "model": "source"}
+	_ = s.sessionManager.Save(sess)
+	put := func(body string) int {
+		rec := httptest.NewRecorder()
+		s.router.ServeHTTP(rec, httptest.NewRequest("PUT", "/sessions/"+sess.ID+"/reasoning-effort", strings.NewReader(body)))
+		return rec.Code
+	}
+	for _, effort := range []string{"high", ""} {
+		if code := put(`{"reasoning_effort":"` + effort + `"}`); code != 200 {
+			t.Fatalf("effort %q: %d", effort, code)
+		}
+		fresh, _ := s.sessionManager.Get(sess.ID)
+		if sessionReasoningEffort(fresh) != effort || fresh.Metadata["model"] != "source" || session.CurrentProviderTransition(fresh) != nil {
+			t.Fatalf("effort %q: %v", effort, fresh.Metadata)
+		}
+	}
+	if code := put(`{}`); code != 400 {
+		t.Fatalf("missing effort: %d", code)
+	}
+	_, release, err := s.sessionManager.AcquireRun(t.Context(), sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if code := put(`{"reasoning_effort":"high"}`); code != 409 {
+		t.Fatalf("active run: %d", code)
+	}
+}
+
+func TestProviderSwitchStoresReasoningEffort(t *testing.T) {
+	s, _ := newBruteHTTPProxyTestServer(t)
+	sess, _ := s.sessionManager.Create("test")
+	sess.Metadata = map[string]interface{}{"provider": "lmstudio", "model": "source", "reasoning_effort": "low"}
+	_ = s.sessionManager.Save(sess)
+	for _, tc := range []struct {
+		effort string
+		want   int
+	}{{"High", 202}, {"high", 200}, {"max", 409}} {
+		rec := httptest.NewRecorder()
+		body := `{"provider":"lmstudio","model":"target","mode":"confirm","transition_id":"t","reasoning_effort":"` + tc.effort + `"}`
+		s.router.ServeHTTP(rec, httptest.NewRequest("PUT", "/sessions/"+sess.ID+"/provider", strings.NewReader(body)))
+		if rec.Code != tc.want {
+			t.Fatalf("%s: %d %s", tc.effort, rec.Code, rec.Body)
+		}
+	}
+	fresh, _ := s.sessionManager.Get(sess.ID)
+	if effort := session.CurrentProviderTransition(fresh).TargetEffort; effort == nil || *effort != "high" || sessionReasoningEffort(fresh) != "low" {
+		t.Fatalf("target effort %v, session effort %q", effort, sessionReasoningEffort(fresh))
+	}
+}

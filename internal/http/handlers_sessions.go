@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/A2gent/brute/internal/config"
+	"github.com/A2gent/brute/internal/jobs"
 	"github.com/A2gent/brute/internal/logging"
 	"github.com/A2gent/brute/internal/session"
 	"github.com/A2gent/brute/internal/storage"
@@ -194,6 +195,7 @@ func (s *Server) sessionListItem(sess *session.Session) SessionListItem {
 		A2AInbound:         isInbound,
 		A2ASourceAgentID:   sourceAgentID,
 		A2ASourceAgentName: sourceAgentName,
+		Waiting:            s.sessionWaitingPayload(sess.ID, sess.Status),
 	}
 }
 
@@ -328,6 +330,10 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 			// Only loops may bind a session to a named queue; a raw metadata value would
 			// otherwise create a scope nobody declared and dodge the project limit.
 			if k == sessionQueueNameKey {
+				continue
+			}
+			// Only the loop run start may grant the resource-limit exemption.
+			if k == jobs.SessionIgnoreResourceLimitsKey {
 				continue
 			}
 			sess.Metadata[k] = value

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/A2gent/brute/internal/jobs"
 	"github.com/A2gent/brute/internal/session"
 	"github.com/A2gent/brute/internal/storage"
 )
@@ -32,9 +33,18 @@ func TestAdmissionBlockReason(t *testing.T) {
 		{"free project", sessionSlotInfo{projectID: "b"}, usage, "", false},
 		{"project full", sessionSlotInfo{projectID: "a"}, usage, "", true},
 		{"queue full", sessionSlotInfo{projectID: "b", queueName: "browser"}, usage, "", true},
+		{"named queue bypasses full project", sessionSlotInfo{projectID: "a", queueName: "browser"}, concurrencyUsage{Running: 2, Projects: map[string]int{"a": 2}}, "", false},
+		{"undeclared queue keeps project limit", sessionSlotInfo{projectID: "a", queueName: "removed"}, usage, "", true},
+		{"named queue respects global limit", sessionSlotInfo{projectID: "b", queueName: "browser"}, concurrencyUsage{Running: 3}, "", true},
+		{"named queue respects load limits", sessionSlotInfo{projectID: "b", queueName: "browser"}, concurrencyUsage{}, "CPU busy", true},
 		{"global full", sessionSlotInfo{projectID: "b"}, concurrencyUsage{Running: 3}, "", true},
 		{"resources busy", sessionSlotInfo{projectID: "b"}, usage, "CPU busy", true},
 		{"child bypasses everything", sessionSlotInfo{child: true, projectID: "a", queueName: "browser"}, concurrencyUsage{Running: 9}, "CPU busy", false},
+		{"ignored resource block on free project", sessionSlotInfo{projectID: "b", ignoreResourceLimits: true}, usage, "CPU busy", false},
+		{"ignored resource block on named queue", sessionSlotInfo{projectID: "b", queueName: "browser", ignoreResourceLimits: true}, concurrencyUsage{}, "CPU busy", false},
+		{"ignored resource block keeps global limit", sessionSlotInfo{projectID: "b", ignoreResourceLimits: true}, concurrencyUsage{Running: 3}, "CPU busy", true},
+		{"ignored resource block keeps project limit", sessionSlotInfo{projectID: "a", ignoreResourceLimits: true}, usage, "CPU busy", true},
+		{"ignored resource block keeps queue limit", sessionSlotInfo{projectID: "b", queueName: "browser", ignoreResourceLimits: true}, usage, "CPU busy", true},
 	}
 	for _, tc := range cases {
 		if got := admissionBlockReason(tc.info, cfg, tc.usage, tc.resource) != ""; got != tc.blocked {
@@ -381,5 +391,85 @@ func TestStopCancelsSlotWaitWithoutTakingSlot(t *testing.T) {
 	}
 	if usage := server.currentConcurrencyUsage(); usage.Running != 1 {
 		t.Fatalf("running = %d, want only the first session", usage.Running)
+	}
+}
+
+func setCPULoad(t *testing.T, server *Server, cpuPercent float64) {
+	t.Helper()
+	st := server.concurrencyState()
+	st.sampleMu.Lock()
+	defer st.sampleMu.Unlock()
+	st.sample = &resourceReading{CPUPercent: cpuPercent}
+}
+
+func TestIgnoreResourceLimitsLiftsOnlyTheResourceBlock(t *testing.T) {
+	cases := []struct {
+		name      string
+		ignore    bool
+		queueName string
+		admitted  bool
+	}{
+		{"project session without the option is held", false, "", false},
+		{"project session with the option starts", true, "", true},
+		{"named queue session without the option is held", false, "browser", false},
+		{"named queue session with the option starts", true, "browser", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server, manager, projectID := newNamedQueueProjectServer(t, nil)
+			setConcurrencyWithoutResume(t, server, concurrencyConfig{
+				MaxCPUPercent: 80,
+				Queues:        []sessionQueueConfig{{Name: "browser", Limit: 1}},
+			})
+			setCPULoad(t, server, 95)
+			sess := newProjectSession(t, manager, projectID, "")
+			if tc.queueName != "" {
+				setSessionQueueName(sess, tc.queueName)
+			}
+			if tc.ignore {
+				sess.Metadata[jobs.SessionIgnoreResourceLimitsKey] = true
+			}
+			if got := server.reserveSessionSlot(sess); got != tc.admitted {
+				t.Fatalf("admitted = %v, want %v", got, tc.admitted)
+			}
+		})
+	}
+}
+
+func TestIgnoreResourceLimitsKeepsSessionProjectAndQueueLimits(t *testing.T) {
+	cases := []struct {
+		name      string
+		cfg       func(projectID string) concurrencyConfig
+		queueName string
+	}{
+		{"global session limit", func(string) concurrencyConfig { return concurrencyConfig{MaxSessions: 1} }, ""},
+		{"project limit", func(projectID string) concurrencyConfig {
+			return concurrencyConfig{ProjectLimits: map[string]int{projectID: 1}}
+		}, ""},
+		{"named queue limit", func(string) concurrencyConfig {
+			return concurrencyConfig{Queues: []sessionQueueConfig{{Name: "browser", Limit: 1}}}
+		}, "browser"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server, manager, projectID := newNamedQueueProjectServer(t, nil)
+			cfg := tc.cfg(projectID)
+			setConcurrencyWithoutResume(t, server, cfg)
+			holder := newProjectSession(t, manager, projectID, "")
+			setSessionQueueName(holder, tc.queueName)
+			if !server.reserveSessionSlot(holder) {
+				t.Fatal("holder session was not admitted before the load")
+			}
+
+			cfg.MaxCPUPercent = 80
+			setConcurrencyWithoutResume(t, server, cfg)
+			setCPULoad(t, server, 95)
+			candidate := newProjectSession(t, manager, projectID, "")
+			setSessionQueueName(candidate, tc.queueName)
+			candidate.Metadata[jobs.SessionIgnoreResourceLimitsKey] = true
+			if server.reserveSessionSlot(candidate) {
+				t.Fatal("ignore_resource_limits admitted a session past a session, project or queue limit")
+			}
+		})
 	}
 }

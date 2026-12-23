@@ -20,7 +20,7 @@ const (
 	defaultExecutable      = "claude"
 	defaultMaxOutputBytes  = 4 * 1024 * 1024
 	defaultPermissionMode  = "acceptEdits"
-	claudeCodePromptPrefix = "You are running through Claude Code CLI. Use Claude Code's native tools directly when you need to inspect or modify files, then return the final answer to A2gent. Use the a2gent MCP tools when available for integrations and delegation (mcp__a2gent__delegate_to_agent). Include relevant context, file paths, and the expected deliverable in the task; the child does not inherit this conversation. Read its returned response before continuing. Do not print JSON tool calls for A2gent to execute."
+	claudeCodePromptPrefix = "You are running through Claude Code CLI. Use Claude Code's native tools directly when you need to inspect or modify files, then return the final answer to A2gent. Use the a2gent MCP tools when available for integrations and delegation (mcp__a2gent__delegate_to_agent). Include relevant context, file paths, and the expected deliverable in the task; the child does not inherit this conversation. Read its returned response before continuing. Do not print JSON tool calls for A2gent to execute. Other agents work on this machine: stop only processes you started, by PID, and never use killall or a pattern kill such as pkill -f."
 )
 
 // MCPBridgeHook builds the per-process MCP bridge configuration for a
@@ -62,6 +62,8 @@ type Options struct {
 	NodePath             string
 	ApprovalTimeout      time.Duration
 	TakeApprovalResponse func(requestID string) (ApprovalResolvePayload, bool)
+
+	sessionID string
 }
 
 // ApprovalResolvePayload carries user answers submitted via HTTP approval resolve.
@@ -198,7 +200,8 @@ func (c *Client) Chat(ctx context.Context, request *llm.ChatRequest) (*llm.ChatR
 	if c.options.MCPOnly && bridge.err != nil {
 		return nil, fmt.Errorf("prepare MCP-only invocation: %w", bridge.err)
 	}
-	args := c.buildArgs(request, model, prompt, bridge)
+	args, removeFiles := withPrivateArgs(withoutPositionalPrompt(c.buildArgs(request, model, prompt, bridge)))
+	defer removeFiles()
 
 	claudePath, err := findExecutable(c.options.Executable)
 	if err != nil {
@@ -209,6 +212,7 @@ func (c *Client) Chat(ctx context.Context, request *llm.ChatRequest) (*llm.ChatR
 	cmd.Dir = c.options.WorkDir
 	cmd.Env = c.commandEnv()
 	configureOwnedCommand(cmd)
+	cmd.Stdin = strings.NewReader(prompt)
 
 	var stdout limitedBuffer
 	var stderr limitedBuffer
@@ -224,6 +228,9 @@ func (c *Client) Chat(ctx context.Context, request *llm.ChatRequest) (*llm.ChatR
 	if err := cmd.Wait(); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
+		}
+		if killed := asKilled(err); killed != nil {
+			return nil, llm.UnsafeForRetry(killed)
 		}
 		return nil, llm.UnsafeForRetry(fmt.Errorf("Claude CLI failed: %s", normalizeClaudeCLIErrorMessage(cliErrorMessage(err, stdout.String(), stderr.String()))))
 	}
@@ -291,8 +298,12 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 		return c.chatViaSidecar(ctx, request, model, onEvent)
 	}
 
+	return c.streamWithKillRecovery(ctx, request, model, onEvent)
+}
+
+func (c *Client) streamTurn(ctx context.Context, request *llm.ChatRequest, model string, processor *streamProcessor) (*llm.ChatResponse, error) {
 	if c.persistentEnabled(request) {
-		if resp, err, handled := c.chatPersistent(ctx, request, model, onEvent); handled {
+		if resp, err, handled := c.chatPersistent(ctx, request, model, processor); handled {
 			return resp, err
 		}
 	}
@@ -304,7 +315,7 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 		return nil, fmt.Errorf("prepare MCP-only invocation: %w", bridge.err)
 	}
 	args := c.buildStreamArgs(request, model, prompt, bridge)
-	var stdinPayload []byte
+	stdinPayload := []byte(prompt)
 	if hasInlineImages(request) {
 		payload, err := buildStreamInput(request, prompt)
 		if err != nil {
@@ -312,7 +323,11 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 		}
 		stdinPayload = payload
 		args = withStdinPrompt(args)
+	} else {
+		args = withoutPositionalPrompt(args)
 	}
+	args, removeFiles := withPrivateArgs(args)
+	defer removeFiles()
 
 	claudePath, err := findExecutable(c.options.Executable)
 	if err != nil {
@@ -323,9 +338,7 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 	cmd.Dir = c.options.WorkDir
 	cmd.Env = c.commandEnv()
 	configureOwnedCommand(cmd)
-	if stdinPayload != nil {
-		cmd.Stdin = bytes.NewReader(stdinPayload)
-	}
+	cmd.Stdin = bytes.NewReader(stdinPayload)
 
 	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {
@@ -351,8 +364,6 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 		}
 		return llm.UnsafeForRetry(err)
 	}
-
-	processor := newStreamProcessor(onEvent)
 
 	scanner := bufio.NewScanner(stdoutPipe)
 	scanner.Buffer(make([]byte, 0, 64*1024), defaultMaxOutputBytes)
@@ -385,7 +396,14 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
-		return nil, unsafeAfterStart(fmt.Errorf("Claude CLI failed: %s", normalizeClaudeCLIErrorMessage(cliErrorMessage(err, stdout.String(), stderr.String()))))
+		killed := asKilled(err)
+		if killed == nil {
+			return nil, unsafeAfterStart(fmt.Errorf("Claude CLI failed: %s", normalizeClaudeCLIErrorMessage(cliErrorMessage(err, stdout.String(), stderr.String()))))
+		}
+		// A kill after the final result only hit the teardown: the turn is complete.
+		if !processor.sawResult {
+			return nil, unsafeAfterStart(killed)
+		}
 	}
 
 	finalContent := processor.finalContent()
@@ -403,7 +421,7 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 		return nil, unsafeAfterStart(fmt.Errorf("%s", normalizeClaudeCLIErrorMessage(msg)))
 	}
 
-	if err := processor.finalize(onEvent); err != nil {
+	if err := processor.finalize(); err != nil {
 		return nil, unsafeAfterStart(err)
 	}
 	logging.LogResponseWithContent(processor.usage.InputTokens, processor.usage.OutputTokens, 0, finalContent, nil)
@@ -529,7 +547,7 @@ func optionsCommandEnv(opts Options) []string {
 			env = append(env, key+"="+defaultMCPToolTimeoutMS)
 		}
 	}
-	return env
+	return llm.EnvWithSessionID(env, opts.sessionID)
 }
 
 func envHasKey(env []string, key string) bool {

@@ -310,6 +310,10 @@ func (s *Server) handleTelegramInboundMessage(
 			sess.Messages[last].Metadata = userMessageMetadata
 		}
 	}
+	sess.SetStatus(session.StatusRunning)
+	if err := s.sessionManager.Save(sess); err != nil {
+		return nil, fmt.Errorf("failed to save Telegram session: %w", err)
+	}
 	llmUserMessage := telegramAgentPromptContext(userMessage, userMessageMetadata)
 
 	providerType := s.resolveSessionProviderType(sess)

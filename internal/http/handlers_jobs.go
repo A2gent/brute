@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/A2gent/brute/internal/jobs"
 	"github.com/A2gent/brute/internal/logging"
+	"github.com/A2gent/brute/internal/session"
 	"github.com/A2gent/brute/internal/storage"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -413,6 +414,7 @@ func (s *Server) handleListJobSessions(w http.ResponseWriter, r *http.Request) {
 			TaskProgress:       sess.TaskProgress,
 			CreatedAt:          sess.CreatedAt,
 			UpdatedAt:          sess.UpdatedAt,
+			Waiting:            s.sessionWaitingPayload(sess.ID, session.Status(sess.Status)),
 		}
 	}
 
@@ -465,6 +467,7 @@ func (s *Server) jobToResponse(job *storage.RecurringJob) JobResponse {
 			WebhookURL:           job.WebhookURL,
 			WebhookSigningSecret: job.WebhookSigningSecret,
 		},
+		IgnoreResourceLimits: job.IgnoreResourceLimits,
 	}
 }
 

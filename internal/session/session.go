@@ -243,9 +243,15 @@ func (s *Session) GetLastMessage() *Message {
 	return &s.Messages[len(s.Messages)-1]
 }
 
+const IgnoreResourceLimitsKey = "ignore_resource_limits"
+
 // SetStatus updates the session status
 func (s *Session) SetStatus(status Status) {
 	s.Status = status
+	// Leaving the queue ends the first-run resource exemption, so later chat turns obey limits.
+	if status != StatusQueued {
+		delete(s.Metadata, IgnoreResourceLimitsKey)
+	}
 	s.UpdatedAt = time.Now()
 }
 

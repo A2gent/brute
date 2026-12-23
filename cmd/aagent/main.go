@@ -102,6 +102,7 @@ Starts both the HTTP API server and the TUI interface simultaneously.`,
 
 	registerTestProvidersCmd(rootCmd)
 	registerMCPStdioBridgeCmd(rootCmd)
+	registerSlotCmd(rootCmd)
 
 	if err := rootCmd.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -118,6 +119,7 @@ Starts both the HTTP API server and the TUI interface simultaneously.`,
 func runAgentWithServer(cmd *cobra.Command, args []string) error {
 	// Load .env files from common locations (ignore errors if not found)
 	loadDotEnv()
+	llm.UnsetSessionMarks()
 
 	// Load configuration
 	cfg, err := config.Load()
@@ -307,6 +309,7 @@ func waitForServerShutdown(done <-chan struct{}) {
 
 func runServer(cmd *cobra.Command, args []string) error {
 	loadDotEnv()
+	llm.UnsetSessionMarks()
 
 	// Load configuration
 	cfg, err := config.Load()

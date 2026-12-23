@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 
@@ -93,6 +94,7 @@ func (c *Client) ChatStream(ctx context.Context, request *llm.ChatRequest, onEve
 
 	cmd := exec.CommandContext(ctx, kimiPath, args...)
 	cmd.Dir = c.options.WorkDir
+	cmd.Env = llm.EnvWithSessionID(os.Environ(), llm.SessionIDFromContext(ctx))
 
 	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {

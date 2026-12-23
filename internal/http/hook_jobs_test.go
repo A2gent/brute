@@ -166,6 +166,50 @@ func TestUpdateScheduleLoopToWebhookClearsCron(t *testing.T) {
 	}
 }
 
+func TestUpdateWebhookToScheduleLoopKeepsTaskAndAgent(t *testing.T) {
+	llmStub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Stream bool `json:"stream"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.Stream {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"0 * * * *\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"0 * * * *"},"finish_reason":"stop"}]}`))
+	}))
+	defer llmStub.Close()
+	t.Setenv("A2GENT_PARENT_PROXY_URL", llmStub.URL+"/v1")
+	t.Setenv("A2GENT_PARENT_PROXY_KEY", "")
+	server, store := newBruteHTTPProxyTestServer(t)
+	now := time.Now()
+	job := &storage.RecurringJob{ID: "hook-1", Name: "x", TaskPrompt: "fix it", TaskPromptSource: "text", Enabled: true,
+		UnifiedAgentID: "reviewer", TriggerType: jobTriggerWebhook, TriggerSource: "github", CreatedAt: now, UpdatedAt: now}
+	if err := store.SaveJob(job); err != nil {
+		t.Fatal(err)
+	}
+	update := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		server.router.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/jobs/hook-1", strings.NewReader(body)))
+		return rec
+	}
+	if rec := update(`{"trigger_type":"schedule"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("conversion without a schedule status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := update(`{"trigger_type":"schedule","schedule_text":"every hour"}`); rec.Code != http.StatusOK {
+		t.Fatalf("conversion status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	got, err := store.GetJob("hook-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TriggerType != jobTriggerSchedule || got.ScheduleCron != "0 * * * *" || got.NextRunAt == nil || got.TaskPrompt != "fix it" || got.UnifiedAgentID != "reviewer" {
+		t.Fatalf("hook was not converted to a loop: %+v", got)
+	}
+}
+
 func TestRegisterJobCircleCIWebhook(t *testing.T) {
 	var created map[string]any
 	circle := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

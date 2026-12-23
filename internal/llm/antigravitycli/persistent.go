@@ -97,7 +97,7 @@ func reservePersistentSlot(max int) bool {
 	return true
 }
 
-func (c *Client) persistentFingerprint(model string) [32]byte {
+func (c *Client) persistentFingerprint(ctx context.Context, model string) [32]byte {
 	data, _ := json.Marshal(struct {
 		Executable       string
 		WorkDir          string
@@ -106,6 +106,7 @@ func (c *Client) persistentFingerprint(model string) [32]byte {
 		Bridge           bool
 		BridgeGeneration string
 		Identity         string
+		SessionID        string
 	}{
 		Executable:       c.options.Executable,
 		WorkDir:          c.options.WorkDir,
@@ -114,6 +115,7 @@ func (c *Client) persistentFingerprint(model string) [32]byte {
 		Bridge:           c.options.MCPBridge != nil,
 		BridgeGeneration: c.options.MCPBridgeGeneration,
 		Identity:         c.options.Identity,
+		SessionID:        llm.SessionIDFromContext(ctx),
 	})
 	return sha256.Sum256(data)
 }
@@ -198,9 +200,7 @@ func (c *Client) startPersistent(ctx context.Context, req *llm.ChatRequest, mode
 
 	cmd := exec.Command(agyPath, c.buildPersistentArgs(model, resumeID)...)
 	cmd.Dir = c.options.WorkDir
-	if len(bridge.env) > 0 {
-		cmd.Env = append(os.Environ(), bridge.env...)
-	}
+	cmd.Env = llm.EnvWithSessionID(append(os.Environ(), bridge.env...), llm.SessionIDFromContext(ctx))
 	configurePersistentCommand(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -271,7 +271,7 @@ func (c *Client) chatPersistent(ctx context.Context, req *llm.ChatRequest, model
 		return nil, err, true
 	}
 	key := persistentKey(c.options, req.SessionID)
-	fingerprint := c.persistentFingerprint(model)
+	fingerprint := c.persistentFingerprint(ctx, model)
 	wantCursor := cursorToken(req.ProviderSessionCursor)
 
 	persistentPool.Lock()

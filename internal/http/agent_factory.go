@@ -46,6 +46,12 @@ func (s *Server) newAgentFromConfig(cfg agent.Config, client llm.Client, manager
 	cfg.ResolveTransitionTarget = s.resolveTransitionTarget
 	cfg.PrepareContext = s.withIntegrationScope
 	cfg.HasNativeTools = func(provider string) bool { return s != nil && s.config.IsAntigravityRef(provider) }
+	cfg.DefaultReasoningEffort = func(provider string) string {
+		if s == nil || s.config == nil {
+			return ""
+		}
+		return strings.TrimSpace(s.config.Providers[provider].ReasoningEffort)
+	}
 	cfg.CompressToolResults = s.toolResultCompressionEnabled()
 	cfg.RelevanceGate = s.relevanceGate()
 	if s != nil && s.config != nil {

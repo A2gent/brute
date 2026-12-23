@@ -59,7 +59,7 @@ func TestCreateSerialSessionCanStartPaused(t *testing.T) {
 	if fresh.Status != session.StatusQueued || !sessionIsQueuePaused(fresh) {
 		t.Fatalf("status = %s paused = %v, want queued and paused", fresh.Status, sessionIsQueuePaused(fresh))
 	}
-	candidates, err := server.serialQueueCandidates(serialQueueScopeForSession(fresh))
+	candidates, err := queuedCandidates(server, serialQueueScopeForSession(fresh))
 	if err != nil {
 		t.Fatalf("list queue candidates: %v", err)
 	}

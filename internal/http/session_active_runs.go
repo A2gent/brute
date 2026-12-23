@@ -71,26 +71,33 @@ func (s *Server) waitForSessionRunsToEnd(ctx context.Context, sessionID string, 
 }
 
 func (s *Server) unregisterActiveSessionRun(sessionID, runID string) {
+	var activity sessionActivityResult
 	s.activeRunsMu.Lock()
-	defer s.activeRunsMu.Unlock()
-
 	runs, ok := s.activeRuns[sessionID]
 	if !ok {
+		s.activeRunsMu.Unlock()
 		return
 	}
 	delete(runs, runID)
-	if len(runs) == 0 {
+	ended := len(runs) == 0
+	if ended {
 		delete(s.activeRuns, sessionID)
+		activity = s.activity().drop(sessionID)
+	}
+	s.activeRunsMu.Unlock()
+	if ended {
 		// The last run ended on its own (cancel removes the entry first, so a user
 		// stop never lands here): deliver anything the user queued meanwhile.
 		go s.drainSessionPendingMessages(sessionID)
 		go s.notifySessionSlotFreed()
+		s.applyActivityCatalog(activity)
 	}
 }
 
 func (s *Server) cancelActiveSessionRuns(sessionID string) int {
 	s.delegationJobs.cancelParent(sessionID)
 	waiters := s.cancelSessionSlotWaiters(sessionID)
+	var activity sessionActivityResult
 	s.activeRunsMu.Lock()
 	runs, ok := s.activeRuns[sessionID]
 	if !ok || len(runs) == 0 {
@@ -102,12 +109,14 @@ func (s *Server) cancelActiveSessionRuns(sessionID string) int {
 		cancels = append(cancels, cancel)
 	}
 	delete(s.activeRuns, sessionID)
+	activity = s.activity().drop(sessionID)
 	s.activeRunsMu.Unlock()
 
 	for _, cancel := range cancels {
 		cancel()
 	}
 	go s.notifySessionSlotFreed()
+	s.applyActivityCatalog(activity)
 	return len(cancels) + waiters
 }
 

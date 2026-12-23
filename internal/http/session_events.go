@@ -120,6 +120,7 @@ func (s *Server) publishSessionEvent(sessionID string, event ChatStreamEvent) {
 		sub.enqueue(event)
 	}
 	s.sessionEventsMu.Unlock()
+	s.feedSessionActivity(sessionID, event)
 	if toolCallsChanged && s.sessionManager != nil {
 		s.scheduleCatalogUpdate(session.Change{Kind: session.ChangeUpdated, ID: sessionID})
 	}

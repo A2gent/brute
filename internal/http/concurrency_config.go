@@ -93,6 +93,11 @@ func (c concurrencyConfig) queueLimit(name string) (int, bool) {
 	return 0, false
 }
 
+func (c concurrencyConfig) usesNamedQueue(info sessionSlotInfo) bool {
+	_, declared := c.queueLimit(info.queueName)
+	return declared
+}
+
 func (c concurrencyConfig) queueNames() []string {
 	names := make([]string, 0, len(c.Queues))
 	for _, queue := range c.Queues {

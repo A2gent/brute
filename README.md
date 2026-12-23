@@ -161,6 +161,8 @@ To display Cursor usage in Caesar, Brute calls Cursor's `GetCurrentPeriodUsage` 
 - [3D model generation with Meshy and Tripo3D](docs/3d-model-generation.md)
 - [Video generation with MiniMax](docs/video-generation.md)
 - [Cloud sync of prompts, agents and skills](docs/cloud-sync.md)
+- [Heavy command slots and load thresholds](docs/heavy-slots.md)
+- [Waiting sessions: free slots while tools run](docs/waiting-sessions.md)
 
 ### 3.7 Reliability and Performance
 

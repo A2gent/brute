@@ -67,13 +67,16 @@ type Server struct {
 	sessionEventSubs         map[string]map[chan ChatStreamEvent]*sessionEventSubscription
 	liveTurnEvents           map[string][]*bufferedStreamEvent // guarded by sessionEventsMu
 	liveToolCalls            map[string]*liveToolCallCount     // guarded by sessionEventsMu
+	sessionActivityOnce      sync.Once
+	sessionActivity          *sessionActivityTracker
 	sessionCatalogMu         sync.Mutex
 	sessionCatalog           *sessionCatalogHub
 	catalogUpdateMu          sync.Mutex
 	catalogUpdates           map[string]*catalogUpdateState // session_updated throttle windows; guarded by catalogUpdateMu
+	agentHookRuns            sync.Map                       // IDs of sessions seen running; their next settled status is a hook event
 	serialQueueMu            sync.Mutex
-	serialQueueWorkers       map[string]int      // scope -> live worker count; guarded by serialQueueMu
-	serialQueueClaimed       map[string]struct{} // session IDs picked by a worker but not yet finished; guarded by serialQueueMu
+	serialQueueWorkers       map[string]int    // scope -> live worker count; guarded by serialQueueMu
+	serialQueueClaimed       map[string]string // session ID -> scope picked by a worker but not yet finished; guarded by serialQueueMu
 	concurrencyOnce          sync.Once
 	concurrency              *concurrencyRuntime
 	sessionTreeMu            sync.RWMutex   // serializes child creation with archiving a session subtree
@@ -176,6 +179,8 @@ func NewServer(
 		writeTaskSource:        os.WriteFile,
 		removeTaskSource:       os.Remove,
 	}
+	s.sessionActivity = newSessionActivityTracker(sessionActivityParkDelay)
+	s.sessionActivity.onResult = s.applyActivityResult
 	if cfg != nil {
 		s.usageHistory = newProviderUsageHistory(cfg.DataPath)
 	}

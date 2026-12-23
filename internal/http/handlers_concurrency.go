@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/A2gent/brute/internal/heavyslot"
 	"github.com/A2gent/brute/internal/logging"
 	"github.com/A2gent/brute/internal/session"
 )
@@ -14,18 +15,23 @@ type concurrencyResponse struct {
 	Queued        int               `json:"queued"`
 	Resources     resourceReading   `json:"resources"`
 	BlockedReason string            `json:"blocked_reason,omitempty"`
+	HeavySlots    *heavyslot.Usage  `json:"heavy_slots,omitempty"`
 }
 
 func (s *Server) concurrencyStatus() concurrencyResponse {
 	cfg := s.loadConcurrencyConfig()
 	reading := s.currentResourceReading()
-	return concurrencyResponse{
+	response := concurrencyResponse{
 		Config:        cfg,
 		Usage:         s.currentConcurrencyUsage(),
 		Queued:        s.countAutoQueuedSessions(),
 		Resources:     reading,
 		BlockedReason: resourceBlockReasonFor(cfg, reading),
 	}
+	if usage, ok := heavyslot.CurrentUsage(); ok {
+		response.HeavySlots = &usage
+	}
+	return response
 }
 
 func (s *Server) countAutoQueuedSessions() int {

@@ -7,6 +7,20 @@ import (
 	"github.com/A2gent/brute/internal/storage"
 )
 
+func TestApplyRunConfigToSessionIgnoreResourceLimits(t *testing.T) {
+	on := session.New("build")
+	ApplyRunConfigToSession(on, &storage.RecurringJob{IgnoreResourceLimits: true})
+	if on.Metadata[SessionIgnoreResourceLimitsKey] != true {
+		t.Fatalf("%s = %#v, want true", SessionIgnoreResourceLimitsKey, on.Metadata[SessionIgnoreResourceLimitsKey])
+	}
+
+	off := session.New("build")
+	ApplyRunConfigToSession(off, &storage.RecurringJob{})
+	if _, ok := off.Metadata[SessionIgnoreResourceLimitsKey]; ok {
+		t.Fatalf("%s set for a job without the option", SessionIgnoreResourceLimitsKey)
+	}
+}
+
 func TestApplyRunConfigToSessionAgent(t *testing.T) {
 	sess := session.New("build")
 	job := &storage.RecurringJob{

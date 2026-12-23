@@ -9,6 +9,9 @@ import (
 
 const RunTargetAgent = "agent"
 
+// SessionIgnoreResourceLimitsKey lets a loop's first run start past CPU/RAM/GPU limits; leaving the queue drops it.
+const SessionIgnoreResourceLimitsKey = session.IgnoreResourceLimitsKey
+
 func NormalizeRunTarget(string) string {
 	return RunTargetAgent
 }
@@ -44,5 +47,8 @@ func ApplyRunConfigToSession(sess *session.Session, job *storage.RecurringJob) {
 	}
 	if dockerID := strings.TrimSpace(job.DockerAgentID); dockerID != "" {
 		sess.Metadata["docker_agent_id"] = dockerID
+	}
+	if job.IgnoreResourceLimits {
+		sess.Metadata[SessionIgnoreResourceLimitsKey] = true
 	}
 }

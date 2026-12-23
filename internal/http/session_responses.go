@@ -131,6 +131,7 @@ func (s *Server) sessionToResponse(sess *session.Session) SessionResponse {
 		A2ATargetAgentName:     targetAgentName,
 		Worktree:               worktree,
 		MainFolder:             mainFolder,
+		Waiting:                s.sessionWaitingPayload(sess.ID, sess.Status),
 	}
 }
 

@@ -98,6 +98,42 @@ func TestProviderTransitionModes(t *testing.T) {
 		})
 	}
 }
+func TestProviderTransitionReasoningEffort(t *testing.T) {
+	high, reset := "high", ""
+	for _, tc := range []struct {
+		name                  string
+		target                *string
+		wantRequest, wantMeta string
+	}{
+		{"explicit", &high, "high", "high"},
+		{"omitted keeps session effort", nil, "low", "low"},
+		{"empty resets to provider default", &reset, "medium", ""},
+	} {
+		for _, mode := range []string{"switch_auto", "linked_session"} {
+			t.Run(tc.name+"/"+mode, func(t *testing.T) {
+				target := &MockLLM{Response: &llm.ChatResponse{Content: "answer"}}
+				a, sess, sm := transitionAgent(t, mode, target)
+				a.config.DefaultReasoningEffort = func(string) string { return "medium" }
+				sess.Metadata["reasoning_effort"] = "low"
+				tr := session.CurrentProviderTransition(sess)
+				tr.TargetEffort = tc.target
+				session.PutProviderTransition(sess, tr)
+				_, _, err := a.Run(context.Background(), sess, "")
+				result := sess
+				if mode == "linked_session" {
+					if result, err = sm.Get(session.CurrentProviderTransition(sess).LinkedSessionID); err != nil {
+						t.Fatal(err)
+					}
+				} else if err != nil || target.CapturedRequests[0].ReasoningEffort != tc.wantRequest {
+					t.Fatalf("request effort %q: %v", target.CapturedRequests[0].ReasoningEffort, err)
+				}
+				if got, _ := result.Metadata["reasoning_effort"].(string); got != tc.wantMeta {
+					t.Fatalf("metadata effort %q", got)
+				}
+			})
+		}
+	}
+}
 func TestProviderTransitionRollbackAndRestart(t *testing.T) {
 	for _, empty := range []bool{false, true} {
 		t.Run(map[bool]string{false: "error", true: "empty"}[empty], func(t *testing.T) {

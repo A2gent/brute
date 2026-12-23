@@ -125,7 +125,13 @@ type SessionResponse struct {
 	RunModeDecision    *session.RunModeDecision `json:"run_mode_decision,omitempty"`
 	Worktree           *SessionWorktreePayload  `json:"worktree,omitempty"`
 	// MainFolder: the project uses worktrees, but this session works in the main project folder.
-	MainFolder bool `json:"main_folder,omitempty"`
+	MainFolder bool                   `json:"main_folder,omitempty"`
+	Waiting    *SessionWaitingPayload `json:"waiting,omitempty"`
+}
+
+type SessionWaitingPayload struct {
+	Tool  string `json:"tool"`
+	Since string `json:"since"`
 }
 
 type ProviderFailurePayload struct {
@@ -412,6 +418,7 @@ type SessionListItem struct {
 	RunModeDecision *session.RunModeDecision `json:"run_mode_decision,omitempty"`
 	Worktree        *SessionWorktreePayload  `json:"worktree,omitempty"`
 	MainFolder      bool                     `json:"main_folder,omitempty"`
+	Waiting         *SessionWaitingPayload   `json:"waiting,omitempty"`
 }
 
 // SubAgentRequest represents a request to create or update a sub-agent.
@@ -474,6 +481,8 @@ type CreateJobRequest struct {
 	GateParams         string `json:"gate_params,omitempty"`
 	GateQuestion       string `json:"gate_question,omitempty"`
 	Enabled            bool   `json:"enabled"`
+
+	IgnoreResourceLimits bool `json:"ignore_resource_limits,omitempty"`
 	JobTriggerFields
 }
 
@@ -499,6 +508,8 @@ type UpdateJobRequest struct {
 	GateParams         *string `json:"gate_params,omitempty"`
 	GateQuestion       *string `json:"gate_question,omitempty"`
 	Enabled            *bool   `json:"enabled,omitempty"`
+
+	IgnoreResourceLimits *bool `json:"ignore_resource_limits,omitempty"`
 	JobTriggerUpdateFields
 }
 
@@ -532,6 +543,8 @@ type JobResponse struct {
 	QuotaWaitProvider  string     `json:"quota_wait_provider,omitempty"`
 	CreatedAt          time.Time  `json:"created_at"`
 	UpdatedAt          time.Time  `json:"updated_at"`
+
+	IgnoreResourceLimits bool `json:"ignore_resource_limits"`
 	JobConfigStatus
 	JobTriggerFields
 	JobWebhookFields

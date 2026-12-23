@@ -1,6 +1,10 @@
 package claudecli
 
-import "context"
+import (
+	"context"
+
+	"github.com/A2gent/brute/internal/llm"
+)
 
 type mcpOnlyContextKey struct{}
 
@@ -11,11 +15,12 @@ func WithMCPOnly(ctx context.Context, workDir string) context.Context {
 }
 
 func (c *Client) forInvocation(ctx context.Context) *Client {
+	opts := c.options
+	opts.sessionID = llm.SessionIDFromContext(ctx)
 	if workDir, ok := ctx.Value(mcpOnlyContextKey{}).(string); ok {
-		opts := c.options
 		opts.MCPOnly = true
 		opts.WorkDir = workDir
 		return NewClientWithOptions(c.model, opts)
 	}
-	return c
+	return &Client{model: c.model, options: opts}
 }

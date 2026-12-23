@@ -13,7 +13,7 @@ const recurringJobSelectColumns = `
 	id, project_id, name, schedule_human, schedule_cron, task_prompt, task_prompt_source, task_prompt_file,
 	run_target,
 	launch_agent_id, launch_agent_name, launch_agent_runtime, unified_agent_id, docker_agent_id,
-	llm_provider, llm_model, queue_serial, queue_name, gate_tool, gate_params, gate_question,
+	llm_provider, llm_model, queue_serial, queue_name, ignore_resource_limits, gate_tool, gate_params, gate_question,
 	trigger_type, trigger_source, trigger_events, trigger_branches, trigger_condition, trigger_repository, webhook_endpoint_id, webhook_url, webhook_signing_secret,
 	enabled, last_run_at, next_run_at, quota_wait_until, quota_wait_provider, created_at, updated_at
 `
@@ -24,13 +24,13 @@ func scanRecurringJob(
 	var job RecurringJob
 	var projectID sql.NullString
 	var lastRunAt, nextRunAt, quotaWaitUntil sql.NullTime
-	var enabled, queueSerial int
+	var enabled, queueSerial, ignoreResourceLimits int
 
 	err := scan(
 		&job.ID, &projectID, &job.Name, &job.ScheduleHuman, &job.ScheduleCron, &job.TaskPrompt, &job.TaskPromptSource, &job.TaskPromptFile,
 		&job.RunTarget,
 		&job.LaunchAgentID, &job.LaunchAgentName, &job.LaunchAgentRun, &job.UnifiedAgentID, &job.DockerAgentID,
-		&job.LLMProvider, &job.LLMModel, &queueSerial, &job.QueueName, &job.GateTool, &job.GateParams, &job.GateQuestion,
+		&job.LLMProvider, &job.LLMModel, &queueSerial, &job.QueueName, &ignoreResourceLimits, &job.GateTool, &job.GateParams, &job.GateQuestion,
 		&job.TriggerType, &job.TriggerSource, &job.TriggerEvents, &job.TriggerBranches, &job.TriggerCondition, &job.TriggerRepository, &job.WebhookEndpointID, &job.WebhookURL, &job.WebhookSigningSecret,
 		&enabled, &lastRunAt, &nextRunAt, &quotaWaitUntil, &job.QuotaWaitProvider, &job.CreatedAt, &job.UpdatedAt,
 	)
@@ -40,6 +40,7 @@ func scanRecurringJob(
 
 	job.Enabled = enabled == 1
 	job.QueueSerial = queueSerial == 1
+	job.IgnoreResourceLimits = ignoreResourceLimits == 1
 	setNullableString(&job.ProjectID, projectID)
 	if lastRunAt.Valid {
 		job.LastRunAt = &lastRunAt.Time
@@ -57,7 +58,7 @@ func scanRecurringJob(
 func (s *SQLiteStore) SaveJob(job *RecurringJob) error {
 	_, err := s.db.Exec(`
 		INSERT INTO recurring_jobs (`+recurringJobSelectColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			project_id = excluded.project_id,
 			name = excluded.name,
@@ -76,6 +77,7 @@ func (s *SQLiteStore) SaveJob(job *RecurringJob) error {
 			llm_model = excluded.llm_model,
 			queue_serial = excluded.queue_serial,
 			queue_name = excluded.queue_name,
+			ignore_resource_limits = excluded.ignore_resource_limits,
 			gate_tool = excluded.gate_tool,
 			gate_params = excluded.gate_params,
 			gate_question = excluded.gate_question,
@@ -97,7 +99,7 @@ func (s *SQLiteStore) SaveJob(job *RecurringJob) error {
 	`, job.ID, nullableString(job.ProjectID), job.Name, job.ScheduleHuman, job.ScheduleCron, job.TaskPrompt, job.TaskPromptSource, job.TaskPromptFile,
 		job.RunTarget,
 		job.LaunchAgentID, job.LaunchAgentName, job.LaunchAgentRun, job.UnifiedAgentID, job.DockerAgentID,
-		job.LLMProvider, job.LLMModel, job.QueueSerial, job.QueueName, job.GateTool, job.GateParams, job.GateQuestion,
+		job.LLMProvider, job.LLMModel, job.QueueSerial, job.QueueName, job.IgnoreResourceLimits, job.GateTool, job.GateParams, job.GateQuestion,
 		normalizeTriggerType(job.TriggerType), job.TriggerSource, job.TriggerEvents, job.TriggerBranches, job.TriggerCondition, job.TriggerRepository, job.WebhookEndpointID, job.WebhookURL, job.WebhookSigningSecret,
 		job.Enabled, job.LastRunAt, job.NextRunAt, job.QuotaWaitUntil, job.QuotaWaitProvider, job.CreatedAt, job.UpdatedAt)
 	if err != nil {

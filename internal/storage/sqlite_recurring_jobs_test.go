@@ -407,3 +407,62 @@ func TestJobQueueNamePersistenceAndDetach(t *testing.T) {
 		t.Fatalf("unbound loop queue = %q, want empty", storedUnbound.QueueName)
 	}
 }
+
+func TestJobIgnoreResourceLimitsRoundTrip(t *testing.T) {
+	store, err := NewSQLiteStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewSQLiteStore: %v", err)
+	}
+	defer store.Close()
+
+	now := time.Now().UTC()
+	job := &RecurringJob{ID: "job-ignore-limits", Name: "Cleanup", ScheduleHuman: "hourly", ScheduleCron: "0 * * * *",
+		TaskPrompt: "clean", QueueSerial: true, Enabled: true, CreatedAt: now, UpdatedAt: now}
+	if err := store.SaveJob(job); err != nil {
+		t.Fatalf("SaveJob default: %v", err)
+	}
+	stored, err := store.GetJob(job.ID)
+	if err != nil {
+		t.Fatalf("GetJob default: %v", err)
+	}
+	if stored.IgnoreResourceLimits {
+		t.Fatal("new job defaulted IgnoreResourceLimits to true")
+	}
+
+	job.IgnoreResourceLimits = true
+	if err := store.SaveJob(job); err != nil {
+		t.Fatalf("SaveJob opted in: %v", err)
+	}
+	stored, err = store.GetJob(job.ID)
+	if err != nil {
+		t.Fatalf("GetJob opted in: %v", err)
+	}
+	if !stored.IgnoreResourceLimits {
+		t.Fatal("IgnoreResourceLimits lost on round trip")
+	}
+	listed, err := store.ListJobs()
+	if err != nil {
+		t.Fatalf("ListJobs: %v", err)
+	}
+	listedOK := false
+	for _, candidate := range listed {
+		if candidate.ID == job.ID {
+			listedOK = candidate.IgnoreResourceLimits
+		}
+	}
+	if !listedOK {
+		t.Fatal("ListJobs lost IgnoreResourceLimits")
+	}
+
+	job.IgnoreResourceLimits = false
+	if err := store.SaveJob(job); err != nil {
+		t.Fatalf("SaveJob cleared: %v", err)
+	}
+	stored, err = store.GetJob(job.ID)
+	if err != nil {
+		t.Fatalf("GetJob cleared: %v", err)
+	}
+	if stored.IgnoreResourceLimits {
+		t.Fatal("clearing IgnoreResourceLimits did not persist")
+	}
+}

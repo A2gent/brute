@@ -58,7 +58,7 @@ func TestStreamUsageKeepsLatestContextSeparateFromBilledTotals(t *testing.T) {
 			if err := p.handleEnvelope(cliStreamEnvelope{Type: "result", NumTurns: 2, Usage: json.RawMessage(`{"input_tokens":30,"cache_read_input_tokens":1000,"cache_creation_input_tokens":1200,"output_tokens":70}`)}); err != nil {
 				t.Fatal(err)
 			}
-			if err := p.finalize(p.onEvent); err != nil {
+			if err := p.finalize(); err != nil {
 				t.Fatal(err)
 			}
 			want := llm.TokenUsage{InputTokens: 2230, CachedInputTokens: 1000, OutputTokens: 70, ContextTokens: 1210}

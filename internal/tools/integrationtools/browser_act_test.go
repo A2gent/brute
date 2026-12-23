@@ -19,6 +19,7 @@ type fakeDecision struct {
 	Operation  string
 	Target     string
 	Confidence float64
+	Risk       float64
 }
 
 type fakeJevRequest struct {
@@ -55,6 +56,10 @@ func fakeJev(t *testing.T, script []fakeDecision) *jev.Client {
 		wanted := strings.ToLower(decision.Operation) + "_target"
 		for name, question := range request.Questions {
 			if name == "operation" {
+				continue
+			}
+			if question.Type == "noul" {
+				answers[name] = map[string]any{"type": "noul", "noul": decision.Risk}
 				continue
 			}
 			if name == wanted {

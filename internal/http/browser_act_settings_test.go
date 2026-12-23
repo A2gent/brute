@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/A2gent/brute/internal/config"
+	"github.com/A2gent/brute/internal/tools/integrationtools"
 )
 
 func browserActSettingsRequest(t *testing.T, server *Server, method, body string) (*httptest.ResponseRecorder, browserActSettingsResponse) {
@@ -109,5 +110,26 @@ func TestBrowserActSettingsRejectsInvalidBody(t *testing.T) {
 	}
 	if server.config.Tools.BrowserActEnabled {
 		t.Fatal("invalid requests must not change the flag")
+	}
+}
+
+func TestBrowserActGoalAuthorizesDefaultsOffAndPersistsAlone(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	t.Setenv("AAGENT_CONFIG_PATH", configPath)
+	server, _ := newClassifyRegistrationTestServer(t, config.Provider{}, nil)
+	server.config.Tools.BrowserActEnabled = true
+	if server.browserActRiskPolicy() != integrationtools.ActRiskPolicyWaitForApproval {
+		t.Fatal("the default policy must wait for approval")
+	}
+	rec, got := browserActSettingsRequest(t, server, http.MethodPut, `{"goal_authorizes":true}`)
+	if rec.Code != http.StatusOK || !got.GoalAuthorizes || !got.Enabled {
+		t.Fatalf("status = %d, got %+v", rec.Code, got)
+	}
+	if server.browserActRiskPolicy() != integrationtools.ActRiskPolicyGoalAuthorizes {
+		t.Fatal("the policy must apply without a restart")
+	}
+	data, err := os.ReadFile(configPath)
+	if err != nil || !strings.Contains(string(data), `"browser_act_goal_authorizes": true`) {
+		t.Fatalf("policy not persisted: err=%v data=%s", err, data)
 	}
 }

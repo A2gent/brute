@@ -57,6 +57,9 @@ type BrowserActTool struct {
 	client    *jev.Client
 	text      actTextGenerator
 	openProxy func(ctx context.Context) (actBrowser, func(), error)
+
+	riskPolicy func() string
+	approve    ActApprover
 }
 
 func NewBrowserActTool(chrome *BrowserChromeTool, client *jev.Client) *BrowserActTool {
@@ -79,7 +82,10 @@ call both in one turn.
 DO NOT use for reading or judging page content (use browser_chrome get_text), picking an item by meaning
 ("the project about X"), single clicks, screenshots, or anything needing login/password fields.
 
-Returns status done | blocked | low_confidence | needs_text | max_steps | error plus a compact step trace.
+Returns status done | blocked | low_confidence | needs_text | needs_approval | denied | max_steps | error plus a
+compact step trace. Clicks that send, share, pay or delete run only if the goal itself asks for that, so say it in
+the goal ("send the message"). On needs_approval ask the user; never repeat the pending action with browser_chrome
+unless they agree. On denied do not do it at all.
 On any non-done status the element table and page text are returned; continue with browser_chrome from the
 current page (do not navigate again). "done" is a claim, not verification: check it with get_text if it matters.
 
@@ -122,6 +128,8 @@ type actParams struct {
 	MaxSteps  int               `json:"max_steps"`
 	TimeoutMS int               `json:"timeout_ms"`
 	Values    map[string]string `json:"values"`
+
+	suspend func() func()
 }
 
 type actStep struct {
@@ -141,6 +149,7 @@ type actRun struct {
 	Note     string
 	Snapshot *actSnapshot
 	Space    actSpace
+	Pending  *ActPendingAction
 }
 
 func (t *BrowserActTool) Execute(ctx context.Context, raw json.RawMessage) (*tools.Result, error) {
@@ -162,7 +171,8 @@ func (t *BrowserActTool) Execute(ctx context.Context, raw json.RawMessage) (*too
 		timeout = min(time.Duration(params.TimeoutMS)*time.Millisecond, actMaxTimeout)
 	}
 
-	loopCtx, cancel := context.WithTimeout(ctx, timeout)
+	loopCtx, suspend, cancel := actBudget(ctx, timeout)
+	params.suspend = suspend
 	defer cancel()
 
 	browser, release, err := t.open(loopCtx, params.URL)
@@ -172,11 +182,11 @@ func (t *BrowserActTool) Execute(ctx context.Context, raw json.RawMessage) (*too
 	defer release()
 
 	run := t.run(loopCtx, browser, params)
-	return &tools.Result{
-		Success:  run.Status != "error",
-		Output:   formatActRun(run, params),
-		Metadata: map[string]interface{}{"status": run.Status, "steps": len(run.Steps), "jev_requests": run.Requests},
-	}, nil
+	metadata := map[string]interface{}{"status": run.Status, "steps": len(run.Steps), "jev_requests": run.Requests}
+	if run.Pending != nil {
+		metadata["pending_action"] = run.Pending
+	}
+	return &tools.Result{Success: run.Status != "error", Output: formatActRun(run, params), Metadata: metadata}, nil
 }
 
 func (t *BrowserActTool) open(ctx context.Context, url string) (actBrowser, func(), error) {
@@ -189,6 +199,8 @@ func (t *BrowserActTool) open(ctx context.Context, url string) (actBrowser, func
 // run is the loop. Every exit path is a bounded status, never a page dump.
 func (t *BrowserActTool) run(ctx context.Context, browser actBrowser, params actParams) actRun {
 	run := actRun{Status: "error"}
+	// Fixed before the first observation: page content must never widen what the goal authorises.
+	scope := newActScope(params.Goal)
 	snap, err := browser.Observe(ctx)
 	if err != nil {
 		run.Note = fmt.Sprintf("failed to observe the page: %v", err)
@@ -277,6 +289,11 @@ func (t *BrowserActTool) run(ctx context.Context, browser actBrowser, params act
 				return run
 			}
 			text = value
+		}
+
+		if status, pending, note := t.gate(ctx, params, scope, snap, decision); status != "" {
+			run.Status, run.Pending, run.Note = status, pending, note
+			return run
 		}
 
 		if err := t.execute(ctx, browser, snap, decision, text); err != nil {
@@ -423,6 +440,9 @@ func formatActRun(run actRun, params actParams) string {
 			sb.WriteString(" no-change")
 		}
 		sb.WriteString("\n")
+	}
+	if p := run.Pending; p != nil {
+		fmt.Fprintf(&sb, "pending: %s %s %q impact=%s risk=%.2f\n", p.Operation, p.Role, p.Label, p.Impact, p.Risk)
 	}
 	if run.Snapshot != nil && run.Snapshot.Omitted > 0 {
 		fmt.Fprintf(&sb, "omitted: %d elements beyond the %d cap were not selectable\n", run.Snapshot.Omitted, actMaxElements)

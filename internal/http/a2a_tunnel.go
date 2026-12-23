@@ -564,10 +564,16 @@ func (s *Server) handleA2AInternalEvent(ctx context.Context, payload json.RawMes
 }
 
 func (s *Server) resumeSessionAfterExternalToolResult(sessionID string) {
-	runCtx, cancelRun := context.WithCancel(s.sessionRunParentContext())
+	leaseCtx, release, err := s.sessionManager.AcquireRun(s.sessionRunParentContext(), sessionID)
+	if err != nil {
+		logging.Warn("Failed to resume session after external tool result: session=%s error=%v", sessionID, err)
+		return
+	}
+	runCtx, cancelRun := context.WithCancel(leaseCtx)
 	runID := s.registerActiveSessionRun(sessionID, cancelRun)
 
 	go func() {
+		defer release()
 		defer func() {
 			cancelRun()
 			s.unregisterActiveSessionRun(sessionID, runID)
@@ -585,7 +591,11 @@ func (s *Server) resumeSessionAfterExternalToolResult(sessionID string) {
 
 		providerType := s.resolveSessionProviderType(sess)
 		model := s.resolveSessionModel(sess, providerType)
+		knownTransitions := len(session.ProviderTransitions(sess))
 		target, err := s.resolveExecutionTarget(runCtx, providerType, model, "External callback completed.", sess)
+		for _, event := range usageSwitchStreamEvents(sess, knownTransitions) {
+			s.publishSessionEvent(sess.ID, event)
+		}
 		if err != nil {
 			sess.AddAssistantMessage(fmt.Sprintf("Unable to resume request: %s", err.Error()), nil)
 			sess.SetStatus(session.StatusFailed)
@@ -611,12 +621,8 @@ func (s *Server) resumeSessionAfterExternalToolResult(sessionID string) {
 		}
 		agentConfig := s.withSessionPromptTools(s.agentConfigFromTarget(sess, target, systemPrompt, s.config.MaxSteps, s.config.Temperature))
 		ag := s.newAgentFromConfig(agentConfig, target.Client, s.toolManagerForSession(sess))
-		_, _, err = ag.RunWithEvents(runCtx, sess, "", func(ev agent.Event) {
-			if ev.Type == agent.EventProviderTrace && ev.Provider != nil {
-				s.applyProviderTraceToSession(sess, target.ProviderType, ev.Provider)
-			}
-		})
-		if err != nil {
+		_, _, err = ag.RunWithEvents(runCtx, sess, "", s.resumedRunObserver(sess, target.ProviderType))
+		if err != nil && !s.publishPausedRun(sess, err) {
 			if isCancellationError(err) {
 				sess.SetStatus(session.StatusPaused)
 				_ = s.sessionManager.Save(sess)

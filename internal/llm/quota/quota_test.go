@@ -27,6 +27,10 @@ func TestParseLimit(t *testing.T) {
 		{"try again in", "You've hit your usage limit. Try again in 2 days 3 hours.", now.Add(51 * time.Hour)},
 		{"unknown reset", "insufficient_quota: You exceeded your current quota", time.Time{}},
 		{"plain rate limit", "429 Too Many Requests: rate limit", now.Add(RateLimitBlock)},
+		{"per-minute quota", "Gemini error (429): Quota exceeded for quota metric 'requests per minute'", now.Add(RateLimitBlock)},
+		{"gemini resource exhausted", "Gemini error (429): Resource has been exhausted (e.g. check quota).", now.Add(RateLimitBlock)},
+		{"long reset in seconds", "Gemini error (429): Your quota will reset after 18000s.", now.Add(5 * time.Hour)},
+		{"daily quota next to per-minute", `You exceeded your current quota. Please retry in 14h2m5s. {"quotaId":"InputTokensPerMinute"}`, now.Add(14*time.Hour + 2*time.Minute + 5*time.Second)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -62,5 +66,20 @@ func TestRegistryExpiry(t *testing.T) {
 	}
 	if got := r.Record("google", now.Add(time.Minute), now); !got.Equal(now.Add(DefaultBlock)) {
 		t.Fatalf("earlier reset replaced later one: %v", got)
+	}
+}
+
+func TestRegistryClearShortKeepsLongBlocks(t *testing.T) {
+	now := time.Now()
+	r := NewRegistry()
+	r.Record("google", now.Add(RateLimitBlock), now)
+	r.Record("openai-codex", now.Add(RateLimitBlock+time.Second), now)
+	r.ClearShort("google", now)
+	r.ClearShort("openai-codex", now)
+	if until, blocked := r.BlockedUntil("google", now); blocked {
+		t.Fatalf("short block kept until %v", until)
+	}
+	if _, blocked := r.BlockedUntil("openai-codex", now); !blocked {
+		t.Fatal("long block cleared")
 	}
 }

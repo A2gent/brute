@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/A2gent/brute/internal/agent"
 	"github.com/A2gent/brute/internal/logging"
 	"github.com/A2gent/brute/internal/session"
 	"github.com/go-chi/chi/v5"
@@ -187,7 +186,11 @@ func (s *Server) resumeSessionAfterQuestionAnswer(leaseCtx context.Context, rele
 		providerType := s.resolveSessionProviderType(sess)
 		model := s.resolveSessionModel(sess, providerType)
 		routingPrompt := messageForRouting(userAnswer, 0)
+		knownTransitions := len(session.ProviderTransitions(sess))
 		target, err := s.resolveExecutionTarget(runCtx, providerType, model, routingPrompt, sess)
+		for _, event := range usageSwitchStreamEvents(sess, knownTransitions) {
+			s.publishSessionEvent(sess.ID, event)
+		}
 		if err != nil {
 			sess.AddAssistantMessage(fmt.Sprintf("Unable to start request: %s", err.Error()), nil)
 			sess.SetStatus(session.StatusFailed)
@@ -213,12 +216,8 @@ func (s *Server) resumeSessionAfterQuestionAnswer(leaseCtx context.Context, rele
 		}
 		agentConfig := s.withSessionPromptTools(s.agentConfigFromTarget(sess, target, systemPrompt, s.config.MaxSteps, s.config.Temperature))
 		ag := s.newAgentFromConfig(agentConfig, target.Client, s.toolManagerForSession(sess))
-		_, _, err = ag.RunWithEvents(runCtx, sess, userAnswer, func(ev agent.Event) {
-			if ev.Type == agent.EventProviderTrace && ev.Provider != nil {
-				s.applyProviderTraceToSession(sess, target.ProviderType, ev.Provider)
-			}
-		})
-		if err != nil {
+		_, _, err = ag.RunWithEvents(runCtx, sess, userAnswer, s.resumedRunObserver(sess, target.ProviderType))
+		if err != nil && !s.publishPausedRun(sess, err) {
 			if isCancellationError(err) {
 				sess.SetStatus(session.StatusPaused)
 				_ = s.sessionManager.Save(sess)

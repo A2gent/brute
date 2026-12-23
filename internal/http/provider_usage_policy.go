@@ -129,9 +129,9 @@ func (s *Server) fallbackNodeUsageSkipper() fallback.NodeSkipFunc {
 	return s.fallbackNodeUsageSkip
 }
 
-func (s *Server) fallbackNodeUsageSkip(ctx context.Context, node fallback.Node) (bool, string) {
+func (s *Server) fallbackNodeUsageSkip(ctx context.Context, node fallback.Node) (bool, string, time.Time) {
 	verdict := s.providerUsageVerdict(ctx, node.Name, node.Model)
-	return verdict.skip, verdict.reason
+	return verdict.skip, verdict.reason, verdict.until
 }
 
 // usageProbe remembers usage snapshots for one target resolution. Rules and chain

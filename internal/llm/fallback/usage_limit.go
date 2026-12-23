@@ -1,6 +1,9 @@
 package fallback
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // IsUsageLimitError reports a failure caused by the account running out of quota,
 // credits or rate limit, as opposed to a problem with the request itself.
@@ -10,10 +13,23 @@ func IsUsageLimitError(reason string) bool {
 	return isRateLimitMessage(msg) || isQuotaMessage(msg)
 }
 
-// IsQuotaError reports an exhausted plan or balance, not a short-lived rate limit.
-func IsQuotaError(reason string) bool {
-	return isQuotaMessage(strings.ToLower(reason))
+// IsSpentPlanError reports a quota failure that a retry backoff cannot outlast.
+// WHY: per-minute quotas and overloaded servers recover within seconds and use the
+// same words, so they keep their retries on the same provider.
+func IsSpentPlanError(reason string) bool {
+	msg := strings.ToLower(reason)
+	if !isQuotaMessage(msg) || hasStatusCodeInRange(msg, 500, 599) {
+		return false
+	}
+	return longLimitResetRe.MatchString(msg) || !shortLivedLimitRe.MatchString(msg)
 }
+
+const limitResetPrefix = `(?:resets? (?:after|in)|retry (?:after|in)|try again in|retrydelay"?\s*[:=]\s*")\s*`
+
+var (
+	longLimitResetRe  = regexp.MustCompile(limitResetPrefix + `(?:\d+(?:\.\d+)?\s*[dh]|\d{3,}(?:\.\d+)?\s*s)`)
+	shortLivedLimitRe = regexp.MustCompile(`per[ _-]?min|overloaded|resource has been exhausted|` + limitResetPrefix + `(?:\d{1,2}(?:\.\d+)?\s*(?:s|secs?|seconds?)|\d+(?:\.\d+)?\s*ms)\b`)
+)
 
 func isRateLimitMessage(msg string) bool {
 	return strings.Contains(msg, "rate limit") || strings.Contains(msg, "ratelimit") || strings.Contains(msg, "429")

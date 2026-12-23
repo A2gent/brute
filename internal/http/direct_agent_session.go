@@ -229,15 +229,20 @@ func directAgentReplyMetadata(resp ChatResponse) map[string]interface{} {
 }
 
 func directAgentFinalReplyIndex(messages []MessageResponse) int {
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role == "assistant" {
+	for i := len(messages) - 1; i >= 0 && !startsDirectAgentTurn(messages[i]); i-- {
+		if messages[i].Role == "assistant" && !isContextSummary(messages[i]) {
 			return i
-		}
-		if messages[i].Role == "user" && !injectedDuringRun(messages[i].Metadata) {
-			break
 		}
 	}
 	return -1
+}
+
+func startsDirectAgentTurn(m MessageResponse) bool {
+	return m.Role == "user" && !injectedDuringRun(m.Metadata)
+}
+
+func isContextSummary(m MessageResponse) bool {
+	return linkedContextMetadataBool(m.Metadata, "context_compaction")
 }
 
 func runtimeMetadataOnly(md map[string]interface{}) map[string]interface{} {
@@ -284,7 +289,7 @@ func directAgentTurnActivity(messages []MessageResponse, final int) []MessageRes
 	}
 	var out []MessageResponse
 	for _, m := range messages[start+1 : end] {
-		if m.Role != "assistant" && m.Role != "tool" {
+		if (m.Role != "assistant" && m.Role != "tool") || isContextSummary(m) {
 			continue
 		}
 		// Only runtime_* keys: provider cursors/response ids of the child must
@@ -318,6 +323,9 @@ func appendDirectAgentReply(sess *session.Session, resp ChatResponse) {
 	// EOF recovery can use the tool-calling assistant's narration as Content.
 	// It is already in the copied activity, not a separate final answer.
 	if final >= 0 && len(resp.Messages[final].ToolCalls) > 0 {
+		return
+	}
+	if final < 0 && strings.TrimSpace(resp.Content) == "" {
 		return
 	}
 	meta := directAgentReplyMetadata(resp)

@@ -10,6 +10,10 @@ import (
 	"github.com/A2gent/brute/internal/llm"
 )
 
+const codexUsageLimit = `openai_codex (via parent proxy) stream error: OpenAI Codex error (429): {"error":{"type":"usage_limit_reached","message":"The usage limit has been reached","resets_at":1798372338,"resets_in_seconds":351248}}`
+
+const dailyQuotaWithPerMinuteID = `Gemini error (429): You exceeded your current quota. Please retry in 14h2m5s. {"violations":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel"},{"quotaId":"GenerateContentInputTokensPerMinute"}]}`
+
 type retryStreamLLM struct{ countingLLM }
 
 func (c *retryStreamLLM) ChatStream(ctx context.Context, req *llm.ChatRequest, _ func(llm.StreamEvent) error) (*llm.ChatResponse, error) {
@@ -28,6 +32,14 @@ func TestSwitchTraceActualAttempts(t *testing.T) {
 			{"auth_after_retry", 1, errors.New("authentication failed: 401 unauthorized"), 2},
 			{"unsafe_auth", 0, llm.UnsafeForRetry(errors.New("Failed to authenticate: OAuth session expired")), 1},
 			{"exhausted", 0, errors.New("service unavailable: 503"), 4},
+			{"usage_limit", 0, errors.New(codexUsageLimit), 1},
+			{"usage_limit_after_retry", 1, errors.New(codexUsageLimit), 2},
+			{"per_minute_quota", 0, errors.New("Gemini error (429): Quota exceeded for quota metric 'requests per minute'"), 4},
+			{"short_quota_reset", 0, errors.New("Gemini error (429): Your quota will reset after 5s."), 4},
+			{"gemini_resource_exhausted", 0, errors.New("Gemini error (429): Resource has been exhausted (e.g. check quota)."), 4},
+			{"long_quota_reset_in_seconds", 0, errors.New("Gemini error (429): Your quota will reset after 18000s."), 1},
+			{"usage_limit_try_again_in_an_hour", 0, errors.New("OpenAI error (429): You've hit your usage limit. Please try again in 3600 seconds."), 1},
+			{"daily_quota_next_to_per_minute", 0, errors.New(dailyQuotaWithPerMinuteID), 1},
 		} {
 			name := "chat/"
 			if streaming {

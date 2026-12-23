@@ -696,8 +696,8 @@ func recoverLocalDockerAgentChatResponse(ctx context.Context, client *nethttp.Cl
 }
 
 func lastLocalAgentAssistantContent(messages []MessageResponse) string {
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role == "assistant" && strings.TrimSpace(messages[i].Content) != "" {
+	for i := len(messages) - 1; i >= 0 && !startsDirectAgentTurn(messages[i]); i-- {
+		if messages[i].Role == "assistant" && !isContextSummary(messages[i]) && strings.TrimSpace(messages[i].Content) != "" {
 			return strings.TrimSpace(messages[i].Content)
 		}
 	}

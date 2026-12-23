@@ -76,6 +76,7 @@ func (s *Server) preflightFallbackStartWithProbe(ctx context.Context, providerRe
 	}
 
 	advanced := start
+	var skipped []usageVerdict
 	for advanced < len(chain) {
 		// Keep a partial advance: nodes already known to be exhausted stay skipped
 		// even if a later usage probe runs out of the preflight budget.
@@ -87,6 +88,7 @@ func (s *Server) preflightFallbackStartWithProbe(ctx context.Context, providerRe
 			break
 		}
 		logging.Warn("Fallback chain preflight: node %d/%d %s/%s unusable: %s", advanced+1, len(chain), chain[advanced].Provider, chain[advanced].Model, verdict.reason)
+		skipped = append(skipped, verdict)
 		advanced++
 	}
 	// Every node is exhausted: leave the index alone so the chain reports its own
@@ -108,6 +110,12 @@ func (s *Server) preflightFallbackStartWithProbe(ctx context.Context, providerRe
 	}
 	setSessionFallbackUsageSkipped(sess, providerRef, kept)
 	setSessionFallbackStartIndex(sess, providerRef, advanced)
+	if start != previous {
+		s.recordUsageSwitch(ctx, sess, chainNodeEndpoint(chain[previous]), chainNodeEndpoint(chain[start]), usageVerdict{reason: usageAvailableAgainReason})
+	}
+	for i, verdict := range skipped {
+		s.recordUsageSwitch(ctx, sess, chainNodeEndpoint(chain[start+i]), chainNodeEndpoint(chain[start+i+1]), verdict)
+	}
 	s.persistPreflightStart(ctx, sess)
 }
 

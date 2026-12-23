@@ -3,6 +3,7 @@ package fallback
 import (
 	"context"
 	"fmt"
+	"time"
 )
 
 type boundaryKey struct{}
@@ -25,16 +26,17 @@ type TransitionRequired struct {
 	Reason        string
 	SourceOutcome string
 	RetryCount    int
+	ResetsAt      time.Time
 }
 
 func (e *TransitionRequired) Error() string {
 	return fmt.Sprintf("provider transition required: %s -> %s: %s", e.Source.Name, e.Target.Name, e.Reason)
 }
-func (c *Client) boundary(ctx context.Context, index int, reason, outcome string, attempts int) error {
+func (c *Client) boundary(ctx context.Context, index int, reason, outcome string, attempts int, resetsAt time.Time) error {
 	if enabled, _ := ctx.Value(boundaryKey{}).(bool); !enabled || index+1 >= len(c.nodes) {
 		return nil
 	}
-	return &TransitionRequired{Source: c.nodes[index], Target: c.nodes[index+1], Index: index + 1, Reason: reason, SourceOutcome: outcome, RetryCount: max(0, attempts-1)}
+	return &TransitionRequired{Source: c.nodes[index], Target: c.nodes[index+1], Index: index + 1, Reason: reason, SourceOutcome: outcome, RetryCount: max(0, attempts-1), ResetsAt: resetsAt}
 }
 func (c *Client) CommitTransition(index int) { c.setCurrentIndex(index) }
 func (c *Client) NodeAt(index int) (Node, bool) {

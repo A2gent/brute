@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/A2gent/brute/internal/config"
 	"github.com/A2gent/brute/internal/logging"
@@ -27,8 +28,9 @@ func (s *Server) chooseRoutingRule(ctx context.Context, userPrompt string, autoC
 
 	probeCtx, cancel := context.WithTimeout(ctx, fallbackPreflightTimeout)
 	defer cancel()
+	var stickyVerdict usageVerdict
 	if sticky != nil {
-		if skip, _ := s.routingRuleUsageSkip(probeCtx, probe, *sticky, sess); !skip {
+		if stickyVerdict = s.routingRuleUsageVerdict(probeCtx, probe, *sticky, sess); !stickyVerdict.skip {
 			return sticky, stickyReason, nil
 		}
 	}
@@ -36,13 +38,13 @@ func (s *Server) chooseRoutingRule(ctx context.Context, userPrompt string, autoC
 	usable := make([]config.RouterRule, 0, len(rules))
 	var skipped []string
 	for _, rule := range rules {
-		skip, why := s.routingRuleUsageSkip(probeCtx, probe, rule, sess)
-		if !skip {
+		verdict := s.routingRuleUsageVerdict(probeCtx, probe, rule, sess)
+		if !verdict.skip {
 			usable = append(usable, rule)
 			continue
 		}
-		logging.Warn("Automatic router: rule %q -> %s is out of usage: %s", rule.Match, rule.Provider, why)
-		skipped = append(skipped, fmt.Sprintf("%q -> %s (%s)", rule.Match, rule.Provider, why))
+		logging.Warn("Automatic router: rule %q -> %s is out of usage: %s", rule.Match, rule.Provider, verdict.reason)
+		skipped = append(skipped, fmt.Sprintf("%q -> %s (%s)", rule.Match, rule.Provider, verdict.reason))
 	}
 	if len(usable) == 0 {
 		logging.Warn("Automatic router: every rule target is out of usage, routing among all rules")
@@ -59,36 +61,58 @@ func (s *Server) chooseRoutingRule(ctx context.Context, userPrompt string, autoC
 	// Runs resumed without a new user message (an answered question, a callback)
 	// have nothing to classify; they used to rely on the sticky route.
 	if sticky != nil && userPrompt == "" {
+		s.recordUsageSwitch(ctx, sess, s.routingRuleEndpoint(*sticky, sess), s.routingRuleEndpoint(usable[0], sess), stickyVerdict)
 		return &usable[0], "first usable rule; " + note, nil
 	}
 	chosen, reason, err := s.selectRoutingRule(ctx, userPrompt, autoCfg, usable)
 	if err != nil {
 		return nil, "", err
 	}
+	if sticky != nil {
+		s.recordUsageSwitch(ctx, sess, s.routingRuleEndpoint(*sticky, sess), s.routingRuleEndpoint(*chosen, sess), stickyVerdict)
+	}
 	return chosen, strings.TrimSpace(reason) + "; " + note, nil
 }
 
-// routingRuleUsageSkip reports whether a rule's target cannot serve a request now.
+// routingRuleEndpoint names the model a rule runs on, resolving a chain to its current node.
+func (s *Server) routingRuleEndpoint(rule config.RouterRule, sess *session.Session) session.ProviderEndpoint {
+	ref := config.ProviderType(config.NormalizeProviderRef(rule.Provider))
+	if config.IsFallbackAggregateRef(string(ref)) || ref == config.ProviderFallback {
+		if chain, err := s.fallbackNodesForSession(ref, sess); err == nil && len(chain) > 0 {
+			return chainNodeEndpoint(chain[min(sessionFallbackStartIndex(sess, ref), len(chain)-1)])
+		}
+	}
+	model := strings.TrimSpace(rule.Model)
+	if model == "" {
+		model = s.resolveModelForProvider(ref)
+	}
+	return session.ProviderEndpoint{Provider: string(ref), Model: model}
+}
+
+// routingRuleUsageVerdict reports whether a rule's target cannot serve a request now.
 // A chain target is out of usage only when none of its nodes can serve.
-func (s *Server) routingRuleUsageSkip(ctx context.Context, probe *usageProbe, rule config.RouterRule, sess *session.Session) (bool, string) {
+func (s *Server) routingRuleUsageVerdict(ctx context.Context, probe *usageProbe, rule config.RouterRule, sess *session.Session) usageVerdict {
 	ref := config.NormalizeProviderRef(rule.Provider)
 	if !config.IsFallbackAggregateRef(ref) && ref != string(config.ProviderFallback) {
-		verdict := probe.verdict(ctx, ref, rule.Model)
-		return verdict.skip, verdict.reason
+		return probe.verdict(ctx, ref, rule.Model)
 	}
 	chain, err := s.fallbackNodesForSession(config.ProviderType(ref), sess)
 	if err != nil || len(chain) == 0 {
-		return false, ""
+		return usageVerdict{}
 	}
 	reasons := make([]string, 0, len(chain))
+	var until time.Time
 	for _, node := range chain {
 		verdict := probe.verdict(ctx, node.Provider, node.Model)
 		if !verdict.skip {
-			return false, ""
+			return usageVerdict{}
+		}
+		if until.IsZero() || (!verdict.until.IsZero() && verdict.until.Before(until)) {
+			until = verdict.until
 		}
 		reasons = append(reasons, node.Provider+"/"+node.Model+": "+verdict.reason)
 	}
-	return true, "every chain node is out of usage: " + strings.Join(reasons, " | ")
+	return usageVerdict{skip: true, reason: "every chain node is out of usage: " + strings.Join(reasons, " | "), until: until}
 }
 
 // clearStateOfPreviousRoute drops the continuation handle of the provider a session

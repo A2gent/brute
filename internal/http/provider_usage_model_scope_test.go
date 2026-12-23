@@ -54,10 +54,10 @@ func TestAntigravityExhaustedClaudeBucketDoesNotSkipGeminiNode(t *testing.T) {
 	geminiNode := fallback.Node{Name: string(config.ProviderGoogle), Model: "gemini-4-neon-medium"}
 
 	t.Run("chain skipper", func(t *testing.T) {
-		if skip, _ := server.fallbackNodeUsageSkip(context.Background(), claudeNode); !skip {
+		if skip, _, _ := server.fallbackNodeUsageSkip(context.Background(), claudeNode); !skip {
 			t.Fatal("claude node must be skipped while the Claude and GPT weekly bucket is exhausted")
 		}
-		if skip, reason := server.fallbackNodeUsageSkip(context.Background(), geminiNode); skip {
+		if skip, reason, _ := server.fallbackNodeUsageSkip(context.Background(), geminiNode); skip {
 			t.Fatalf("gemini node skipped by another family's bucket: %s", reason)
 		}
 	})
@@ -83,11 +83,11 @@ func TestAntigravityExhaustedClaudeBucketDoesNotSkipGeminiNode(t *testing.T) {
 	t.Run("router", func(t *testing.T) {
 		claudeRule := config.RouterRule{Match: "coding", Provider: string(config.ProviderGoogle), Model: claudeNode.Model}
 		geminiRule := config.RouterRule{Match: "chat", Provider: string(config.ProviderGoogle), Model: geminiNode.Model}
-		if skip, _ := server.routingRuleUsageSkip(context.Background(), server.newUsageProbe(), claudeRule, nil); !skip {
+		if verdict := server.routingRuleUsageVerdict(context.Background(), server.newUsageProbe(), claudeRule, nil); !verdict.skip {
 			t.Fatal("router must skip the claude rule")
 		}
-		if skip, reason := server.routingRuleUsageSkip(context.Background(), server.newUsageProbe(), geminiRule, nil); skip {
-			t.Fatalf("router skipped the gemini rule: %s", reason)
+		if verdict := server.routingRuleUsageVerdict(context.Background(), server.newUsageProbe(), geminiRule, nil); verdict.skip {
+			t.Fatalf("router skipped the gemini rule: %s", verdict.reason)
 		}
 	})
 }

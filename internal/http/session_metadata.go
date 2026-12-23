@@ -173,6 +173,9 @@ func (s *Server) applyProviderTraceToSession(sess *session.Session, targetProvid
 		// Retry-layer traces of a plain provider carry no provider name.
 		s.invalidateUsageOnLimitFailure(firstNonEmpty(trace.Provider, string(targetProvider)), trace.Reason)
 	}
+	if phase := strings.TrimSpace(trace.Phase); phase == "completed" || phase == "retry_layer_completed" {
+		s.quotaRegistry().ClearShort(firstNonEmpty(trace.Provider, string(targetProvider)), time.Now())
+	}
 
 	if config.IsFallbackAggregateRef(string(targetProvider)) || targetProvider == config.ProviderFallback {
 		switch strings.TrimSpace(trace.Phase) {

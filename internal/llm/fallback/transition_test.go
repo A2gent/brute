@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/A2gent/brute/internal/llm"
 	"testing"
+	"time"
 )
 
 func TestTransitionBoundaryNeverDisclosesTarget(t *testing.T) {
@@ -40,7 +41,7 @@ func TestTransitionBoundarySkipAndUnsafe(t *testing.T) {
 		t.Run(map[bool]string{false: "skip", true: "unsafe"}[unsafe], func(t *testing.T) {
 			a := &countingLLM{err: llm.UnsafeForRetry(errors.New("native tool may have executed"))}
 			b := &countingLLM{}
-			c := NewClient([]Node{{Name: "a", Client: a}, {Name: "b", Client: b}}, WithMaxRetries(0), WithNodeSkipper(func(context.Context, Node) (bool, string) { return !unsafe, "quota" }))
+			c := NewClient([]Node{{Name: "a", Client: a}, {Name: "b", Client: b}}, WithMaxRetries(0), WithNodeSkipper(func(context.Context, Node) (bool, string, time.Time) { return !unsafe, "quota", time.Time{} }))
 			_, err := c.Chat(WithSessionBoundary(context.Background()), &llm.ChatRequest{})
 			var next *TransitionRequired
 			if errors.As(err, &next) == unsafe || b.calls != 0 {

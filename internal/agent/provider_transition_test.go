@@ -516,3 +516,40 @@ func TestProviderTransitionRespondingOnFirstOutput(t *testing.T) {
 		}
 	}
 }
+
+// A switch target without quota must not stop the chain at the summary step.
+func TestFallbackTransitionMovesPastTargetWithoutQuota(t *testing.T) {
+	const usageLimit = `OpenAI Codex error (429): {"error":{"type":"usage_limit_reached","resets_at":4102444800}}`
+	last := &MockLLM{Responses: []*llm.ChatResponse{{Content: "summary"}, {Content: "answer"}}}
+	a, sess, sm := transitionAgent(t, "compact_auto", last)
+	delete(sess.Metadata, session.TransitionMetadataKey)
+	_ = sm.Save(sess)
+	spent := &MockLLM{Err: errors.New(usageLimit)}
+	a.llmClient = fallback.NewClient([]fallback.Node{
+		{Name: "first", Model: "a", Client: &MockLLM{Err: errors.New("503 unavailable")}},
+		{Name: "spent", Model: "b", Client: spent},
+		{Name: "last", Model: "c", Client: last},
+	}, fallback.WithMaxRetries(0))
+	a.config.ResolveTransitionTarget = func(_ *session.Session, e session.ProviderEndpoint) (llm.Client, int, error) {
+		if e.Provider == "spent" {
+			return spent, 65536, nil
+		}
+		return last, 65536, nil
+	}
+	var failed []string
+	_, _, err := a.RunWithEvents(context.Background(), sess, "", func(ev Event) {
+		if ev.Type == EventProviderTrace && ev.Provider.Phase == "attempt_failed" && ev.Provider.Provider == "spent" {
+			failed = append(failed, ev.Provider.Reason)
+		}
+	})
+	ts := session.ProviderTransitions(sess)
+	if err != nil || len(ts) != 2 || len(failed) != 1 {
+		t.Fatalf("err=%v failures=%v transitions=%+v", err, failed, ts)
+	}
+	if ts[0].Phase != "completed" || ts[0].TargetOutcome != "failed" || ts[0].Compaction.Outcome != "failed" {
+		t.Fatalf("first hop: %+v", ts[0])
+	}
+	if ts[1].Source.Provider != "spent" || ts[1].Target.Provider != "last" || ts[1].TargetOutcome != "succeeded" || ts[1].ResetsAt == nil || ts[1].ResetsAt.Unix() != 4102444800 {
+		t.Fatalf("second hop: %+v", ts[1])
+	}
+}

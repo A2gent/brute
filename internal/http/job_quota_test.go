@@ -29,11 +29,11 @@ func TestFallbackSkipperHonorsQuotaBlock(t *testing.T) {
 	server, _ := preflightTestServer(t, 12, time.Now().Add(3*time.Hour))
 	server.quotaRegistry().Record(string(config.ProviderOpenAI), time.Now().Add(2*time.Hour), time.Now())
 
-	skip, reason := server.fallbackNodeUsageSkip(context.Background(), fallback.Node{Name: string(config.ProviderOpenAI), Model: "gpt-5.5"})
+	skip, reason, _ := server.fallbackNodeUsageSkip(context.Background(), fallback.Node{Name: string(config.ProviderOpenAI), Model: "gpt-5.5"})
 	if !skip || !strings.HasPrefix(reason, "waiting for quota until ") {
 		t.Fatalf("blocked provider: skip=%v reason=%q", skip, reason)
 	}
-	if skip, reason := server.fallbackNodeUsageSkip(context.Background(), fallback.Node{Name: string(config.ProviderAnthropic), Model: "claude-opus-4-8"}); skip {
+	if skip, reason, _ := server.fallbackNodeUsageSkip(context.Background(), fallback.Node{Name: string(config.ProviderAnthropic), Model: "claude-opus-4-8"}); skip {
 		t.Fatalf("usable provider skipped: %q", reason)
 	}
 }

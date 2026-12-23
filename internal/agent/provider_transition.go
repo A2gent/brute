@@ -11,6 +11,7 @@ import (
 	"github.com/A2gent/brute/internal/config"
 	"github.com/A2gent/brute/internal/llm"
 	"github.com/A2gent/brute/internal/llm/fallback"
+	"github.com/A2gent/brute/internal/llm/quota"
 	"github.com/A2gent/brute/internal/session"
 	"github.com/google/uuid"
 )
@@ -64,6 +65,7 @@ func (a *Agent) requestFallbackTransition(sess *session.Session, next *fallback.
 		return fmt.Errorf("%w: %v", ErrTransitionPaused, err)
 	}
 	t.Reason = shortTransitionReason(next.Reason)
+	t.ResetsAt = transitionResetsAt(next)
 	t.SourceOutcome = next.SourceOutcome
 	t.RetryCount = &next.RetryCount
 	t.FallbackIndex = next.Index
@@ -82,6 +84,34 @@ func (a *Agent) requestFallbackTransition(sess *session.Session, next *fallback.
 		t.Compaction.Outcome = "skipped"
 	}
 	return a.saveTransition(sess, t, onEvent)
+}
+
+func transitionResetsAt(next *fallback.TransitionRequired) *time.Time {
+	resetsAt := next.ResetsAt
+	if resetsAt.IsZero() && fallback.IsSpentPlanError(next.Reason) {
+		resetsAt, _ = quota.ParseLimit(next.Reason, time.Now())
+	}
+	if resetsAt.IsZero() {
+		return nil
+	}
+	resetsAt = resetsAt.UTC()
+	return &resetsAt
+}
+
+// nextNodeAfterSummaryLimit returns the switch to make when the target itself has no
+// quota for the summary. WHY: a summary runs no tools and leaves the original context
+// intact, so moving on is safe, while a pause ignored later nodes that could still serve.
+func (a *Agent) nextNodeAfterSummaryLimit(t *session.ProviderTransition, err error) *fallback.TransitionRequired {
+	chain, ok := a.llmClient.(*fallback.Client)
+	if !ok || t.Cause != "fallback" {
+		return nil
+	}
+	source, _ := chain.NodeAt(t.FallbackIndex)
+	target, exists := chain.NodeAt(t.FallbackIndex + 1)
+	if !exists || source.Name != t.Target.Provider || source.Model != t.Target.Model {
+		return nil
+	}
+	return &fallback.TransitionRequired{Source: source, Target: target, Index: t.FallbackIndex + 1, Reason: err.Error(), SourceOutcome: "failed"}
 }
 
 // A failed provider cannot wait for a human: confirm would stall the chain, so
@@ -190,6 +220,21 @@ func (a *Agent) transitionBoundary(ctx context.Context, sess *session.Session, o
 			t.Compaction.BeforeEstimate = before
 			if err != nil {
 				t.Compaction.Outcome = "failed"
+				if ctx.Err() == nil && fallback.IsSpentPlanError(err.Error()) {
+					if onEvent != nil {
+						onEvent(Event{Type: EventProviderTrace, Provider: &ProviderTraceEvent{
+							Provider: t.Target.Provider, Model: t.Target.Model, Attempt: 1, MaxAttempts: 1,
+							Phase: "attempt_failed", Reason: err.Error(),
+						}})
+					}
+					if next := a.nextNodeAfterSummaryLimit(t, err); next != nil {
+						session.PutProviderTransition(sess, t)
+						if err := a.requestFallbackTransition(sess, next, onEvent); err != nil {
+							return err
+						}
+						return a.transitionBoundary(ctx, sess, onEvent)
+					}
+				}
 				return a.pauseTransition(sess, t, err, onEvent)
 			}
 			a.activateTransitionSummary(candidate, summary, t.ID)

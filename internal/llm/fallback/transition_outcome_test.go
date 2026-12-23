@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/A2gent/brute/internal/llm"
 	"testing"
+	"time"
 )
 
 func TestTransitionReportsActualAttemptsNotRetryBudget(t *testing.T) {
@@ -12,7 +13,7 @@ func TestTransitionReportsActualAttemptsNotRetryBudget(t *testing.T) {
 		for _, skip := range []bool{false, true} {
 			a := &countingLLM{err: errors.New("insufficient_quota")}
 			b := &countingLLM{}
-			c := NewClient([]Node{{Name: "a", Client: a}, {Name: "b", Client: b}}, WithMaxRetries(5), WithNodeSkipper(func(context.Context, Node) (bool, string) { return skip, "quota" }))
+			c := NewClient([]Node{{Name: "a", Client: a}, {Name: "b", Client: b}}, WithMaxRetries(5), WithNodeSkipper(func(context.Context, Node) (bool, string, time.Time) { return skip, "quota", time.Time{} }))
 			var err error
 			if stream {
 				_, err = c.ChatStream(WithSessionBoundary(context.Background()), &llm.ChatRequest{}, nil)

@@ -80,6 +80,27 @@ func TestAutoRouterReroutesStickySessionWhenItsProviderRunsOut(t *testing.T) {
 	}
 }
 
+func TestAutoRouterRecordsUsageReroute(t *testing.T) {
+	resetsAt := time.Now().Add(3 * time.Hour).Truncate(time.Second)
+	server := routerUsageTestServer(t, 100, resetsAt)
+	sess := routedSession("coding", config.ProviderAnthropic, "claude-opus-4-8")
+	if err := server.sessionManager.Save(sess); err != nil {
+		t.Fatal(err)
+	}
+	ctx, release, err := server.sessionManager.AcquireRun(context.Background(), sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if _, err := server.resolveExecutionTarget(ctx, config.ProviderAutoRouter, "", "", sess); err != nil {
+		t.Fatal(err)
+	}
+	got := session.CurrentProviderTransition(sess)
+	if got == nil || got.Source.Model != "claude-opus-4-8" || got.Target.Provider != string(config.ProviderOpenAI) || got.Target.Model != "gpt-5.5" || got.ResetsAt == nil || !got.ResetsAt.Equal(resetsAt) {
+		t.Fatalf("re-route switch = %+v", got)
+	}
+}
+
 // The setting off restores the behaviour before usage skipping: the route stays on the
 // exhausted provider, which then reports its own limit error.
 func TestAutoRouterIgnoresUsageWhenSkippingIsTurnedOff(t *testing.T) {

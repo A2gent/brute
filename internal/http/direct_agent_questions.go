@@ -31,10 +31,16 @@ func (s *Server) runDirectAgentTurn(ctx context.Context, sess *session.Session, 
 			}
 			return
 		}
+		if event.Type == "provider_transition" {
+			event = s.mirrorDirectAgentTransition(sess, event)
+		}
 		if onEvent != nil {
 			onEvent(event)
 		}
 	})
+	if t := s.settleDirectAgentTransition(sess, err); t != nil && onEvent != nil {
+		onEvent(ChatStreamEvent{Type: "provider_transition", Transition: t})
+	}
 	if err == nil {
 		s.mirrorDirectAgentQuestion(ctx, sess, resp.Status, question)
 	}

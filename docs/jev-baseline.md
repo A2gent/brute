@@ -362,3 +362,154 @@ Verification:
 
 The archived replay table above is a historical tool-only latest-two baseline,
 not a new token-cost or cache-hit measurement for the attachment/answer aging policy.
+
+## Model comparison: jev-1.14.0 vs jev-1.16.0 (text decisions)
+
+Measured 2026-12-23. **No default was changed.** Both models get exactly the request production
+sends: opt-in tests call the production function against a capturing server, then replay the
+captured body per model and option order.
+
+### Dataset
+
+278 labelled decisions (340 with the browser target and stall `progress` questions), all
+synthetic: run mode 63, effort 48, stall 36, relevance gate 85 (9 tasks over 10 small files),
+`browser_act` operation 46. English, with a few Russian and Estonian prompts.
+
+- The first, plain set hit the ceiling, so a harder set near the decision boundaries was added. Its
+  labels were fixed before any model saw it.
+- A second annotator (another LLM) labelled everything blind. Plain set: no differences, but its ids
+  ran in class order, so that is weak evidence. Hard set, with hashed ids: 93 of 94 agreed, and the
+  differing item was dropped.
+- Every ordinary test run checks each request body with `SafeEgressText` and rejects home paths,
+  real mail domains and the product name. No prompt, task, goal or file text of the set occurs
+  verbatim in the 3,938 stored user messages.
+
+### Results
+
+Production option order, 3 repeats. "Usable" means correct **and** confidence >= 0.85 in most
+repeats, which is what the gates act on. p is an exact paired sign test over items.
+
+| Decision | Items | Correct 1.14 | Correct 1.16 | Usable 1.14 | Usable 1.16 | p (usable) |
+|---|---:|---:|---:|---:|---:|---:|
+| Run mode | 63 | 58 | 60 | 50 | 58 | 0.02 |
+| Effort | 48 | 44 | 47 | 40 | 45 | 0.06 |
+| Stall `state` | 36 | 33 | 36 | 29 | 33 | 0.22 |
+| Relevance gate | 85 | 83 | 84 | 60 | 76 | < 0.001 * |
+| `browser_act` operation | 46 | 46 | 46 | 39 | 45 | 0.03 |
+
+\* Overstated: the 85 judgments share 9 requests and 10 files, so they are not independent.
+
+Accuracy differences alone are 1-3 items and not significant. The gain is in confidence.
+
+| Decision | Model | >= 0.85: share, accuracy | 0.60-0.85: share, accuracy | < 0.60: share, accuracy |
+|---|---|---:|---:|---:|
+| Run mode | 1.14 | 78%, 148/148 | 8%, 13/16 | 13%, 13/25 |
+| | 1.16 | 92%, 174/174 | 4%, 6/7 | 4%, 1/8 |
+| Effort | 1.14 | 83%, 119/119 | 9%, 8/13 | 8%, 5/12 |
+| | 1.16 | 94%, 135/136 | 5%, 5/7 | 1%, 1/1 |
+| Stall `state` | 1.14 | 80%, 86/86 | 7%, 7/8 | 13%, 7/14 |
+| | 1.16 | 93%, 100/100 | 6%, 7/7 | 1%, 1/1 |
+| Relevance gate | 1.14 | 71%, 180/180 | 15%, 39/39 | 14%, 30/36 |
+| | 1.16 | 89%, 228/228 | 4%, 9/9 | 7%, 15/18 |
+| `browser_act` operation | 1.14 | 83%, 115/115 | 9%, 13/13 | 7%, 10/10 |
+| | 1.16 | 98%, 135/135 | 1%, 1/1 | 1%, 2/2 |
+
+The 0.85 band holds for both models: one wrong answer passed it, on 1.16 ("Sometimes a number in
+the report is wrong." rated trivial at 0.86 in one of three repeats, which would select low effort).
+
+What the gates would have done, all repeats:
+
+| Outcome | 1.14 | 1.16 |
+|---|---:|---:|
+| Read-only tasks started at once | 53/75 | 68/75 |
+| Writing tasks started as read-only (unsafe) | 0/114 | 0/114 |
+| Irrelevant files skipped | 158/192 | 183/192 |
+| Needed files skipped (unsafe) | 0/63 | 0/63 |
+| Effort applied | 119/144 | 136/144 |
+| Stalls handled correctly | 48/72 | 52/72 |
+| Healthy runs interrupted (unsafe) | 0/36 | 0/36 |
+
+Zero unsafe outcomes in 114 answers over 38 items does not prove a zero rate: the 95% upper bound
+is still about 8% of items.
+
+**Stall detection is held back by its `progress` question, not by the model.** `checkStall` ignores
+the `state` verdict when `progress` >= 0.5. 1.16 gets every `state` right but is *worse* on
+`progress` (28/36 vs 31/36), because it says yes for well-behaved agents that are blocked on the
+user. Acting on `state` at >= 0.85 alone would handle 67/72 on 1.16 and 57/72 on 1.14, still with
+0/36 false interruptions. This rule was found on the same data, so confirm it on new cases.
+
+### Position bias
+
+`Criteria` is a Go map, so production always sends options alphabetically (`read_only` is last,
+`BLOCKED` is first). Reversed order was tested with ordered JSON.
+
+| Decision | Model | Orders disagree | Repeats of one order disagree | Orders disagree at >= 0.85 | Probability change when listed first |
+|---|---|---:|---:|---:|---:|
+| Run mode | 1.14 | 4/189 | 1/252 | 0/148 | -0.013 |
+| | 1.16 | 4/189 | 1/252 | 0/174 | -0.001 |
+| Stall `state` | 1.14 | 3/108 | 3/144 | 0/86 | -0.016 |
+| | 1.16 | 0/108 | 0/144 | 0/100 | -0.001 |
+| Relevance gate | 1.14 | 5/255 | 1/340 | 0/180 | -0.027 |
+| | 1.16 | 5/255 | 6/340 | 0/228 | +0.006 |
+| `browser_act` operation | 1.14 | 0/138 | 0/184 | 0/115 | -0.003 |
+| | 1.16 | 0/138 | 0/184 | 0/135 | -0.001 |
+
+The lean towards the first option that superdive and the
+[vendor](https://docs.typesafe.ai/model-jaggedness.md#choice-option-order) describe does not show up
+in our questions. Orders disagree in 0-3% of pairs, only below 0.85, where the gates already fall
+back. Asking twice would double the calls and change no decision that is acted on, so it is not
+worth adding here. Effort is a score with ordered levels, so reversal does not apply.
+
+### Latency and cost
+
+Sequential, models interleaved, 720 requests per model on the plain set.
+
+| Operation | p50 1.14 / 1.16 | p95 1.14 / 1.16 | Max 1.14 / 1.16 |
+|---|---:|---:|---:|
+| Run mode | 153 / 154 ms | 186 / 188 ms | 253 / 295 ms |
+| Effort | 152 / 155 ms | 189 / 203 ms | 210 / 283 ms |
+| Stall | 153 / 152 ms | 185 / 205 ms | 222 / 289 ms |
+| Relevance gate | 160 / 167 ms | 187 / 227 ms | 221 / 237 ms |
+| `browser_act` | 156 / 159 ms | 195 / 203 ms | 266 / 537 ms |
+
+No practical difference; nothing came near the 3 s stall timeout. Token counts are identical and so
+is the [standard price](https://docs.typesafe.ai/models.md).
+
+### Proposal: a model per operation
+
+Not implemented. `tools.jev_models`, a map from operation to model, used only with the Jev backend:
+
+```json
+{ "tools": { "jev_models": { "run_mode": "jev-1.16.0", "relevance_gate": "jev-1.16.0" } } }
+```
+
+| Operation | Proposed | Why |
+|---|---|---|
+| `run_mode`, `relevance_gate`, `effort` | 1.16.0 | More answers clear 0.85, no new unsafe outcome |
+| `browser_act` | 1.16.0 after a live probe | Same accuracy, higher confidence; tested on single steps, not whole runs |
+| `stall` | 1.16.0 together with a fix of the `progress` veto | Better `state`, worse `progress` |
+| `screenshots` | 1.14.0 | Not measured here; superdive found 1.14.0 better at locating controls (42-43 vs 32-33 of 52) |
+| Everything else (admission, toolsets, web relevance, compaction, summaries, `classify`, hooks) | 1.14.0 | Not measured |
+
+Lookup order: the operation's entry, then `A2GENT_SYSTEM_ONE_MODEL`, then the provider model, then
+the built-in default. Until then, note that `A2GENT_SYSTEM_ONE_MODEL` and the provider model move
+**every** operation, screenshots included, and that a model saved in `config.json` wins over the
+constant in `client.go`.
+
+### Limits
+
+Small synthetic set with short prompts, written and labelled by LLMs. Real prompts are longer and
+messier. Relevance files are tiny, and `browser_act` states are single pages with few controls.
+
+### Reproduce
+
+Without `JEV_EVAL_OUT` the tests only validate the dataset and make no external call. The full run
+sends about 2,200 requests and takes about 6 minutes; `-p 1` keeps latency comparable.
+`JEV_EVAL_PREFIX=hard-` runs only the harder set (about 1 minute without `-p 1`).
+
+```bash
+mkdir -p tmp/jev_eval
+JEV_API_KEY=... JEV_EVAL_OUT="$PWD/tmp/jev_eval" go test -p 1 -count=1 -timeout=30m -run JevModelEval \
+  ./internal/http ./internal/agent ./internal/tools ./internal/tools/integrationtools
+python3 scripts/jev_model_eval_report.py tmp/jev_eval
+```

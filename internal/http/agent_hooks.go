@@ -83,7 +83,7 @@ func (s *Server) dispatchAgentHooks(sessionID string) {
 		if job.ProjectID != nil && *job.ProjectID != "" && (sess.ProjectID == nil || *sess.ProjectID != *job.ProjectID) {
 			continue
 		}
-		if slices.Contains(ev.Chain, job.ID) {
+		if slices.Contains(ev.Chain, job.ID) && !hookMayRepeat(job, ev) {
 			continue
 		}
 		res := s.acceptHookEvent(job, ev)

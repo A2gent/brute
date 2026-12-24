@@ -4,26 +4,28 @@ package http
 
 // JobTriggerFields is embedded in CreateJobRequest and JobResponse.
 type JobTriggerFields struct {
-	TriggerType       string `json:"trigger_type,omitempty"` // "schedule" (default) | "webhook"
-	TriggerSource     string `json:"trigger_source,omitempty"`
-	TriggerEvents     string `json:"trigger_events,omitempty"`
-	TriggerBranches   string `json:"trigger_branches,omitempty"`
-	TriggerCondition  string `json:"trigger_condition,omitempty"`
-	TriggerRepository string `json:"trigger_repository,omitempty"`
-	TriggerAgentID    string `json:"trigger_agent_id,omitempty"`
-	TriggerJobID      string `json:"trigger_job_id,omitempty"`
+	TriggerType        string `json:"trigger_type,omitempty"` // "schedule" (default) | "webhook"
+	TriggerSource      string `json:"trigger_source,omitempty"`
+	TriggerEvents      string `json:"trigger_events,omitempty"`
+	TriggerBranches    string `json:"trigger_branches,omitempty"`
+	TriggerCondition   string `json:"trigger_condition,omitempty"`
+	TriggerRepository  string `json:"trigger_repository,omitempty"`
+	TriggerAgentID     string `json:"trigger_agent_id,omitempty"`
+	TriggerJobID       string `json:"trigger_job_id,omitempty"`
+	TriggerRepeatDelay int    `json:"trigger_repeat_delay,omitempty"`
 }
 
 // JobTriggerUpdateFields is embedded in UpdateJobRequest; nil leaves a field unchanged.
 type JobTriggerUpdateFields struct {
-	TriggerType       *string `json:"trigger_type,omitempty"`
-	TriggerSource     *string `json:"trigger_source,omitempty"`
-	TriggerEvents     *string `json:"trigger_events,omitempty"`
-	TriggerBranches   *string `json:"trigger_branches,omitempty"`
-	TriggerCondition  *string `json:"trigger_condition,omitempty"`
-	TriggerRepository *string `json:"trigger_repository,omitempty"`
-	TriggerAgentID    *string `json:"trigger_agent_id,omitempty"`
-	TriggerJobID      *string `json:"trigger_job_id,omitempty"`
+	TriggerType        *string `json:"trigger_type,omitempty"`
+	TriggerSource      *string `json:"trigger_source,omitempty"`
+	TriggerEvents      *string `json:"trigger_events,omitempty"`
+	TriggerBranches    *string `json:"trigger_branches,omitempty"`
+	TriggerCondition   *string `json:"trigger_condition,omitempty"`
+	TriggerRepository  *string `json:"trigger_repository,omitempty"`
+	TriggerAgentID     *string `json:"trigger_agent_id,omitempty"`
+	TriggerJobID       *string `json:"trigger_job_id,omitempty"`
+	TriggerRepeatDelay *int    `json:"trigger_repeat_delay,omitempty"`
 }
 
 // JobWebhookFields exposes the Square connection of a webhook-triggered loop.

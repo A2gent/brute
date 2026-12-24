@@ -321,6 +321,7 @@ func (s *SQLiteStore) migrate() error {
 		`ALTER TABLE recurring_jobs ADD COLUMN quota_wait_until TIMESTAMP NULL`,
 		`ALTER TABLE recurring_jobs ADD COLUMN quota_wait_provider TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE recurring_jobs ADD COLUMN ignore_resource_limits INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE recurring_jobs ADD COLUMN trigger_repeat_delay INTEGER NOT NULL DEFAULT 0`,
 		// Tasks are first-class project records. A foreign key enforces the product decision
 		// that every task belongs to exactly one existing project.
 		`CREATE TABLE IF NOT EXISTS tasks (

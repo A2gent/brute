@@ -29,6 +29,7 @@ const (
 	webhookInboundInternalEvent = "webhook_inbound"
 	hookDedupWindow             = 30 * time.Minute
 	hookMaxLocalBodyBytes       = 2 << 20
+	hookRepeatMaxRuns           = 50
 )
 
 func normalizeJobTriggerType(value string) string {
@@ -60,6 +61,10 @@ func applyJobTrigger(job *storage.RecurringJob, f JobTriggerFields) error {
 	job.TriggerRepository = strings.TrimSpace(f.TriggerRepository)
 	job.TriggerAgentID = strings.TrimSpace(f.TriggerAgentID)
 	job.TriggerJobID = strings.TrimSpace(f.TriggerJobID)
+	job.TriggerRepeatDelay = 0
+	if source == hooks.SourceAgent {
+		job.TriggerRepeatDelay = max(f.TriggerRepeatDelay, 0)
+	}
 	return nil
 }
 
@@ -78,19 +83,23 @@ func applyJobTriggerUpdate(job *storage.RecurringJob, f JobTriggerUpdateFields) 
 	set(&merged.TriggerRepository, f.TriggerRepository)
 	set(&merged.TriggerAgentID, f.TriggerAgentID)
 	set(&merged.TriggerJobID, f.TriggerJobID)
+	if f.TriggerRepeatDelay != nil {
+		merged.TriggerRepeatDelay = *f.TriggerRepeatDelay
+	}
 	return applyJobTrigger(job, merged)
 }
 
 func jobTriggerFieldsFromJob(job *storage.RecurringJob) JobTriggerFields {
 	return JobTriggerFields{
-		TriggerType:       normalizeJobTriggerType(job.TriggerType),
-		TriggerSource:     job.TriggerSource,
-		TriggerEvents:     job.TriggerEvents,
-		TriggerBranches:   job.TriggerBranches,
-		TriggerCondition:  job.TriggerCondition,
-		TriggerRepository: job.TriggerRepository,
-		TriggerAgentID:    job.TriggerAgentID,
-		TriggerJobID:      job.TriggerJobID,
+		TriggerType:        normalizeJobTriggerType(job.TriggerType),
+		TriggerSource:      job.TriggerSource,
+		TriggerEvents:      job.TriggerEvents,
+		TriggerBranches:    job.TriggerBranches,
+		TriggerCondition:   job.TriggerCondition,
+		TriggerRepository:  job.TriggerRepository,
+		TriggerAgentID:     job.TriggerAgentID,
+		TriggerJobID:       job.TriggerJobID,
+		TriggerRepeatDelay: job.TriggerRepeatDelay,
 	}
 }
 
@@ -152,9 +161,47 @@ func (s *Server) acceptHookEvent(job *storage.RecurringJob, ev hooks.Event) hook
 		res.Status, res.Reason = "ignored", "duplicate event"
 		return res
 	}
-	go s.runHookEvent(s.sessionRunParentContext(), job, ev)
+	var delay time.Duration
+	if hookMayRepeat(job, ev) {
+		delay = time.Duration(job.TriggerRepeatDelay) * time.Second
+		ev.Root = ""
+	}
+	go s.runHookEventAfter(s.sessionRunParentContext(), job, ev, delay)
 	res.Status = "accepted"
 	return res
+}
+
+// hookMayRepeat lets a hook started by its own session run again once that session completes.
+// WHY: the chain otherwise blocks self-triggering; the cap stops a hook whose condition never
+// ends the loop from running forever. Only completion repeats: a session waiting for an answer
+// or failed/stopped does not start the next run.
+func hookMayRepeat(job *storage.RecurringJob, ev hooks.Event) bool {
+	if job.TriggerRepeatDelay <= 0 || ev.JobID != job.ID || ev.Type != hooks.TypeSessionCompleted {
+		return false
+	}
+	runs := 0
+	for _, id := range ev.Chain {
+		if id == job.ID {
+			runs++
+		}
+	}
+	return runs < hookRepeatMaxRuns
+}
+
+func (s *Server) runHookEventAfter(ctx context.Context, job *storage.RecurringJob, ev hooks.Event, delay time.Duration) {
+	if delay > 0 {
+		timer := time.NewTimer(delay)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		if current, err := s.store.GetJob(job.ID); err != nil || !current.Enabled {
+			return
+		}
+	}
+	s.runHookEvent(ctx, job, ev)
 }
 
 func (s *Server) runHookEvent(ctx context.Context, job *storage.RecurringJob, ev hooks.Event) {

@@ -90,6 +90,7 @@ func (s *Server) sessionToResponse(sess *session.Session) SessionResponse {
 		ParentID:               parentID,
 		LinkType:               sessionLinkType(sess),
 		JobID:                  jobID,
+		JobTriggerType:         s.sessionJobTriggerType(jobID),
 		Channel:                channel,
 		ChannelDetail:          channelDetail,
 		ProjectID:              projectID,
@@ -133,6 +134,17 @@ func (s *Server) sessionToResponse(sess *session.Session) SessionResponse {
 		MainFolder:             mainFolder,
 		Waiting:                s.sessionWaitingPayload(sess.ID, sess.Status),
 	}
+}
+
+func (s *Server) sessionJobTriggerType(jobID string) string {
+	if jobID == "" || s.store == nil {
+		return ""
+	}
+	job, err := s.store.GetJob(jobID)
+	if err != nil || job == nil {
+		return ""
+	}
+	return normalizeJobTriggerType(job.TriggerType)
 }
 
 func (s *Server) initialUserMessageToResponse(sess *session.Session) *MessageResponse {

@@ -73,11 +73,12 @@ type PromptCachePayload struct {
 
 // SessionResponse represents a session with its messages
 type SessionResponse struct {
-	ID       string `json:"id"`
-	AgentID  string `json:"agent_id"`
-	ParentID string `json:"parent_id,omitempty"`
-	LinkType string `json:"link_type,omitempty"`
-	JobID    string `json:"job_id,omitempty"`
+	ID             string `json:"id"`
+	AgentID        string `json:"agent_id"`
+	ParentID       string `json:"parent_id,omitempty"`
+	LinkType       string `json:"link_type,omitempty"`
+	JobID          string `json:"job_id,omitempty"`
+	JobTriggerType string `json:"job_trigger_type,omitempty"`
 	// Channel is the outside channel the session is linked to (for example "telegram"); ChannelDetail narrows it
 	// (the Telegram topic name).
 	Channel                string                       `json:"channel,omitempty"`
@@ -386,6 +387,7 @@ type SessionListItem struct {
 	ParentID           string                 `json:"parent_id,omitempty"`
 	LinkType           string                 `json:"link_type,omitempty"`
 	JobID              string                 `json:"job_id,omitempty"`
+	JobTriggerType     string                 `json:"job_trigger_type,omitempty"`
 	Channel            string                 `json:"channel,omitempty"`
 	ChannelDetail      string                 `json:"channel_detail,omitempty"`
 	ProjectID          string                 `json:"project_id,omitempty"`

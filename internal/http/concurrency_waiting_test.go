@@ -93,87 +93,89 @@ func TestDelegationWithoutTrackedChildIsBusy(t *testing.T) {
 
 func TestConcurrencyFreeSlotsFormula(t *testing.T) {
 	cases := []struct {
-		limit, running, waiting int
-		free                    int
-		full                    bool
+		limit, waitingLimit, running, waiting int
+		free                                  int
+		full                                  bool
 	}{
-		{1, 0, 0, 1, false},
-		{1, 0, 1, 0, true},
-		{1, 1, 0, 0, true},
-		{1, 1, 1, -1, true},
-		{2, 2, 0, 0, true},
-		{2, 1, 1, 1, false},
-		{2, 0, 2, 2, false},
-		{2, 1, 2, 1, false},
-		{2, 2, 2, 0, true},
-		{2, 0, 3, 1, false},
-		{2, 3, 0, -1, true},
-		{3, 3, 0, 0, true},
-		{3, 1, 2, 2, false},
-		{3, 2, 3, 1, false},
-		{3, 1, 4, 1, false},
-		{3, 1, 5, 0, true},
-		{3, 1, 6, -1, true},
+		{1, 0, 0, 0, 1, false},
+		{1, 0, 0, 1, 1, false},
+		{1, 0, 0, 5, 1, false},
+		{1, 0, 1, 0, 0, true},
+		{1, 1, 0, 0, 1, false},
+		{1, 1, 0, 1, 0, true},
+		{1, 1, 1, 0, 0, true},
+		{2, 0, 1, 5, 1, false},
+		{2, 0, 2, 0, 0, true},
+		{2, 3, 1, 2, 1, false},
+		{2, 3, 0, 3, 0, true},
+		{2, 3, 2, 1, 0, true},
+		{0, 2, 5, 1, 0, false},
+		{0, 2, 0, 2, 0, true},
+		{0, 0, 5, 5, 0, false},
 	}
 	for _, tc := range cases {
-		if got := concurrencyFreeSlots(tc.limit, tc.running, tc.waiting); got != tc.free {
-			t.Errorf("free(%d,%d,%d) = %d, want %d", tc.limit, tc.running, tc.waiting, got, tc.free)
+		if got := concurrencyFreeSlots(tc.limit, tc.waitingLimit, tc.running, tc.waiting); got != tc.free {
+			t.Errorf("free(%d,%d,%d,%d) = %d, want %d", tc.limit, tc.waitingLimit, tc.running, tc.waiting, got, tc.free)
 		}
-		if got := concurrencyScopeFull(tc.limit, tc.running, tc.waiting); got != tc.full {
-			t.Errorf("full(%d,%d,%d) = %v, want %v", tc.limit, tc.running, tc.waiting, got, tc.full)
+		if got := concurrencyScopeFull(tc.limit, tc.waitingLimit, tc.running, tc.waiting); got != tc.full {
+			t.Errorf("full(%d,%d,%d,%d) = %v, want %v", tc.limit, tc.waitingLimit, tc.running, tc.waiting, got, tc.full)
 		}
 	}
 }
 
-func TestAdmissionBlockReasonUsesWaitingFormula(t *testing.T) {
+func TestAdmissionBlockReasonUsesSeparateWaitingLimits(t *testing.T) {
 	cfg := concurrencyConfig{
-		MaxSessions:   2,
-		ProjectLimits: map[string]int{"p": 2},
-		Queues:        []sessionQueueConfig{{Name: "q", Limit: 2}},
+		MaxSessions:          2,
+		MaxWaitingSessions:   3,
+		ProjectLimits:        map[string]int{"p": 2},
+		ProjectWaitingLimits: map[string]int{"p": 2, "wait-only": 1},
+		Queues:               []sessionQueueConfig{{Name: "q", Limit: 2, WaitingLimit: 1}},
 	}
-	waitingUsage := concurrencyUsage{
+	underLimits := concurrencyUsage{
 		Running:         1,
 		Projects:        map[string]int{"p": 1},
 		Queues:          map[string]int{"q": 1},
 		Waiting:         1,
 		WaitingProjects: map[string]int{"p": 1},
-		WaitingQueues:   map[string]int{"q": 1},
+		WaitingQueues:   map[string]int{"q": 0},
 	}
-	if got := admissionBlockReason(sessionSlotInfo{projectID: "p"}, cfg, waitingUsage, ""); got != "" {
-		t.Fatalf("project with waiting tree blocked: %q", got)
+	if got := admissionBlockReason(sessionSlotInfo{projectID: "p"}, cfg, underLimits, ""); got != "" {
+		t.Fatalf("project under limits blocked: %q", got)
 	}
-	if got := admissionBlockReason(sessionSlotInfo{projectID: "p", queueName: "q"}, cfg, waitingUsage, ""); got != "" {
-		t.Fatalf("named queue with waiting tree blocked: %q", got)
+	if got := admissionBlockReason(sessionSlotInfo{projectID: "p", queueName: "q"}, cfg, underLimits, ""); got != "" {
+		t.Fatalf("named queue under limits blocked: %q", got)
 	}
-	globalFull := waitingUsage
-	globalFull.Running = 2
-	globalFull.Waiting = 2
-	if got := admissionBlockReason(sessionSlotInfo{projectID: "p"}, cfg, globalFull, ""); got != "global session limit reached" {
-		t.Fatalf("global running 2 waiting 2 = %q, want full", got)
+	globalWaitingFull := concurrencyUsage{Running: 0, Waiting: 3}
+	if got := admissionBlockReason(sessionSlotInfo{projectID: "p"}, cfg, globalWaitingFull, ""); got != "global waiting session limit reached" {
+		t.Fatalf("global waiting 3/3 = %q, want waiting limit reached", got)
 	}
-	if got := admissionBlockReason(sessionSlotInfo{projectID: "p", queueName: "q"}, cfg, globalFull, ""); got != "global session limit reached" {
-		t.Fatalf("named queue global check = %q, want full", got)
+	if got := admissionBlockReason(sessionSlotInfo{projectID: "p", queueName: "q"}, cfg, globalWaitingFull, ""); got != "global waiting session limit reached" {
+		t.Fatalf("named queue global waiting check = %q, want waiting limit reached", got)
 	}
-	projectFull := concurrencyUsage{
-		Projects:        map[string]int{"p": 2},
-		WaitingProjects: map[string]int{"p": 1},
+	projectWaitingFull := concurrencyUsage{
+		Projects:        map[string]int{"p": 0},
+		WaitingProjects: map[string]int{"p": 2},
 	}
-	if got := admissionBlockReason(sessionSlotInfo{projectID: "p"}, cfg, projectFull, ""); got != "project session limit reached" {
-		t.Fatalf("project running 2 waiting 1 = %q, want full", got)
+	if got := admissionBlockReason(sessionSlotInfo{projectID: "p"}, cfg, projectWaitingFull, ""); got != "project waiting session limit reached" {
+		t.Fatalf("project waiting 2/2 = %q, want waiting limit reached", got)
 	}
-	if got := admissionBlockReason(sessionSlotInfo{projectID: "p", queueName: "q"}, concurrencyConfig{Queues: cfg.Queues}, projectFull, ""); got != "" {
-		t.Fatalf("named queue ignores project limit: %q", got)
+	if got := admissionBlockReason(sessionSlotInfo{projectID: "p", queueName: "q"}, cfg, projectWaitingFull, ""); got != "" {
+		t.Fatalf("named queue ignores project waiting limit: %q", got)
 	}
-	queueFull := concurrencyUsage{
-		Queues:        map[string]int{"q": 2},
+	waitOnlyFull := concurrencyUsage{WaitingProjects: map[string]int{"wait-only": 1}}
+	if got := admissionBlockReason(sessionSlotInfo{projectID: "wait-only"}, cfg, waitOnlyFull, ""); got != "project waiting session limit reached" {
+		t.Fatalf("wait-only project = %q, want waiting limit reached", got)
+	}
+	queueWaitingFull := concurrencyUsage{
+		Queues:        map[string]int{"q": 0},
 		WaitingQueues: map[string]int{"q": 1},
 	}
-	if got := admissionBlockReason(sessionSlotInfo{projectID: "p", queueName: "q"}, concurrencyConfig{Queues: cfg.Queues}, queueFull, ""); got != "queue q is full" {
-		t.Fatalf("named queue running 2 waiting 1 = %q, want full", got)
+	if got := admissionBlockReason(sessionSlotInfo{projectID: "p", queueName: "q"}, cfg, queueWaitingFull, ""); got != "queue q waiting limit reached" {
+		t.Fatalf("named queue waiting 1/1 = %q, want waiting limit reached", got)
 	}
 }
 
-func TestWaitingKeepsSlotAtLimitOne(t *testing.T) {
+func TestWaitingFreesSlotWhenWaitingLimitUnset(t *testing.T) {
 	server, manager, projectID := newNamedQueueProjectServer(t, nil)
 	server.activity().delay = activityTestDelay
 	setConcurrencyWithoutResume(t, server, concurrencyConfig{MaxSessions: 1})
@@ -190,15 +192,15 @@ func TestWaitingKeepsSlotAtLimitOne(t *testing.T) {
 	if usage.Running != 0 || usage.Waiting != 1 {
 		t.Fatalf("usage = running %d waiting %d, want 0/1", usage.Running, usage.Waiting)
 	}
-	if server.reserveSessionSlot(second) {
-		t.Fatal("second session was admitted past limit 1 while the first waits")
+	if !server.reserveSessionSlot(second) {
+		t.Fatal("second session was blocked while first waits and waiting limit is unset")
 	}
 }
 
-func TestWaitingAllowsOvershootBoundedByLoadedLimit(t *testing.T) {
+func TestWaitingLimitBlocksAdmission(t *testing.T) {
 	server, manager, projectID := newNamedQueueProjectServer(t, nil)
 	server.activity().delay = activityTestDelay
-	setConcurrencyWithoutResume(t, server, concurrencyConfig{MaxSessions: 2})
+	setConcurrencyWithoutResume(t, server, concurrencyConfig{MaxSessions: 2, MaxWaitingSessions: 2})
 	first := newProjectSession(t, manager, projectID, "")
 	second := newProjectSession(t, manager, projectID, "")
 	if !server.reserveSessionSlot(first) || !server.reserveSessionSlot(second) {
@@ -210,45 +212,68 @@ func TestWaitingAllowsOvershootBoundedByLoadedLimit(t *testing.T) {
 		return server.activity().waitingPayload(first.ID) != nil && server.activity().waitingPayload(second.ID) != nil
 	})
 	third := newProjectSession(t, manager, projectID, "")
-	fourth := newProjectSession(t, manager, projectID, "")
-	if !server.reserveSessionSlot(third) || !server.reserveSessionSlot(fourth) {
-		t.Fatal("waiting sessions did not free slots for up to 2*limit trees")
-	}
-	usage := server.currentConcurrencyUsage()
-	if usage.Running != 2 || usage.Waiting != 2 {
-		t.Fatalf("usage at loaded bound = running %d waiting %d, want 2/2", usage.Running, usage.Waiting)
-	}
-	fifth := newProjectSession(t, manager, projectID, "")
-	if server.reserveSessionSlot(fifth) {
-		t.Fatal("fifth session admitted past the 2*limit bound")
+	if server.reserveSessionSlot(third) {
+		t.Fatal("third session admitted past waiting limit 2")
 	}
 	awaitActivityPublish(t, server, first.ID, ChatStreamEvent{Type: "assistant_delta", TurnID: "turn", Delta: "back"})
 	awaitActivityCondition(t, time.Second, "first returns", func() bool {
 		return server.activity().waitingPayload(first.ID) == nil
 	})
-	if server.reserveSessionSlot(fifth) {
-		t.Fatal("returning session did not block the next admission")
+	if !server.reserveSessionSlot(third) {
+		t.Fatal("third session was not admitted once waiting dropped below limit")
+	}
+	fourth := newProjectSession(t, manager, projectID, "")
+	if server.reserveSessionSlot(fourth) {
+		t.Fatal("fourth session admitted past running limit 2")
 	}
 }
 
-func TestPendingNamedQueueSlotsUsesWaitingFormula(t *testing.T) {
-	cfg := concurrencyConfig{Queues: []sessionQueueConfig{{Name: "q", Limit: 2}}}
+func TestPendingNamedQueueSlotsUsesWaitingLimit(t *testing.T) {
+	cfg := concurrencyConfig{Queues: []sessionQueueConfig{{Name: "q", Limit: 2, WaitingLimit: 0}}}
 	queued := []*session.Session{
 		{ID: "q1", Metadata: map[string]interface{}{sessionQueueNameKey: "q"}},
 		{ID: "q2", Metadata: map[string]interface{}{sessionQueueNameKey: "q"}},
 	}
-	usage := concurrencyUsage{Queues: map[string]int{"q": 1}, WaitingQueues: map[string]int{"q": 1}}
+	usage := concurrencyUsage{Queues: map[string]int{"q": 1}, WaitingQueues: map[string]int{"q": 5}}
 	if got := pendingNamedQueueSlots(cfg, usage, map[string]int{}, queued, ""); got != 1 {
-		t.Fatalf("pending slots = %d, want 1", got)
+		t.Fatalf("pending slots with unlimited waiting = %d, want 1", got)
 	}
+	cfg.Queues[0].WaitingLimit = 2
 	usage = concurrencyUsage{Queues: map[string]int{"q": 0}, WaitingQueues: map[string]int{"q": 2}}
-	if got := pendingNamedQueueSlots(cfg, usage, map[string]int{}, queued, ""); got != 2 {
-		t.Fatalf("pending slots with waiting trees = %d, want 2", got)
-	}
-	cfg.Queues[0].Limit = 1
-	usage = concurrencyUsage{Queues: map[string]int{"q": 0}, WaitingQueues: map[string]int{"q": 1}}
 	if got := pendingNamedQueueSlots(cfg, usage, map[string]int{}, queued, ""); got != 0 {
-		t.Fatalf("pending slots at limit 1 = %d, want 0", got)
+		t.Fatalf("pending slots at waiting limit = %d, want 0", got)
+	}
+	usage = concurrencyUsage{Queues: map[string]int{"q": 0}, WaitingQueues: map[string]int{"q": 1}}
+	if got := pendingNamedQueueSlots(cfg, usage, map[string]int{}, queued, ""); got != 2 {
+		t.Fatalf("pending slots below waiting limit = %d, want 2", got)
+	}
+}
+
+func TestNormalizeConcurrencyConfigPreservesWaitingLimits(t *testing.T) {
+	cfg, err := normalizeConcurrencyConfig(concurrencyConfig{
+		MaxSessions:          5,
+		MaxWaitingSessions:   12,
+		ProjectLimits:        map[string]int{"p1": 3, "p2": 0},
+		ProjectWaitingLimits: map[string]int{"p1": 4, "p2": 6, "p3": -1},
+		Queues: []sessionQueueConfig{
+			{Name: "browser", Limit: 1, WaitingLimit: 2},
+			{Name: "build", Limit: 2, WaitingLimit: -5},
+		},
+	})
+	if err != nil {
+		t.Fatalf("normalize: %v", err)
+	}
+	if cfg.MaxSessions != 5 || cfg.MaxWaitingSessions != 12 {
+		t.Fatalf("global limits = %d/%d, want 5/12", cfg.MaxSessions, cfg.MaxWaitingSessions)
+	}
+	if cfg.ProjectLimits["p1"] != 3 || len(cfg.ProjectLimits) != 1 {
+		t.Fatalf("project limits = %+v, want p1:3", cfg.ProjectLimits)
+	}
+	if cfg.ProjectWaitingLimits["p1"] != 4 || cfg.ProjectWaitingLimits["p2"] != 6 || len(cfg.ProjectWaitingLimits) != 2 {
+		t.Fatalf("project waiting limits = %+v, want p1:4 p2:6", cfg.ProjectWaitingLimits)
+	}
+	if len(cfg.Queues) != 2 || cfg.Queues[0].WaitingLimit != 2 || cfg.Queues[1].WaitingLimit != 0 {
+		t.Fatalf("queues = %+v, want browser waiting 2 and build waiting 0", cfg.Queues)
 	}
 }
 

@@ -404,6 +404,7 @@ func (s *Server) publishSessionRow(change session.Change) {
 		sess = loaded
 	}
 	item := s.sessionListItem(sess)
+	item.JobTriggerType = s.sessionJobTriggerType(item.JobID)
 	item.Worktree, item.MainFolder = s.sessionWorktreeFields(sess)
 	// filterSessionListMetadata copies the selected keys, so the event never
 	// shares the live metadata map with a running agent.

@@ -373,7 +373,7 @@ func (s *Server) handleListJobExecutions(w http.ResponseWriter, r *http.Request)
 func (s *Server) handleListJobSessions(w http.ResponseWriter, r *http.Request) {
 	jobID := chi.URLParam(r, "jobID")
 
-	_, err := s.store.GetJob(jobID)
+	job, err := s.store.GetJob(jobID)
 	if err != nil {
 		s.errorResponse(w, http.StatusNotFound, "Job not found: "+err.Error())
 		return
@@ -385,6 +385,7 @@ func (s *Server) handleListJobSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	jobTriggerType := normalizeJobTriggerType(job.TriggerType)
 	resp := make([]SessionListItem, len(sessions))
 	for i, sess := range sessions {
 		provider, model := storageSessionProviderAndModel(sess)
@@ -401,6 +402,7 @@ func (s *Server) handleListJobSessions(w http.ResponseWriter, r *http.Request) {
 			ID:                 sess.ID,
 			AgentID:            sess.AgentID,
 			JobID:              jobID,
+			JobTriggerType:     jobTriggerType,
 			ProjectID:          projectID,
 			Provider:           provider,
 			Model:              model,

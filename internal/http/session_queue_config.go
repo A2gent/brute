@@ -17,8 +17,9 @@ const (
 )
 
 type sessionQueueConfig struct {
-	Name  string `json:"name"`
-	Limit int    `json:"limit"`
+	Name         string `json:"name"`
+	Limit        int    `json:"limit"`
+	WaitingLimit int    `json:"waiting_limit,omitempty"`
 }
 
 // parseSessionQueues returns nil (and no error) for an empty or malformed value so a
@@ -43,7 +44,11 @@ func parseSessionQueues(raw string) ([]sessionQueueConfig, error) {
 			return nil, errors.New("duplicate session queue name: " + name)
 		}
 		seen[name] = struct{}{}
-		queues = append(queues, sessionQueueConfig{Name: name, Limit: clampSessionQueueLimit(item.Limit)})
+		queues = append(queues, sessionQueueConfig{
+			Name:         name,
+			Limit:        clampSessionQueueLimit(item.Limit),
+			WaitingLimit: clampNonNegative(item.WaitingLimit, concurrencyLimitMax),
+		})
 	}
 	return queues, nil
 }

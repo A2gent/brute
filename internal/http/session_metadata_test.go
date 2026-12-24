@@ -11,6 +11,7 @@ import (
 	"github.com/A2gent/brute/internal/agent"
 	"github.com/A2gent/brute/internal/config"
 	"github.com/A2gent/brute/internal/session"
+	"github.com/A2gent/brute/internal/storage"
 )
 
 func TestApplyLeadingSessionQueueDirective(t *testing.T) {
@@ -356,6 +357,46 @@ func TestSessionToResponseIncludesFallbackActiveNode(t *testing.T) {
 	snapshot := server.sessionSnapshotStreamEvent(sess)
 	if snapshot.FallbackActiveProvider != "kimi" || snapshot.FallbackActiveModel != "kimi-k2.5" {
 		t.Fatalf("snapshot fallback active node = %q/%q, want kimi/kimi-k2.5", snapshot.FallbackActiveProvider, snapshot.FallbackActiveModel)
+	}
+}
+
+func TestSessionToResponseIncludesJobTriggerType(t *testing.T) {
+	server, store := newBruteHTTPProxyTestServer(t)
+	now := time.Now()
+	for id, triggerType := range map[string]string{"hook-job": jobTriggerWebhook, "loop-job": jobTriggerSchedule} {
+		job := &storage.RecurringJob{
+			ID: id, Name: id, TaskPrompt: "run", TaskPromptSource: "text", Enabled: true,
+			TriggerType: triggerType, CreatedAt: now, UpdatedAt: now,
+		}
+		if err := store.SaveJob(job); err != nil {
+			t.Fatalf("save job %s: %v", id, err)
+		}
+	}
+
+	for _, tc := range []struct{ name, jobID, want string }{
+		{"webhook job", "hook-job", "webhook"},
+		{"schedule job", "loop-job", "schedule"},
+		{"missing job", "deleted-job", ""},
+		{"no job", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sess := session.New("build")
+			if tc.jobID != "" {
+				sess.JobID = &tc.jobID
+			}
+			raw, err := json.Marshal(server.sessionToResponse(sess))
+			if err != nil {
+				t.Fatalf("marshal response: %v", err)
+			}
+			var payload map[string]any
+			if err := json.Unmarshal(raw, &payload); err != nil {
+				t.Fatalf("unmarshal response: %v", err)
+			}
+			got, present := payload["job_trigger_type"]
+			if present != (tc.want != "") || (present && got != tc.want) {
+				t.Fatalf("job_trigger_type = %v (present=%v), want %q", got, present, tc.want)
+			}
+		})
 	}
 }
 

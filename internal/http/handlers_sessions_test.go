@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/A2gent/brute/internal/session"
 	"github.com/A2gent/brute/internal/storage"
@@ -414,5 +415,77 @@ func TestHandleUpdateSessionTitleRejectsMissingSession(t *testing.T) {
 
 	if rec.Code != stdhttp.StatusNotFound {
 		t.Fatalf("expected 404, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestSessionListsIncludeJobTriggerType(t *testing.T) {
+	t.Parallel()
+
+	server, store := newBruteHTTPProxyTestServer(t)
+	now := time.Now()
+	want := map[string]string{}
+	for jobID, triggerType := range map[string]string{
+		"hook-job": jobTriggerWebhook, "loop-job": jobTriggerSchedule, "deleted-job": "", "": "",
+	} {
+		if triggerType != "" {
+			job := &storage.RecurringJob{
+				ID: jobID, Name: jobID, TaskPrompt: "run", TaskPromptSource: "text", Enabled: true,
+				TriggerType: triggerType, CreatedAt: now, UpdatedAt: now,
+			}
+			if err := store.SaveJob(job); err != nil {
+				t.Fatalf("save job %s: %v", jobID, err)
+			}
+		}
+		for range 2 {
+			sess, err := server.sessionManager.Create("build")
+			if err != nil {
+				t.Fatalf("create session: %v", err)
+			}
+			if jobID != "" {
+				sess.JobID = &jobID
+			}
+			if err := server.sessionManager.Save(sess); err != nil {
+				t.Fatalf("save session: %v", err)
+			}
+			want[sess.ID] = triggerType
+		}
+	}
+
+	listRows := func(path string) []map[string]any {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		server.router.ServeHTTP(rec, httptest.NewRequest(stdhttp.MethodGet, path, nil))
+		if rec.Code != stdhttp.StatusOK {
+			t.Fatalf("GET %s: expected 200, got %d: %s", path, rec.Code, rec.Body.String())
+		}
+		var rows []map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &rows); err != nil {
+			t.Fatalf("decode %s: %v", path, err)
+		}
+		return rows
+	}
+	assertRow := func(row map[string]any) {
+		t.Helper()
+		wantType := want[row["id"].(string)]
+		got, present := row["job_trigger_type"]
+		if present != (wantType != "") || (present && got != wantType) {
+			t.Fatalf("job_trigger_type = %v (present=%v), want %q", got, present, wantType)
+		}
+	}
+
+	rows := listRows("/sessions/")
+	if len(rows) != len(want) {
+		t.Fatalf("expected %d sessions, got %d", len(want), len(rows))
+	}
+	for _, row := range rows {
+		assertRow(row)
+	}
+
+	jobRows := listRows("/jobs/hook-job/sessions")
+	if len(jobRows) != 2 {
+		t.Fatalf("expected 2 job sessions, got %d", len(jobRows))
+	}
+	for _, row := range jobRows {
+		assertRow(row)
 	}
 }

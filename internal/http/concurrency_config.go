@@ -16,12 +16,14 @@ const concurrencySettingKey = storage.ConcurrencySettingKey
 const concurrencyLimitMax = 100
 
 type concurrencyConfig struct {
-	MaxSessions   int                  `json:"max_sessions"`
-	ProjectLimits map[string]int       `json:"project_limits"`
-	Queues        []sessionQueueConfig `json:"queues"`
-	MaxCPUPercent int                  `json:"max_cpu_percent"`
-	MaxRAMPercent int                  `json:"max_ram_percent"`
-	MaxGPUPercent int                  `json:"max_gpu_percent"`
+	MaxSessions          int                  `json:"max_sessions"`
+	MaxWaitingSessions   int                  `json:"max_waiting_sessions"`
+	ProjectLimits        map[string]int       `json:"project_limits"`
+	ProjectWaitingLimits map[string]int       `json:"project_waiting_limits"`
+	Queues               []sessionQueueConfig `json:"queues"`
+	MaxCPUPercent        int                  `json:"max_cpu_percent"`
+	MaxRAMPercent        int                  `json:"max_ram_percent"`
+	MaxGPUPercent        int                  `json:"max_gpu_percent"`
 }
 
 // parseConcurrencyConfig degrades a broken value to "no limits" instead of stalling every run.
@@ -43,12 +45,17 @@ func parseConcurrencyConfig(raw string) concurrencyConfig {
 }
 
 func normalizedEmptyConcurrencyConfig() concurrencyConfig {
-	return concurrencyConfig{ProjectLimits: map[string]int{}, Queues: []sessionQueueConfig{}}
+	return concurrencyConfig{
+		ProjectLimits:        map[string]int{},
+		ProjectWaitingLimits: map[string]int{},
+		Queues:               []sessionQueueConfig{},
+	}
 }
 
 func normalizeConcurrencyConfig(cfg concurrencyConfig) (concurrencyConfig, error) {
 	out := normalizedEmptyConcurrencyConfig()
 	out.MaxSessions = clampNonNegative(cfg.MaxSessions, concurrencyLimitMax)
+	out.MaxWaitingSessions = clampNonNegative(cfg.MaxWaitingSessions, concurrencyLimitMax)
 	out.MaxCPUPercent = clampNonNegative(cfg.MaxCPUPercent, 100)
 	out.MaxRAMPercent = clampNonNegative(cfg.MaxRAMPercent, 100)
 	out.MaxGPUPercent = clampNonNegative(cfg.MaxGPUPercent, 100)
@@ -56,6 +63,12 @@ func normalizeConcurrencyConfig(cfg concurrencyConfig) (concurrencyConfig, error
 		projectID = strings.TrimSpace(projectID)
 		if limit = clampNonNegative(limit, concurrencyLimitMax); projectID != "" && limit > 0 {
 			out.ProjectLimits[projectID] = limit
+		}
+	}
+	for projectID, limit := range cfg.ProjectWaitingLimits {
+		projectID = strings.TrimSpace(projectID)
+		if limit = clampNonNegative(limit, concurrencyLimitMax); projectID != "" && limit > 0 {
+			out.ProjectWaitingLimits[projectID] = limit
 		}
 	}
 	seen := make(map[string]struct{}, len(cfg.Queues))
@@ -68,7 +81,11 @@ func normalizeConcurrencyConfig(cfg concurrencyConfig) (concurrencyConfig, error
 			return out, errors.New("duplicate session queue name: " + name)
 		}
 		seen[name] = struct{}{}
-		out.Queues = append(out.Queues, sessionQueueConfig{Name: name, Limit: clampSessionQueueLimit(queue.Limit)})
+		out.Queues = append(out.Queues, sessionQueueConfig{
+			Name:         name,
+			Limit:        clampSessionQueueLimit(queue.Limit),
+			WaitingLimit: clampNonNegative(queue.WaitingLimit, concurrencyLimitMax),
+		})
 	}
 	return out, nil
 }
@@ -83,14 +100,19 @@ func clampNonNegative(n, max int) int {
 	return n
 }
 
-func (c concurrencyConfig) queueLimit(name string) (int, bool) {
+func (c concurrencyConfig) queueConfig(name string) (sessionQueueConfig, bool) {
 	name = strings.TrimSpace(name)
 	for _, queue := range c.Queues {
 		if queue.Name == name {
-			return queue.Limit, true
+			return queue, true
 		}
 	}
-	return 0, false
+	return sessionQueueConfig{}, false
+}
+
+func (c concurrencyConfig) queueLimit(name string) (int, bool) {
+	queue, ok := c.queueConfig(name)
+	return queue.Limit, ok
 }
 
 func (c concurrencyConfig) usesNamedQueue(info sessionSlotInfo) bool {
@@ -111,7 +133,7 @@ func (c concurrencyConfig) resourceLimitsEnabled() bool {
 }
 
 func (c concurrencyConfig) anyLimitEnabled() bool {
-	return c.MaxSessions > 0 || len(c.ProjectLimits) > 0 || c.resourceLimitsEnabled()
+	return c.MaxSessions > 0 || c.MaxWaitingSessions > 0 || len(c.ProjectLimits) > 0 || len(c.ProjectWaitingLimits) > 0 || c.resourceLimitsEnabled()
 }
 
 func encodeConcurrencyConfig(cfg concurrencyConfig) (string, error) {
@@ -154,6 +176,10 @@ func (c concurrencyConfig) clone() concurrencyConfig {
 	out.ProjectLimits = make(map[string]int, len(c.ProjectLimits))
 	for id, limit := range c.ProjectLimits {
 		out.ProjectLimits[id] = limit
+	}
+	out.ProjectWaitingLimits = make(map[string]int, len(c.ProjectWaitingLimits))
+	for id, limit := range c.ProjectWaitingLimits {
+		out.ProjectWaitingLimits[id] = limit
 	}
 	out.Queues = append([]sessionQueueConfig{}, c.Queues...)
 	return out

@@ -87,6 +87,7 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	projectSettings := make(map[string]map[string]string)
+	jobTriggerTypes := make(map[string]string)
 
 	items := make([]SessionListItem, 0, len(sessions))
 	for _, sess := range sessions {
@@ -109,6 +110,14 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 			if _, changed := recentChanges[sess.ID]; !changed {
 				continue
 			}
+		}
+		if item.JobID != "" {
+			triggerType, loaded := jobTriggerTypes[item.JobID]
+			if !loaded {
+				triggerType = s.sessionJobTriggerType(item.JobID)
+				jobTriggerTypes[item.JobID] = triggerType
+			}
+			item.JobTriggerType = triggerType
 		}
 		if includeMetadata {
 			item.Metadata = filterSessionListMetadata(sess.Metadata, metadataKeys)

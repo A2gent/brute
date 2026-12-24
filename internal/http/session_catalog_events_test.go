@@ -227,3 +227,20 @@ func TestSessionCatalogRowKeepsSelectionForkMetadata(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionCatalogRowIncludesJobTriggerType(t *testing.T) {
+	server, store := newUnifiedAgentsTestServer(t)
+	now := time.Now()
+	job := &storage.RecurringJob{ID: "hook-job", Name: "Hook", TriggerType: jobTriggerWebhook, CreatedAt: now, UpdatedAt: now}
+	if err := store.SaveJob(job); err != nil {
+		t.Fatal(err)
+	}
+	events, unsubscribe := server.SubscribeSessionCatalogEvents("")
+	defer unsubscribe()
+	if _, err := server.sessionManager.CreateWithJob("build", job.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := readCatalogEvent(t, events); got.Session == nil || got.Session.JobTriggerType != "webhook" {
+		t.Fatalf("catalog event = %+v, row = %+v", got, got.Session)
+	}
+}

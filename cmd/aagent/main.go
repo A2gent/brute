@@ -135,6 +135,13 @@ func runAgentWithServer(cmd *cobra.Command, args []string) error {
 
 	logging.Info("Starting aagent with HTTP server and TUI")
 
+	restoreStderr, err := redirectTerminalStderr(logging.GetLogPath())
+	if err != nil {
+		logging.Warn("Stderr stays on the terminal: %v", err)
+	} else {
+		defer restoreStderr()
+	}
+
 	// Override model if specified
 	if modelFlag != "" {
 		cfg.DefaultModel = modelFlag

@@ -182,25 +182,27 @@ func (s *Server) lookupSlotInfo(sessionID string) sessionSlotInfo {
 	return slotInfoForSession(sess)
 }
 
-func loadedConcurrencyLimit(limit int) int {
-	if limit <= 1 {
-		return limit
-	}
-	return 2 * limit
+func concurrencyWaitingFull(waitingLimit, waiting int) bool {
+	return waitingLimit > 0 && waiting >= waitingLimit
 }
 
-func concurrencyFreeSlots(limit, running, waiting int) int {
+func concurrencyFreeSlots(limit, waitingLimit, running, waiting int) int {
+	if concurrencyWaitingFull(waitingLimit, waiting) {
+		return 0
+	}
 	if limit <= 0 {
 		return 0
 	}
-	return min(limit-running, loadedConcurrencyLimit(limit)-running-waiting)
+	return limit - running
 }
 
-func concurrencyScopeFull(limit, running, waiting int) bool {
-	return concurrencyFreeSlots(limit, running, waiting) <= 0
+func concurrencyScopeFull(limit, waitingLimit, running, waiting int) bool {
+	if limit > 0 && running >= limit {
+		return true
+	}
+	return concurrencyWaitingFull(waitingLimit, waiting)
 }
 
-// admissionBlockReason returns why a session may not start now, or "" when it may.
 func admissionBlockReason(info sessionSlotInfo, cfg concurrencyConfig, usage concurrencyUsage, resourceBlock string) string {
 	if info.child {
 		return ""
@@ -208,18 +210,28 @@ func admissionBlockReason(info sessionSlotInfo, cfg concurrencyConfig, usage con
 	if info.ignoreResourceLimits {
 		resourceBlock = ""
 	}
-	if cfg.MaxSessions > 0 && concurrencyScopeFull(cfg.MaxSessions, usage.Running, usage.Waiting) {
+	if cfg.MaxSessions > 0 && usage.Running >= cfg.MaxSessions {
 		return "global session limit reached"
 	}
-	if limit, ok := cfg.queueLimit(info.queueName); ok {
-		if concurrencyScopeFull(limit, usage.Queues[info.queueName], usage.WaitingQueues[info.queueName]) {
+	if concurrencyWaitingFull(cfg.MaxWaitingSessions, usage.Waiting) {
+		return "global waiting session limit reached"
+	}
+	if queue, ok := cfg.queueConfig(info.queueName); ok {
+		if queue.Limit > 0 && usage.Queues[info.queueName] >= queue.Limit {
 			return "queue " + info.queueName + " is full"
+		}
+		if concurrencyWaitingFull(queue.WaitingLimit, usage.WaitingQueues[info.queueName]) {
+			return "queue " + info.queueName + " waiting limit reached"
 		}
 		return resourceBlock
 	}
-	if limit := cfg.ProjectLimits[info.projectID]; info.projectID != "" && limit > 0 &&
-		concurrencyScopeFull(limit, usage.Projects[info.projectID], usage.WaitingProjects[info.projectID]) {
-		return "project session limit reached"
+	if info.projectID != "" {
+		if limit := cfg.ProjectLimits[info.projectID]; limit > 0 && usage.Projects[info.projectID] >= limit {
+			return "project session limit reached"
+		}
+		if waitingLimit := cfg.ProjectWaitingLimits[info.projectID]; concurrencyWaitingFull(waitingLimit, usage.WaitingProjects[info.projectID]) {
+			return "project waiting session limit reached"
+		}
 	}
 	return resourceBlock
 }
@@ -235,7 +247,7 @@ func pendingNamedQueueSlots(cfg concurrencyConfig, usage concurrencyUsage, reser
 	}
 	slots := 0
 	for _, queue := range cfg.Queues {
-		free := concurrencyFreeSlots(queue.Limit, usage.Queues[queue.Name], usage.WaitingQueues[queue.Name])
+		free := concurrencyFreeSlots(queue.Limit, queue.WaitingLimit, usage.Queues[queue.Name], usage.WaitingQueues[queue.Name])
 		slots += max(0, min(waiting[queue.Name], free))
 	}
 	return slots

@@ -85,6 +85,7 @@ type RecurringJob struct {
 	TriggerRepository    string // Repository URL or owner/name this hook watches; empty = any
 	TriggerAgentID       string // Agent whose sessions this hook watches; empty = any
 	TriggerJobID         string // Loop or hook whose sessions this hook watches; empty = any
+	TriggerRepeatDelay   int    // Agent-source hook: seconds before it runs again after its own session finishes; 0 = off
 	WebhookEndpointID    string // Square webhook endpoint relaying events to this hook
 	WebhookURL           string // Public Square URL (includes ?secret=) to paste into the provider
 	WebhookSigningSecret string // HMAC secret for X-Hub-Signature(-256) verification

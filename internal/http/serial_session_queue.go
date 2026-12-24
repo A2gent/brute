@@ -112,11 +112,22 @@ func (s *Server) triggerSerialSessionQueue(scope string) {
 	}
 }
 
+func (s *Server) serialQueueWaitingLimitForScope(scope string) int {
+	cfg := s.loadConcurrencyConfig()
+	if scope == serialQueueAdmissionScope || scope == serialQueueGlobalScope {
+		return cfg.MaxWaitingSessions
+	}
+	projectID, queueName := splitSerialQueueScope(scope)
+	if queueName != "" {
+		if queue, ok := cfg.queueConfig(queueName); ok {
+			return queue.WaitingLimit
+		}
+	}
+	return cfg.ProjectWaitingLimits[projectID]
+}
+
 func (s *Server) serialQueueWorkerLimitLocked(scope string) int {
 	limit := s.serialQueueLimitForScope(scope)
-	if limit < 2 {
-		return limit
-	}
 	waiting := 0
 	tracker := s.activity()
 	for sessionID, claimedScope := range s.serialQueueClaimed {
@@ -127,7 +138,11 @@ func (s *Server) serialQueueWorkerLimitLocked(scope string) int {
 			waiting++
 		}
 	}
-	return min(limit+waiting, 2*limit)
+	waitingLimit := s.serialQueueWaitingLimitForScope(scope)
+	if waitingLimit > 0 && waiting >= waitingLimit {
+		return waiting
+	}
+	return min(limit+waiting, concurrencyLimitMax)
 }
 
 // triggerQueuedSessionScopes tops up every queue that already holds queued sessions of a

@@ -70,8 +70,9 @@ func (c *Client) systemOneViaLLM(ctx context.Context, payload SystemOneRequest) 
 		SystemPrompt: llmSystemPrompt,
 		Messages:     []llm.Message{{Role: "user", Content: prompt.String()}},
 		Temperature:  0,
-		// Reasoning models spend tokens before the JSON; keep enough headroom for them.
-		MaxTokens: 4096,
+		// Reasoning models spend tokens before the JSON; keep enough headroom for them. browser_act
+		// asks one question per clickable element, so the answer grows with the question count.
+		MaxTokens: 4096 + 32*len(keys),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("system one llm request failed: %w", err)

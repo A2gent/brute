@@ -442,14 +442,17 @@ type ToolsConfig struct {
 	RelevanceGateDisabled bool                 `json:"relevance_gate_disabled,omitempty"`
 	// BrowserActEnabled opts in to the Jev-driven browser loop. Off by default: it is a prototype and
 	// it holds the shared Chrome lock for the duration of a multi-step run.
-	BrowserActEnabled bool   `json:"browser_act_enabled,omitempty"`
-	Bash              string `json:"bash"` // "allow", "deny", "ask"
-	Read              string `json:"read"`
-	Write             string `json:"write"`
-	Edit              string `json:"edit"`
-	Glob              string `json:"glob"`
-	Grep              string `json:"grep"`
-	Task              string `json:"task"`
+	BrowserActEnabled bool `json:"browser_act_enabled,omitempty"`
+	// BrowserActGoalAuthorizes lets clicks that send, share, pay or delete run without asking when the
+	// goal text names that effect. Off by default: browser_act waits for the user's approval.
+	BrowserActGoalAuthorizes bool   `json:"browser_act_goal_authorizes,omitempty"`
+	Bash                     string `json:"bash"` // "allow", "deny", "ask"
+	Read                     string `json:"read"`
+	Write                    string `json:"write"`
+	Edit                     string `json:"edit"`
+	Glob                     string `json:"glob"`
+	Grep                     string `json:"grep"`
+	Task                     string `json:"task"`
 }
 
 // DefaultConfig returns the default configuration

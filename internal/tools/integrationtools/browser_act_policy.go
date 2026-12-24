@@ -199,6 +199,7 @@ func buildActQuestions(space actSpace, goal string) (map[string]jev.Question, ma
 		questions[strings.ToLower(operation)+"_target"] = jev.Question{Type: "choice", Criteria: criteria,
 			Instructions: map[string]any{"goal": goal, "operation": operation, "rules": []string{actNextAction, actTargetRules}}}
 	}
+	addActRiskQuestions(questions, space)
 	return questions, operations
 }
 
@@ -217,6 +218,7 @@ type actDecision struct {
 	Confidence       float64
 	TargetConfidence float64
 	Probability      float64
+	Risk             float64
 }
 
 // validateActAnswer ports the reference's validate_choice: a malformed distribution must never execute.
@@ -303,6 +305,11 @@ func decideAct(ctx context.Context, client *jev.Client, snap *actSnapshot, space
 	decision.Action, decision.HasAction = candidates[decision.Target], true
 	decision.TargetConfidence = targetAnswer.Confidence
 	decision.Probability = targetAnswer.Probabilities[decision.Target]
+	if operation == "CLICK" {
+		if decision.Risk, err = actRisk(response.Answers, decision.Target); err != nil {
+			return nil, err
+		}
+	}
 	return decision, nil
 }
 

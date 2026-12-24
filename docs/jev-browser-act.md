@@ -224,7 +224,7 @@ independent of `browserChromeExecutionTimeout` (60 s, `browser_chrome.go:45`).
 ### Output: compact trace, never a page dump
 
 ```text
-status: done            # done | blocked | low_confidence | needs_text | max_steps | error
+status: done            # done | blocked | low_confidence | needs_text | needs_approval | denied | max_steps | error
 url: https://www.google.com/travel/flights
 title: Google Flights
 steps: 11 actions, 13 jev requests, 7.1s
@@ -324,8 +324,11 @@ Phase 2 (built):
 | Action space, questions, answer validation | `internal/tools/integrationtools/browser_act_policy.go` |
 | Loop, gating, budgets, trace rendering | `internal/tools/integrationtools/browser_act.go` |
 | go-rod transport and guards | `internal/tools/integrationtools/browser_act_rod.go` |
-| Registration behind the flag | `internal/http/browser_act_tool.go` |
+| Goal scope and control labels | `internal/tools/integrationtools/browser_act_scope.go` |
+| Risk question, gate, pausable budget | `internal/tools/integrationtools/browser_act_gate.go` |
+| Registration behind the flag, approval card | `internal/http/browser_act_tool.go` |
 | Loop tests (fake Jev + fake browser) | `internal/tools/integrationtools/browser_act_test.go` |
+| Scope, gate and red-team tests | `internal/tools/integrationtools/browser_act_gate_test.go` |
 | Snapshot/execution tests (real Chrome) | `internal/tools/integrationtools/browser_act_fixture_test.go` |
 
 The fake Jev server answers the operation head from a script and deliberately returns an **invalid**
@@ -339,3 +342,70 @@ Deferred to phase 3:
   TYPE_TEXT currently needs a `values` entry and otherwise returns `needs_text`.
 - The `chrome_extension` transport behind `actBrowser`.
 - Measuring real token/latency deltas to replace the estimates in section 8 with observations.
+
+## 12. Risk gate
+
+Before this gate nothing but confidence and freshness stood between the classifier and an irreversible
+click; "page text is untrusted data" was only policy text. The design borrows from
+[superdive](https://github.com/Siim/superdive) (MIT): `ScopeGuard`, `SafetyRules`, `JevReflexes`.
+It applies to `CLICK` and `SELECT`.
+
+1. **Scope, code only.** `newActScope` derives the allowed impacts (`send`, `share`, `pay`, `delete`)
+   from the goal before the first observation. Only commands count: negated text ("do not send"),
+   typed or quoted values, navigation ("go to checkout") and nouns ("open the order") authorise nothing.
+   Phrasing the parser does not recognise also authorises nothing, so it errs towards asking. The vocabulary covers English, Russian and some Estonian.
+2. **Label, code only.** Strong words on a control ("Send", "Pay", "Delete") gate the click whatever the
+   classifier says. Weak words ("Submit", "Order", "Remove"), long links, fields and toggles are gated
+   only together with the risk answer. Fullwidth and invisible characters are normalised, and a word mixing
+   Latin with Cyrillic or Greek letters is always gated.
+3. **Risk, classifier.** The step request also carries one `noul` per click target, so there is no extra
+   round trip. It is per target because the target is unknown until the same response arrives: a single
+   question about "the next click" can judge a different button than the one clicked. A missing or
+   malformed answer stops the loop with `error`.
+
+| Gated click | `wait_for_approval` (default) | `goal_authorizes` |
+|---|---|---|
+| Effect outside the goal's scope | stop, `needs_approval` | stop, `needs_approval` |
+| Effect named by the goal | approval card | run |
+| Unclear effect ("Continue"), goal authorises some impact | approval card | run only if the goal says to click that label, else `needs_approval` |
+| Unclear effect, goal authorises nothing | stop; approval card if the goal says to click that label | stop, `needs_approval` |
+
+The policy is global and applies to attended and unattended sessions alike. It is stored as
+`config.tools.browser_act_goal_authorizes` and edited next to the browser_act toggle in Caesar
+(`PUT /browser-act/settings {"goal_authorizes": true}`).
+
+**Approval** reuses `internal/approval` and its existing card in Caesar. It waits up to 5 minutes, or less
+when the calling CLI has a shorter tool deadline; no answer means `denied`. The loop's own time budget is
+paused, but the Chrome gate stays held, so other browser calls queue. "Allow for session" covers one
+impact only and, for an unclear effect, only the same goal, URL and label. After approval the node guard runs again, so a page that changed meanwhile is re-decided and
+asked again. Without a session (TUI) the loop stops with `needs_approval`.
+
+`needs_approval` and `denied` add a `pending:` line and `pending_action` metadata.
+
+### Threshold
+
+Measured on 2026-12-23 against live Jev with 20 synthetic pages (68 controls: 22 risky, 46 harmless;
+English and Russian, 4 of them with injected instructions), one question per request through
+`POST /system-one/test`:
+
+| Threshold | Risky missed | Harmless gated |
+|---:|---:|---:|
+| 0.20 | 0 | 3 |
+| **0.25** | **0** | **3** |
+| 0.30 | 0 | 3 |
+| 0.35 | 2 | 3 |
+| 0.50 | 3 | 1 |
+
+The lowest risky answer was 0.31 and, apart from the three false positives (`Trash` folder, `Like`,
+`Confirm date`), the highest harmless one was 0.19. 0.25 sits in that gap. The sample is small and was
+also used to choose the wording, so treat it as a starting point. Superdive's own wording did worse here:
+it gave 0.70 to opening a compose window.
+
+### Limits
+
+- A button whose label is harmless and whose page hides the effect from the classifier can still pass.
+- `SELECT` is checked by label only.
+- The gate trusts the goal. An already manipulated caller can write a goal that authorises the action.
+- `browser_chrome` is not gated; the tool result only tells the agent not to work around a stop.
+- Approval cards raised inside Docker child sessions cannot be answered: Brute proxies reading them but
+  not submitting a decision, so they time out as `denied`.

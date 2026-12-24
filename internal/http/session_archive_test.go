@@ -158,7 +158,7 @@ func TestArchiveSessionRejectsRunningSession(t *testing.T) {
 	}
 }
 
-func TestCreateChildRejectsArchivedParent(t *testing.T) {
+func TestCreateChildAllowedUnderArchivedParent(t *testing.T) {
 	server, sessionManager := newSessionArchiveTestServer(t)
 	parent, err := sessionManager.Create("build")
 	if err != nil {
@@ -178,8 +178,8 @@ func TestCreateChildRejectsArchivedParent(t *testing.T) {
 	}
 	rec := httptest.NewRecorder()
 	server.router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(string(body))))
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("create child status = %d, want conflict: %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create child status = %d, want created: %s", rec.Code, rec.Body.String())
 	}
 }
 

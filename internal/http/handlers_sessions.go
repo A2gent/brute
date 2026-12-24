@@ -254,10 +254,6 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 			s.errorResponse(w, http.StatusBadRequest, "Parent session not found: "+err.Error())
 			return
 		}
-		if sessionArchivedAt(parentSession) != nil {
-			s.errorResponse(w, http.StatusConflict, "Parent session is archived; restore it before creating a child")
-			return
-		}
 		if req.ProjectID == "" && parentSession.ProjectID != nil {
 			req.ProjectID = strings.TrimSpace(*parentSession.ProjectID)
 		}

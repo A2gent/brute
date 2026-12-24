@@ -7,6 +7,10 @@
 //	<dir>/queue.lock     held while collecting slots, so only one waiter collects at a time.
 //	                     For its first minutes a waiter takes all its slots at once or none and
 //	                     frees this lock, so a small job may pass a big one; then it keeps both
+//	<dir>/hook.lock      held by one urgent job of a commit hook from its wait to its end; " waiting: "
+//	                     in the text means it still waits. It takes one slot without queue.lock, and
+//	                     meanwhile the holder of queue.lock gives back its slots and takes none.
+//	                     Brute starts no such job, it only makes way
 //	<dir>/core-NN.lock   one exclusive lock per core; the text inside names the holder
 //	<dir>/capacity       optional number of slots; default is the core count minus 4
 //	<dir>/low-memory-start   stamp of the last start in spite of low memory, one per 30 s

@@ -90,6 +90,46 @@ func TestSmallJobPassesBigOneOnlyWhilePatienceLasts(t *testing.T) {
 	}
 }
 
+func TestWaiterMakesWayForAHookJob(t *testing.T) {
+	previous := patience
+	t.Cleanup(func() { patience = previous })
+	patience = 0
+	useSlots(t, "4")
+	running := take(t, 2, "running")
+	defer running.Release()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan *Slots, 1)
+	go func() {
+		big, _ := Acquire(ctx, 4, "big")
+		done <- big
+	}()
+	defer func() {
+		cancel()
+		(<-done).Release()
+	}()
+	used := func(want int) {
+		t.Helper()
+		usage := Usage{}
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+			if usage, _ = CurrentUsage(); usage.Used == want {
+				return
+			}
+		}
+		t.Fatalf("usage = %+v, want %d used", usage, want)
+	}
+	used(4)
+
+	lane, err := tryLock(filepath.Join(Dir(), "hook.lock"))
+	if err != nil || lane == nil {
+		t.Fatalf("hook.lock = %v, %v", lane, err)
+	}
+	defer lane.Close()
+	sign(lane, "waiting: scan")
+	used(2)
+	sign(lane, "scan")
+	used(4)
+}
+
 func TestRequestAboveCapacityTakesTheWholeMachine(t *testing.T) {
 	useSlots(t, "2")
 	slots := take(t, 9, "suite")

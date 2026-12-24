@@ -75,7 +75,12 @@ func collect(ctx context.Context, dir string, cores int, label string, memory bo
 		}
 		full := false
 		if err == nil && gate != nil {
-			full, err = slots.fill(dir, cores, label, taken)
+			if hookWaits(dir) {
+				slots.Release()
+				clear(taken)
+			} else {
+				full, err = slots.fill(dir, cores, label, taken)
+			}
 		}
 		waited := time.Since(started)
 		allowed := full
@@ -105,8 +110,17 @@ func collect(ctx context.Context, dir string, cores int, label string, memory bo
 	}
 }
 
+func hookWaits(dir string) bool {
+	label, info := holder(filepath.Join(dir, "hook.lock"))
+	return info != nil && strings.Contains(label, " waiting: ")
+}
+
 func heldSlot(dir string, index int) (string, os.FileInfo) {
-	file, err := os.Open(slotPath(dir, index))
+	return holder(slotPath(dir, index))
+}
+
+func holder(path string) (string, os.FileInfo) {
+	file, err := os.Open(path)
 	if err != nil {
 		return "", nil
 	}

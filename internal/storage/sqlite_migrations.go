@@ -91,6 +91,7 @@ func (s *SQLiteStore) migrate() error {
 		// Migration: Add job_id column to sessions
 		`ALTER TABLE sessions ADD COLUMN job_id TEXT`,
 		`CREATE INDEX IF NOT EXISTS idx_sessions_job_id ON sessions(job_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_sessions_active_project_created ON sessions(project_id, created_at DESC) WHERE ` + activeSessionSQL,
 		// App settings key/value table for Brute-managed settings only. User
 		// environment variables live in custom_env and are applied explicitly.
 		`CREATE TABLE IF NOT EXISTS app_settings (

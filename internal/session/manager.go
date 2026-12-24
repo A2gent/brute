@@ -527,6 +527,24 @@ func (m *Manager) ListForDisplay(projectID string) ([]*Session, error) {
 	return m.List()
 }
 
+func (m *Manager) ListActiveForDisplay(projectID string) ([]*Session, error) {
+	store, ok := m.store.(interface {
+		ListActiveSessionsForDisplay(string) ([]*storage.Session, error)
+	})
+	if !ok {
+		return m.ListForDisplay(projectID)
+	}
+	stored, err := store.ListActiveSessionsForDisplay(projectID)
+	if err != nil {
+		return nil, err
+	}
+	sessions := make([]*Session, len(stored))
+	for i, row := range stored {
+		sessions[i] = m.fromStorage(row)
+	}
+	return sessions, nil
+}
+
 // ListRelatedForDisplay reads only the parent and immediate children of a session.
 func (m *Manager) ListRelatedForDisplay(projectID, sessionID string) ([]*Session, error) {
 	if store, ok := m.store.(interface {

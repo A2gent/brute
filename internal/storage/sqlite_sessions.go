@@ -245,6 +245,8 @@ const sessionToolCallCountSQL = `CASE WHEN sessions.status IN ('running', 'waiti
 // Metadata is authoritative; filter legacy imports without reading stale projections.
 const displaySessionMetadataSQL = "CASE WHEN json_valid(metadata) THEN json_remove(metadata, '$.context_compression_store', '$.system_prompt_snapshot') ELSE metadata END"
 
+const activeSessionSQL = "CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$." + SessionArchivedAtKey + "') END IS NULL"
+
 func (s *SQLiteStore) getSession(id, metadataSQL string, includeMessages bool, limit int, before string) (*Session, error) {
 	var sess Session
 	var metadata sql.NullString
@@ -408,15 +410,19 @@ func (s *SQLiteStore) ListSessionsForDisplay(projectID string) ([]*Session, erro
 	return s.listSessions(displaySessionMetadataSQL, projectID)
 }
 
+func (s *SQLiteStore) ListActiveSessionsForDisplay(projectID string) ([]*Session, error) {
+	return s.listSessionRows(displaySessionMetadataSQL, projectID, "", true)
+}
+
 func (s *SQLiteStore) ListRelatedSessionsForDisplay(projectID, sessionID string) ([]*Session, error) {
-	return s.listSessionRows(displaySessionMetadataSQL, projectID, sessionID)
+	return s.listSessionRows(displaySessionMetadataSQL, projectID, sessionID, false)
 }
 
 func (s *SQLiteStore) listSessions(metadataSQL, projectID string) ([]*Session, error) {
-	return s.listSessionRows(metadataSQL, projectID, "")
+	return s.listSessionRows(metadataSQL, projectID, "", false)
 }
 
-func (s *SQLiteStore) listSessionRows(metadataSQL, projectID, relatedTo string) ([]*Session, error) {
+func (s *SQLiteStore) listSessionRows(metadataSQL, projectID, relatedTo string, activeOnly bool) ([]*Session, error) {
 	where := ""
 	var args []interface{}
 	if projectID != "" {
@@ -431,6 +437,14 @@ func (s *SQLiteStore) listSessionRows(metadataSQL, projectID, relatedTo string) 
 		}
 		where += "(parent_id = ? OR id = (SELECT parent_id FROM sessions WHERE id = ?))"
 		args = append(args, relatedTo, relatedTo)
+	}
+	if activeOnly {
+		if where == "" {
+			where = " WHERE "
+		} else {
+			where += " AND "
+		}
+		where += activeSessionSQL
 	}
 	rows, err := s.sessionReader().Query(`
 		SELECT id, agent_id, parent_id, job_id, project_id, title, summary, status, `+metadataSQL+`, task_progress, `+sessionToolCallCountSQL+`, created_at, updated_at

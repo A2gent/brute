@@ -25,8 +25,12 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 	var sessions []*session.Session
 	var err error
 	projectID := strings.TrimSpace(r.URL.Query().Get("project_id"))
+	// Archived (completed) sessions are hidden unless explicitly requested.
+	archiveFilter := normalizeSessionArchiveFilter(r.URL.Query().Get("archived"))
 	if relatedTo := strings.TrimSpace(r.URL.Query().Get("related_to")); relatedTo != "" {
 		sessions, err = s.sessionManager.ListRelatedForDisplay(projectID, relatedTo)
+	} else if archiveFilter == sessionArchiveFilterExclude {
+		sessions, err = s.sessionManager.ListActiveForDisplay(projectID)
 	} else {
 		sessions, err = s.sessionManager.ListForDisplay(projectID)
 	}
@@ -40,8 +44,6 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 	filterProjectID := strings.TrimSpace(r.URL.Query().Get("project_id"))
 	searchQuery := strings.TrimSpace(r.URL.Query().Get("search"))
 	metadataKeys := parseSessionListMetadataKeys(r.URL.Query().Get("metadata_keys"))
-	// Archived (completed) sessions are hidden unless explicitly requested.
-	archiveFilter := normalizeSessionArchiveFilter(r.URL.Query().Get("archived"))
 
 	var since time.Time
 	var recentChanges map[string]sessionCatalogChange
@@ -82,6 +84,7 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 	}
 	parents := make(map[string]string, len(sessions))
 	for _, sess := range sessions {
+		parents[sess.ID] = ""
 		if sess.ParentID != nil {
 			parents[sess.ID] = *sess.ParentID
 		}
@@ -132,8 +135,13 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 			}
 			// Continuations work in their ancestor's worktree, same walk as sessionWorktree.
 			wt := worktrees[sess.ID]
-			for id := sess.ID; wt == nil && parents[id] != ""; id = parents[id] {
-				wt = worktrees[parents[id]]
+			ancestorID := sess.ID
+			for wt == nil && parents[ancestorID] != "" {
+				ancestorID = parents[ancestorID]
+				wt = worktrees[ancestorID]
+			}
+			if _, loaded := parents[ancestorID]; wt == nil && !loaded && len(worktrees) > 0 {
+				wt = s.sessionWorktree(sess)
 			}
 			item.Worktree, item.MainFolder = sessionWorktreePayload(wt, settings)
 		}

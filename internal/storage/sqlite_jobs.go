@@ -121,15 +121,16 @@ func (s *SQLiteStore) SaveJob(job *RecurringJob) error {
 //     making a toggled-off loop re-enable itself and appear to "keep coming back". So we
 //     only touch the scheduling columns the run is actually responsible for.
 func (s *SQLiteStore) UpdateExistingJob(job *RecurringJob) (bool, error) {
+	// A schedule edited during the run already set its own next_run_at; the run only knows the old cron.
 	result, err := s.db.Exec(`
 		UPDATE recurring_jobs SET
 			last_run_at = ?,
-			next_run_at = ?,
+			next_run_at = CASE WHEN schedule_cron = ? THEN ? ELSE next_run_at END,
 			quota_wait_until = ?,
 			quota_wait_provider = ?,
 			updated_at = ?
 		WHERE id = ?
-	`, job.LastRunAt, job.NextRunAt, job.QuotaWaitUntil, job.QuotaWaitProvider, job.UpdatedAt, job.ID)
+	`, job.LastRunAt, job.ScheduleCron, job.NextRunAt, job.QuotaWaitUntil, job.QuotaWaitProvider, job.UpdatedAt, job.ID)
 	if err != nil {
 		return false, fmt.Errorf("failed to update job: %w", err)
 	}

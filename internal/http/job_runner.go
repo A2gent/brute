@@ -10,7 +10,6 @@ import (
 	"github.com/A2gent/brute/internal/session"
 	"github.com/A2gent/brute/internal/storage"
 	"github.com/google/uuid"
-	"github.com/robfig/cron/v3"
 	"strings"
 	"time"
 )
@@ -28,6 +27,7 @@ Examples:
 - "every hour" -> "0 * * * *"
 - "every weekday at 8:30am" -> "30 8 * * 1-5"
 - "every 15 minutes" -> "*/15 * * * *"
+- "every day at 05:00, 11:30" -> "0 5 * * *;30 11 * * *" (join expressions with ";" when one cannot hold the exact times)
 
 Cron expression:`
 
@@ -72,9 +72,8 @@ func (s *Server) parseScheduleToCron(ctx context.Context, scheduleText string) (
 
 	cronExpr = strings.TrimSpace(cronExpr)
 
-	fields := strings.Fields(cronExpr)
-	if len(fields) != 5 {
-		return "", fmt.Errorf("invalid cron expression: %s", cronExpr)
+	if _, err := s.calculateNextRun(cronExpr, time.Now()); err != nil {
+		return "", fmt.Errorf("%w: %s", err, cronExpr)
 	}
 
 	return cronExpr, nil
@@ -82,12 +81,7 @@ func (s *Server) parseScheduleToCron(ctx context.Context, scheduleText string) (
 
 // calculateNextRun calculates the next run time based on cron expression
 func (s *Server) calculateNextRun(cronExpr string, after time.Time) (time.Time, error) {
-	parser := cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
-	schedule, err := parser.Parse(cronExpr)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("invalid cron expression: %w", err)
-	}
-	return schedule.Next(after), nil
+	return jobs.NextRun(cronExpr, after)
 }
 
 // executeJob runs a job and returns the execution record

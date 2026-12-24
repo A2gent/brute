@@ -32,3 +32,29 @@ func TestCreateJobKeepsProvidedScheduleCron(t *testing.T) {
 		t.Fatalf("invalid cron status = %d, want 400", rec.Code)
 	}
 }
+
+func TestUpdateJobKeepsProvidedScheduleCron(t *testing.T) {
+	server, _ := newUnifiedAgentsTestServer(t)
+	send := func(method, path, body string) (int, JobResponse) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		server.router.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+		var job JobResponse
+		_ = json.Unmarshal(rec.Body.Bytes(), &job)
+		return rec.Code, job
+	}
+	_, created := send(http.MethodPost, "/jobs", `{"name":"Slots","schedule_text":"daily","schedule_cron":"0 5 * * *","task_prompt":"do it","enabled":true}`)
+
+	const cron = "0 5 * * *;30 11 * * *"
+	code, updated := send(http.MethodPut, "/jobs/"+created.ID, `{"schedule_text":"every day at 05:00, 11:30","schedule_cron":"`+cron+`"}`)
+	if code != http.StatusOK || updated.ScheduleCron != cron || updated.ScheduleHuman != "every day at 05:00, 11:30" || updated.NextRunAt == nil {
+		t.Fatalf("update status = %d, job = %+v", code, updated)
+	}
+	if !updated.Enabled || updated.Name != "Slots" {
+		t.Fatalf("schedule update changed other fields: %+v", updated)
+	}
+
+	if code, _ := send(http.MethodPut, "/jobs/"+created.ID, `{"schedule_cron":"nope"}`); code != http.StatusBadRequest {
+		t.Fatalf("invalid cron status = %d, want 400", code)
+	}
+}

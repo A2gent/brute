@@ -15,7 +15,6 @@ import (
 	"github.com/A2gent/brute/internal/storage"
 	"github.com/A2gent/brute/internal/tools"
 	"github.com/google/uuid"
-	"github.com/robfig/cron/v3"
 )
 
 // Scheduler manages recurring job execution
@@ -379,10 +378,5 @@ func (s *Scheduler) failExecution(exec *storage.JobExecution, sess *session.Sess
 
 // calculateNextRun calculates the next run time based on cron expression
 func (s *Scheduler) calculateNextRun(cronExpr string, after time.Time) (time.Time, error) {
-	parser := cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
-	schedule, err := parser.Parse(cronExpr)
-	if err != nil {
-		return time.Time{}, err
-	}
-	return schedule.Next(after), nil
+	return jobs.NextRun(cronExpr, after)
 }

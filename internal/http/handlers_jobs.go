@@ -273,12 +273,24 @@ func (s *Server) handleUpdateJob(w http.ResponseWriter, r *http.Request) {
 	if isWebhook {
 		// Clear the cron so finishing a hook run cannot compute a stale next_run_at.
 		job.ScheduleHuman, job.ScheduleCron, job.NextRunAt = "", "", nil
-	} else if wasWebhook && req.ScheduleText == "" {
+	} else if wasWebhook && req.ScheduleText == "" && strings.TrimSpace(req.ScheduleCron) == "" {
 		s.errorResponse(w, http.StatusBadRequest, "Schedule text is required")
 		return
 	}
 
-	if !isWebhook && req.ScheduleText != "" && (req.ScheduleText != job.ScheduleHuman || wasWebhook || job.ScheduleCron == "") {
+	if cronExpr := strings.TrimSpace(req.ScheduleCron); !isWebhook && cronExpr != "" {
+		nextRun, err := s.calculateNextRun(cronExpr, time.Now())
+		if err != nil {
+			s.errorResponse(w, http.StatusBadRequest, "Invalid schedule_cron: "+err.Error())
+			return
+		}
+		job.ScheduleHuman = req.ScheduleText
+		if job.ScheduleHuman == "" {
+			job.ScheduleHuman = cronExpr
+		}
+		job.ScheduleCron = cronExpr
+		job.NextRunAt = &nextRun
+	} else if !isWebhook && req.ScheduleText != "" && (req.ScheduleText != job.ScheduleHuman || wasWebhook || job.ScheduleCron == "") {
 		cronExpr, err := s.parseScheduleToCron(r.Context(), req.ScheduleText)
 		if err != nil {
 			s.errorResponse(w, http.StatusBadRequest, "Failed to parse schedule: "+err.Error())

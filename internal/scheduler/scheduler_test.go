@@ -48,6 +48,31 @@ func TestRescheduleJobAfterAttemptDoesNotResurrectDeletedJob(t *testing.T) {
 	}
 }
 
+func TestRescheduleKeepsNextRunOfScheduleEditedDuringRun(t *testing.T) {
+	store, err := storage.NewSQLiteStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewSQLiteStore: %v", err)
+	}
+	defer store.Close()
+
+	now := time.Now().UTC().Truncate(time.Second)
+	running := &storage.RecurringJob{ID: "edited", Name: "edited", ScheduleHuman: "daily", ScheduleCron: "0 5 * * *",
+		TaskPrompt: "work", TaskPromptSource: "text", Enabled: true, CreatedAt: now, UpdatedAt: now}
+	edited := *running
+	next := now.Add(time.Minute)
+	edited.ScheduleCron, edited.NextRunAt = "0 5 * * *;30 11 * * *", &next
+	if err := store.SaveJob(&edited); err != nil {
+		t.Fatalf("SaveJob: %v", err)
+	}
+
+	(&Scheduler{store: store}).rescheduleJobAfterAttempt(running, now)
+
+	got, err := store.GetJob("edited")
+	if err != nil || got.NextRunAt == nil || !got.NextRunAt.Equal(next) || got.LastRunAt == nil {
+		t.Fatalf("job = %+v, %v; want next run %v and a last run", got, err, next)
+	}
+}
+
 func TestCreateBaseLLMClientAcceptsOpenAICodexOAuth(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.ActiveProvider = string(config.ProviderOpenAICodex)

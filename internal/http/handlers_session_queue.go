@@ -49,6 +49,66 @@ func (s *Server) handleStartQueuedSessions(w http.ResponseWriter, r *http.Reques
 	s.jsonResponse(w, http.StatusOK, resp)
 }
 
+const continueSessionPrompt = "Continue"
+
+func (s *Server) handleContinueSessions(w http.ResponseWriter, r *http.Request) {
+	ids, ok := s.decodeQueueSessionIDs(w, r)
+	if !ok {
+		return
+	}
+
+	resp := QueueSessionsMutationResponse{
+		Updated: make([]string, 0, len(ids)),
+		Skipped: make([]string, 0),
+	}
+	for _, id := range ids {
+		if !s.continueStoppedSession(id) {
+			resp.Skipped = append(resp.Skipped, id)
+			continue
+		}
+		resp.Updated = append(resp.Updated, id)
+	}
+	s.jsonResponse(w, http.StatusOK, resp)
+}
+
+// continueStoppedSession goes through the admission queue, so a bulk continue
+// never starts more sessions than the concurrency limits allow.
+func (s *Server) continueStoppedSession(id string) bool {
+	_, release, err := s.sessionManager.AcquireRun(s.sessionRunParentContext(), id)
+	if err != nil {
+		return false
+	}
+	defer release()
+
+	sess, err := s.sessionManager.Get(id)
+	if err != nil || s.sessionIsBusy(sess) || sessionArchivedAt(sess) != nil {
+		return false
+	}
+	switch sess.Status {
+	case session.StatusPaused, session.StatusFailed, session.StatusCompleted:
+	default:
+		return false
+	}
+	if err := s.settlePausedTransition(sess, "closed by a new user message"); err != nil {
+		logging.Warn("Failed to continue session %s: %v", id, err)
+		return false
+	}
+	if pendingDeliveryBlocked(sess) != nil {
+		return false
+	}
+
+	// Same retry rule as the chat: an unanswered "Continue" is not repeated.
+	if last, _ := lastUserMessage(sess); sess.Status == session.StatusCompleted || last != continueSessionPrompt {
+		sess.AddUserMessage(continueSessionPrompt)
+	}
+	delete(sess.Metadata, "pending_question")
+	if err := s.queueSessionForAdmission(sess); err != nil {
+		logging.Warn("Failed to continue session %s: %v", id, err)
+		return false
+	}
+	return true
+}
+
 func (s *Server) handleDismissQueuedSessions(w http.ResponseWriter, r *http.Request) {
 	ids, ok := s.decodeQueueSessionIDs(w, r)
 	if !ok {

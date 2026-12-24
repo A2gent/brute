@@ -349,6 +349,7 @@ func (s *Server) registerSessionRoutes(r chi.Router) {
 		r.Post("/queue/resume", s.handleResumeQueuedSessions)
 		r.Post("/queue/start", s.handleStartQueuedSessions)
 		r.Post("/queue/dismiss", s.handleDismissQueuedSessions)
+		r.Post("/queue/continue", s.handleContinueSessions)
 		// Static /events must be registered before /{sessionID} so "events" is not a session id.
 		r.Get("/events", s.handleSessionCatalogEvents)
 		r.Get("/{sessionID}/log", s.handleDownloadSessionLog)

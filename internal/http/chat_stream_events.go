@@ -101,6 +101,9 @@ func (s *Server) agentEventToStreamEvent(sess *session.Session, providerType con
 				Recovered:     ev.Provider.Recovered,
 			},
 		}, true
+	case agent.EventUsage:
+		usage := usageResponseFromLLM(ev.Usage)
+		return ChatStreamEvent{Type: "usage", Step: ev.Step, Usage: &usage}, true
 	case agent.EventLLMRuntime:
 		return runtimeAgentEventToStreamEvent(ev)
 	default:

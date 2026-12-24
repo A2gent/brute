@@ -64,6 +64,7 @@ const (
 	EventToolCompleted      EventType = "tool_completed"
 	EventProviderTrace      EventType = "provider_trace"
 	EventLLMRuntime         EventType = "llm_runtime"
+	EventUsage              EventType = "usage"
 )
 
 const (
@@ -155,6 +156,7 @@ type Event struct {
 	ToolResult   *ToolResultEvent // Populated for EventToolCompleted (single result)
 	Provider     *ProviderTraceEvent
 	Runtime      *llm.StreamEvent // Populated for EventLLMRuntime
+	Usage        llm.TokenUsage   // Cumulative run usage, populated for EventUsage
 }
 
 // ToolCallEvent represents a tool call being executed.

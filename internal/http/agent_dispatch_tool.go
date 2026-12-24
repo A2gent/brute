@@ -728,7 +728,8 @@ func applyDockerDelegationStreamEvent(resp *ChatResponse, event ChatStreamEvent)
 	if len(event.Messages) > 0 {
 		resp.Messages = event.Messages
 	}
-	if event.Usage != nil {
+	// A failed turn reports usage without its interrupted call, so live totals win.
+	if event.Usage != nil && (event.Type != "error" || event.Usage.InputTokens >= resp.Usage.InputTokens) {
 		resp.Usage = *event.Usage
 	}
 	if event.Type == "done" {

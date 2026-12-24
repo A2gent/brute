@@ -31,6 +31,10 @@ func (s *Server) runDirectAgentTurn(ctx context.Context, sess *session.Session, 
 			}
 			return
 		}
+		if event.Type == "usage" {
+			s.mirrorDirectAgentUsage(sess, event.Usage)
+			return
+		}
 		if event.Type == "provider_transition" {
 			event = s.mirrorDirectAgentTransition(sess, event)
 		}

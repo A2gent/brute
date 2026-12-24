@@ -23,6 +23,18 @@ import (
 func (a *Agent) loop(ctx context.Context, sess *session.Session, onEvent func(Event)) (string, llm.TokenUsage, error) {
 	step := 0
 	totalUsage := llm.TokenUsage{}
+	if onEvent != nil {
+		forward := onEvent
+		onEvent = func(ev Event) {
+			if ev.Type == EventUsage {
+				ev.Usage.InputTokens += totalUsage.InputTokens
+				ev.Usage.OutputTokens += totalUsage.OutputTokens
+				ev.Usage.CachedInputTokens += totalUsage.CachedInputTokens
+				ev.Usage.ReasoningTokens += totalUsage.ReasoningTokens
+			}
+			forward(ev)
+		}
+	}
 	emptyFinalResponseRetries := 0
 	transientUserPrompt := ""
 	if !sess.IsAutoReadOnly() && sess.WriteRequested() {
@@ -185,6 +197,9 @@ func (a *Agent) loop(ctx context.Context, sess *session.Session, onEvent func(Ev
 		totalUsage.OutputTokens += response.Usage.OutputTokens
 		totalUsage.CachedInputTokens += response.Usage.CachedInputTokens
 		totalUsage.ReasoningTokens += response.Usage.ReasoningTokens
+		if onEvent != nil {
+			onEvent(Event{Type: EventUsage, Step: step})
+		}
 		a.addTokenUsageMetadata(sess, response.Usage)
 		recordLLMRequestMetadata(sess, llmStart, a.config.Provider, a.config.Model, response.Usage)
 
@@ -604,6 +619,9 @@ func (a *Agent) callLLM(ctx context.Context, sess *session.Session, request *llm
 		}
 		if onEvent == nil {
 			return nil
+		}
+		if ev.Type == llm.StreamEventUsage {
+			onEvent(Event{Type: EventUsage, Step: step, Usage: ev.Usage})
 		}
 		if ev.Type == llm.StreamEventContentDelta && ev.ContentDelta != "" {
 			onEvent(Event{

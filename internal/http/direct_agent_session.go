@@ -344,6 +344,7 @@ func appendDirectAgentReply(sess *session.Session, resp ChatResponse) {
 // total_input_tokens gets the uncached part, which approximates the
 // context-growth metric native sessions record (agent/metadata.go).
 func addDirectAgentUsage(sess *session.Session, usage UsageResponse) {
+	clearDirectAgentLiveUsage(sess)
 	if usage.InputTokens <= 0 && usage.OutputTokens <= 0 {
 		return
 	}

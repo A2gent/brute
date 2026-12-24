@@ -122,6 +122,10 @@ func TestCallLLMForwardsStructuredRuntimeEventsUnchanged(t *testing.T) {
 				t.Fatalf("runtime[%d] payload mismatch: %v", runtimeIdx, err)
 			}
 			runtimeIdx++
+		case EventUsage:
+			if ev.Usage.InputTokens != 10 || ev.Usage.OutputTokens != 5 {
+				t.Fatalf("usage event = %+v, want 10 in / 5 out", ev.Usage)
+			}
 		default:
 			t.Fatalf("unexpected event type %q", ev.Type)
 		}

@@ -6,7 +6,10 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -128,6 +131,73 @@ func TestWaiterMakesWayForAHookJob(t *testing.T) {
 	used(2)
 	sign(lane, "scan")
 	used(4)
+}
+
+func TestWaitersStartInTheOrderTheyCame(t *testing.T) {
+	useSlots(t, "4")
+	running := take(t, 1, "running")
+	order := make(chan int, 4)
+	for number := range 4 {
+		go func() {
+			slots, err := Acquire(context.Background(), 4, "job")
+			if err != nil {
+				number = -1
+			}
+			order <- number
+			slots.Release()
+		}()
+		time.Sleep(100 * time.Millisecond)
+	}
+	running.Release()
+	for want := range 4 {
+		if got := <-order; got != want {
+			t.Fatalf("job %d started, want %d", got, want)
+		}
+	}
+}
+
+func TestTicketHoldsTheLineOnlyWhileItIsRenewed(t *testing.T) {
+	useSlots(t, "4")
+	other := newTicket(Dir(), 1) // the same file a waiter of tools/heavy_slots.py writes
+	short, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+	defer cancel()
+	if _, err := Acquire(short, 1, "job"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("acquire before the older waiter = %v, want deadline", err)
+	}
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(other.path(), old, old); err != nil {
+		t.Fatal(err)
+	}
+	take(t, 1, "job").Release()
+	left, err := os.ReadDir(filepath.Join(Dir(), "line"))
+	if err != nil || len(left) != 0 {
+		t.Fatalf("tickets left: %v, %v", left, err)
+	}
+}
+
+func TestTicketOfADeadProcessIsDropped(t *testing.T) {
+	useSlots(t, "4")
+	dead := exec.Command("true")
+	if err := dead.Run(); err != nil {
+		t.Fatal(err)
+	}
+	place := newTicket(Dir(), 1)
+	name := strings.Replace(place.path(), "-"+strconv.Itoa(os.Getpid())+"-", "-"+strconv.Itoa(dead.Process.Pid)+"-", 1)
+	if err := os.Rename(place.path(), name); err != nil {
+		t.Fatal(err)
+	}
+	take(t, 1, "job").Release()
+	if _, err := os.Stat(name); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the ticket of a dead process stays: %v", err)
+	}
+}
+
+func TestBrokenLineFolderStopsNoJob(t *testing.T) {
+	useSlots(t, "4")
+	if err := os.WriteFile(filepath.Join(Dir(), "line"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	take(t, 1, "job").Release()
 }
 
 func TestRequestAboveCapacityTakesTheWholeMachine(t *testing.T) {

@@ -11,6 +11,11 @@
 //	                     in the text means it still waits. It takes one slot without queue.lock, and
 //	                     meanwhile the holder of queue.lock gives back its slots and takes none.
 //	                     Brute starts no such job, it only makes way
+//	<dir>/line/<start>-* ticket of a waiter: 20 digits of its start in ns, inside the cores it needs
+//	                     and "memory" while it lacks memory. The name goes on with the PID. A waiter
+//	                     renews it at every poll; one not renewed for 10 s or of a dead process does
+//	                     not count. The oldest goes first: a younger job
+//	                     passes only an older one that lacks memory, or lacks cores in its first minutes
 //	<dir>/core-NN.lock   one exclusive lock per core; the text inside names the holder
 //	<dir>/capacity       optional number of slots; default is the core count minus 4
 //	<dir>/low-memory-start   stamp of the last start in spite of low memory, one per 30 s

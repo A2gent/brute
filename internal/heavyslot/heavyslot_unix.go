@@ -68,16 +68,25 @@ func collect(ctx context.Context, dir string, cores int, label string, memory bo
 	taken := map[int]bool{}
 	var gate *os.File
 	defer func() { _ = gate.Close() }()
+	place := newTicket(dir, cores)
+	defer place.leave()
+	lacksMemory := false
 	for {
 		var err error
+		place.renew(lacksMemory)
 		if gate == nil {
 			gate, err = tryLock(filepath.Join(dir, "queue.lock"))
 		}
-		full := false
+		full, first := false, true
 		if err == nil && gate != nil {
-			if hookWaits(dir) {
+			first = place.isFirst(len(slots.files), memory && memoryFloor() > 0)
+			if !first || hookWaits(dir) {
 				slots.Release()
 				clear(taken)
+				if !first { // let the older one in before the slow look at the memory
+					_ = gate.Close()
+					gate = nil
+				}
 			} else {
 				full, err = slots.fill(dir, cores, label, taken)
 			}
@@ -93,12 +102,14 @@ func collect(ctx context.Context, dir string, cores int, label string, memory bo
 			}
 			return slots, nil
 		}
-		if err == nil && gate != nil && (full || waited < patience ||
-			memory && waited < memoryPatience && availableMB() < memoryFloor()) {
-			slots.Release()
-			clear(taken)
-			_ = gate.Close()
-			gate = nil
+		if err == nil && (gate != nil || !first) {
+			lacksMemory = full || memory && waited < memoryPatience && availableMB() < memoryFloor()
+			if gate != nil && (lacksMemory || waited < patience) {
+				slots.Release()
+				clear(taken)
+				_ = gate.Close()
+				gate = nil
+			}
 		}
 		if err == nil {
 			err = wait(ctx)

@@ -3,11 +3,14 @@ package integrationtools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -59,6 +62,10 @@ func TestBrowserChromeNavigatesSelfSignedHTTPS(t *testing.T) {
 	}
 	tool := NewBrowserChromeTool(t.TempDir())
 	tool.debugPort = endpoint.Port()
+	tool.headlessUserDataDir = t.TempDir()
+	// The tool may replace the Chrome above with its own headless browser. Its idle
+	// timer dies with this test process, so stop that browser here.
+	t.Cleanup(func() { stopLaunchedBrowser(t, tool) })
 	for _, action := range []map[string]interface{}{
 		{"action": "navigate", "url": server.URL},
 		{"action": "get_text"},
@@ -80,4 +87,20 @@ func TestBrowserChromeNavigatesSelfSignedHTTPS(t *testing.T) {
 			t.Fatalf("expected HTTPS page content, got %q", result.Output)
 		}
 	}
+}
+
+func stopLaunchedBrowser(t *testing.T, tool *BrowserChromeTool) {
+	t.Helper()
+	launched := tool.launchedProcess
+	tool.shutdownIdleBrowser()
+	if launched == nil {
+		return
+	}
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if errors.Is(launched.Signal(syscall.Signal(0)), os.ErrProcessDone) {
+			return
+		}
+	}
+	_ = launched.Kill()
+	t.Errorf("headless browser %d outlived the test", launched.Pid)
 }

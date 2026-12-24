@@ -3,6 +3,7 @@ package http
 import (
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/A2gent/brute/internal/config"
 	"github.com/A2gent/brute/internal/session"
+	"github.com/A2gent/brute/internal/tools"
 )
 
 func TestProviderTransitionHTTPConsentAndIdempotency(t *testing.T) {
@@ -92,10 +94,35 @@ func TestRecoverInterruptedRunsPausesRunningSessions(t *testing.T) {
 	sess, _ := s.sessionManager.Create("test")
 	sess.SetStatus(session.StatusRunning)
 	_ = s.sessionManager.Save(sess)
-	s.recoverInterruptedRuns()
+	s.recoverInterruptedRuns(sess.UpdatedAt)
 	fresh, _ := s.sessionManager.Get(sess.ID)
+	if fresh.Status != session.StatusRunning {
+		t.Fatalf("run started by this process was paused: %s", fresh.Status)
+	}
+	s.recoverInterruptedRuns(time.Now())
+	fresh, _ = s.sessionManager.Get(sess.ID)
 	if fresh.Status != session.StatusPaused {
 		t.Fatalf("status %s", fresh.Status)
+	}
+}
+
+func TestSecondProcessOnBusyPortKeepsLiveRuns(t *testing.T) {
+	first, _ := newBruteHTTPProxyTestServer(t)
+	sess, _ := first.sessionManager.Create("test")
+	sess.SetStatus(session.StatusRunning)
+	_ = first.sessionManager.Save(sess)
+	listener, err := net.Listen("tcp", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	second := NewServer(first.config, nil, tools.NewManager("."), session.NewManager(first.store), first.store, nil, listener.Addr().(*net.TCPAddr).Port)
+	if err := second.Run(t.Context()); err == nil {
+		t.Fatal("second server must fail to bind the busy port")
+	}
+	fresh, _ := first.sessionManager.Get(sess.ID)
+	if fresh.Status != session.StatusRunning {
+		t.Fatalf("live run was marked %s", fresh.Status)
 	}
 }
 

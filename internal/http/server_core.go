@@ -52,6 +52,7 @@ type Server struct {
 	port                     int
 	clawhubURL               string
 	portMu                   sync.RWMutex
+	startedAt                time.Time
 	portReady                chan int
 	speechClips              *speechcache.Store
 	speechEngines            map[string]tools.Tool
@@ -161,6 +162,7 @@ func NewServer(
 		sessionManager:         sessionManager,
 		store:                  store,
 		port:                   port,
+		startedAt:              time.Now(),
 		portReady:              make(chan int, 1),
 		speechClips:            speechClips,
 		runParentCtx:           context.Background(),
@@ -187,8 +189,6 @@ func NewServer(
 	if sessionManager != nil {
 		sessionManager.SetChangeListener(s.handleSessionChange)
 	}
-	s.recoverProviderTransitions()
-	s.recoverInterruptedRuns()
 	s.installPronunciationResolver()
 	s.initApprovalBroker()
 	s.dockerRuntime = newDockerRuntimeManager(s)
@@ -248,6 +248,10 @@ func (s *Server) Run(ctx context.Context) error {
 		s.port = tcpAddr.Port
 		s.portMu.Unlock()
 	}
+	// WHY: a second process on the same database (devreload, a TUI) fails to bind above;
+	// recovering earlier paused the sessions that the first process was still running.
+	s.recoverProviderTransitions()
+	s.recoverInterruptedRuns(s.startedAt)
 	select {
 	case s.portReady <- s.Port():
 	default:

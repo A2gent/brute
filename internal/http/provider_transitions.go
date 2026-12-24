@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/A2gent/brute/internal/agent"
 	"github.com/A2gent/brute/internal/config"
@@ -474,14 +475,15 @@ func (s *Server) handleUpdateSessionReasoningEffort(w http.ResponseWriter, r *ht
 
 // WHY: runs live only in this process, so a session still "running" at startup lost its
 // run in a restart; it would show a spinner forever and look empty and unstoppable.
-// WHAT: mark such sessions paused so the user can resume or complete them.
-func (s *Server) recoverInterruptedRuns() {
+// WHAT: mark such sessions paused so the user can resume or complete them. Sessions
+// updated after startup belong to this process: the scheduler may already run them.
+func (s *Server) recoverInterruptedRuns(startedAt time.Time) {
 	sessions, err := s.sessionManager.List()
 	if err != nil {
 		return
 	}
 	for _, sess := range sessions {
-		if sess.Status == session.StatusRunning {
+		if sess.Status == session.StatusRunning && sess.UpdatedAt.Before(startedAt) {
 			sess.SetStatus(session.StatusPaused)
 			_ = s.sessionManager.Save(sess)
 		}

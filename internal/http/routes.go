@@ -321,6 +321,7 @@ func (s *Server) registerDeviceRoutes(r chi.Router) {
 	r.Route("/devices", func(r chi.Router) {
 		r.Get("/cameras", s.handleListCameraDevices)
 		r.Post("/access", s.handleDeviceAccess)
+		r.Post("/ssh/browse", s.handleDeviceSSHBrowse)
 	})
 }
 

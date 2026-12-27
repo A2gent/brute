@@ -25,6 +25,7 @@ type agentDevice struct {
 	ID      string `json:"id,omitempty"`
 	Name    string `json:"name"`
 	URL     string `json:"url"`
+	SSHUser string `json:"ssh_user,omitempty"`
 	Current bool   `json:"current,omitempty"`
 }
 
@@ -67,7 +68,11 @@ func sanitizeAgentDevices(input []agentDevice) ([]agentDevice, error) {
 		if name == "" {
 			name = normalized
 		}
-		out = append(out, agentDevice{ID: strings.TrimSpace(device.ID), Name: name, URL: normalized, Current: device.Current})
+		sshUser := strings.TrimSpace(device.SSHUser)
+		if sshUser != "" && !deviceAccessUserPattern.MatchString(sshUser) {
+			sshUser = ""
+		}
+		out = append(out, agentDevice{ID: strings.TrimSpace(device.ID), Name: name, URL: normalized, SSHUser: sshUser, Current: device.Current})
 	}
 	return out, nil
 }

@@ -23,13 +23,13 @@ func TestAgentDevicesPutValidatesAndRoundTrips(t *testing.T) {
 	if rec := putAgentDevices(t, server, `{"devices":[{"name":"bad","url":"ftp://x"}]}`); rec.Code != stdhttp.StatusBadRequest {
 		t.Fatalf("invalid URL status = %d", rec.Code)
 	}
-	rec := putAgentDevices(t, server, `{"devices":[{"id":"a","name":" Mini ","url":"http://10.0.0.2:5445/"},{"name":"","url":"http://10.0.0.2:5445"},{"name":"Self","url":"http://127.0.0.1:5445","current":true}]}`)
+	rec := putAgentDevices(t, server, `{"devices":[{"id":"a","name":" Mini ","url":"http://10.0.0.2:5445/","ssh_user":" artjom "},{"name":"","url":"http://10.0.0.2:5445"},{"name":"Self","url":"http://127.0.0.1:5445","ssh_user":"bad;user","current":true}]}`)
 	if rec.Code != stdhttp.StatusOK {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
 
 	got := server.agentDevices()
-	if len(got) != 2 || got[0].Name != "Mini" || got[0].URL != "http://10.0.0.2:5445" || !got[1].Current {
+	if len(got) != 2 || got[0].Name != "Mini" || got[0].URL != "http://10.0.0.2:5445" || got[0].SSHUser != "artjom" || got[1].SSHUser != "" || !got[1].Current {
 		t.Fatalf("devices = %+v", got)
 	}
 	remote := server.remoteAgentDevices()

@@ -110,6 +110,11 @@ func (s *Server) setSessionArchived(w http.ResponseWriter, ctx context.Context, 
 		s.errorResponse(w, http.StatusNotFound, "Session not found: "+err.Error())
 		return
 	}
+	// Restoring a moved session would run the same task on both devices.
+	if !archived && sessionMovedToDevice(root) {
+		s.errorResponse(w, http.StatusConflict, "The session was moved to "+metadataString(root.Metadata["moved_to_device_name"])+"; continue it there")
+		return
+	}
 	// WHY: a running agent loop persists its in-memory metadata on every step and
 	// would silently drop archived_at, so only idle sessions can be completed.
 	if archived && s.sessionIsBusy(root) {
@@ -274,6 +279,9 @@ func (s *Server) setSessionArchived(w http.ResponseWriter, ctx context.Context, 
 				continue
 			}
 			sess = child
+		}
+		if !archived && sessionMovedToDevice(sess) {
+			continue
 		}
 		if archived {
 			if sessionArchivedAt(sess) != nil {

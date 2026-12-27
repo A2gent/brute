@@ -166,7 +166,11 @@ func (s *Server) dismissNeverStartedQueuedSession(ctx context.Context, id string
 		return false
 	}
 	defer release()
+	return s.dismissLeasedQueuedSession(id, now, nil)
+}
 
+// dismissLeasedQueuedSession expects the caller to hold the session's run lease.
+func (s *Server) dismissLeasedQueuedSession(id string, now time.Time, metadata map[string]interface{}) bool {
 	sess, err := s.sessionManager.Get(id)
 	if err != nil {
 		return false
@@ -176,6 +180,9 @@ func (s *Server) dismissNeverStartedQueuedSession(ctx context.Context, id string
 	}
 	if sessionArchivedAt(sess) == nil {
 		sess.Metadata = storage.SetSessionMetadataTime(sess.Metadata, storage.SessionArchivedAtKey, &now)
+	}
+	for key, value := range metadata {
+		sess.Metadata[key] = value
 	}
 	sess.SetStatus(session.StatusDismissed)
 	if err := s.sessionManager.Save(sess); err != nil {
@@ -225,43 +232,11 @@ func (s *Server) mutateQueuedSessions(w http.ResponseWriter, r *http.Request, pa
 	scopesToResume := make(map[string]struct{})
 
 	for _, id := range ids {
-		sess, err := s.sessionManager.Get(id)
-		if err != nil {
-			resp.Skipped = append(resp.Skipped, id)
-			continue
-		}
-		if sess.Status != session.StatusQueued {
-			resp.Skipped = append(resp.Skipped, id)
-			continue
-		}
-		if pause {
-			if sessionIsQueuePaused(sess) {
-				resp.Skipped = append(resp.Skipped, id)
-				continue
-			}
-			setSessionQueuePaused(sess, true)
+		if s.mutateQueuedSession(r.Context(), id, pause, scopesToResume) {
+			resp.Updated = append(resp.Updated, id)
 		} else {
-			if _, hasMode := sess.Metadata[sessionQueueModeMetadataKey]; !hasMode && !sessionAwaitsAdmission(sess) {
-				if sess.Metadata == nil {
-					sess.Metadata = make(map[string]interface{})
-				}
-				sess.Metadata[sessionQueueModeMetadataKey] = sessionQueueModeSerial
-				sess.Metadata[sessionQueueAutoStartKey] = true
-			} else if !sessionIsQueuePaused(sess) {
-				resp.Skipped = append(resp.Skipped, id)
-				continue
-			}
-			setSessionQueuePaused(sess, false)
-			if sessionIsSerialQueuedAutoRun(sess) {
-				scopesToResume[serialQueueScopeForSession(sess)] = struct{}{}
-			}
-		}
-		if err := s.sessionManager.Save(sess); err != nil {
-			logging.Warn("Failed to update queue pause state for session %s: %v", id, err)
 			resp.Skipped = append(resp.Skipped, id)
-			continue
 		}
-		resp.Updated = append(resp.Updated, id)
 	}
 
 	if !pause {
@@ -271,4 +246,45 @@ func (s *Server) mutateQueuedSessions(w http.ResponseWriter, r *http.Request, pa
 	}
 
 	s.jsonResponse(w, http.StatusOK, resp)
+}
+
+func (s *Server) mutateQueuedSession(ctx context.Context, id string, pause bool, scopesToResume map[string]struct{}) bool {
+	// Without the lease a stale save here could revive a session that is starting or moving to another device.
+	_, release, err := s.sessionManager.AcquireRun(ctx, id)
+	if err != nil {
+		return false
+	}
+	defer release()
+	sess, err := s.sessionManager.Get(id)
+	if err != nil {
+		return false
+	}
+	if sess.Status != session.StatusQueued {
+		return false
+	}
+	if pause {
+		if sessionIsQueuePaused(sess) {
+			return false
+		}
+		setSessionQueuePaused(sess, true)
+	} else {
+		if _, hasMode := sess.Metadata[sessionQueueModeMetadataKey]; !hasMode && !sessionAwaitsAdmission(sess) {
+			if sess.Metadata == nil {
+				sess.Metadata = make(map[string]interface{})
+			}
+			sess.Metadata[sessionQueueModeMetadataKey] = sessionQueueModeSerial
+			sess.Metadata[sessionQueueAutoStartKey] = true
+		} else if !sessionIsQueuePaused(sess) {
+			return false
+		}
+		setSessionQueuePaused(sess, false)
+		if sessionIsSerialQueuedAutoRun(sess) {
+			scopesToResume[serialQueueScopeForSession(sess)] = struct{}{}
+		}
+	}
+	if err := s.sessionManager.Save(sess); err != nil {
+		logging.Warn("Failed to update queue pause state for session %s: %v", id, err)
+		return false
+	}
+	return true
 }

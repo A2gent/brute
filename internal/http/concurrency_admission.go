@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/A2gent/brute/internal/agent"
 	"github.com/A2gent/brute/internal/jobs"
 	"github.com/A2gent/brute/internal/logging"
 	"github.com/A2gent/brute/internal/session"
@@ -47,6 +48,9 @@ type concurrencyRuntime struct {
 	sampleMu sync.Mutex
 	sample   *resourceReading
 	sampler  func() resourceReading
+	diskLow  func(dir string) bool
+
+	lowDiskHeld atomic.Bool
 }
 
 type slotWaiter struct {
@@ -62,6 +66,7 @@ func (s *Server) concurrencyState() *concurrencyRuntime {
 			waiters:  make(map[string]map[*slotWaiter]struct{}),
 			wake:     make(chan struct{}),
 			sampler:  sampleResourceReading,
+			diskLow:  agent.LowDiskSpace,
 		}
 	})
 	return s.concurrency

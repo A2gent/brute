@@ -52,6 +52,14 @@ func (s *Server) handleStartQueuedSessions(w http.ResponseWriter, r *http.Reques
 const continueSessionPrompt = "Continue"
 
 func (s *Server) handleContinueSessions(w http.ResponseWriter, r *http.Request) {
+	s.resumeStoppedSessions(w, r, s.queueSessionForAdmission)
+}
+
+func (s *Server) handleRequeueSessions(w http.ResponseWriter, r *http.Request) {
+	s.resumeStoppedSessions(w, r, s.queueSessionInProject)
+}
+
+func (s *Server) resumeStoppedSessions(w http.ResponseWriter, r *http.Request, enqueue func(*session.Session) error) {
 	ids, ok := s.decodeQueueSessionIDs(w, r)
 	if !ok {
 		return
@@ -62,7 +70,7 @@ func (s *Server) handleContinueSessions(w http.ResponseWriter, r *http.Request) 
 		Skipped: make([]string, 0),
 	}
 	for _, id := range ids {
-		if !s.continueStoppedSession(id) {
+		if !s.resumeStoppedSession(id, sessionIsStopped, enqueue) {
 			resp.Skipped = append(resp.Skipped, id)
 			continue
 		}
@@ -71,9 +79,36 @@ func (s *Server) handleContinueSessions(w http.ResponseWriter, r *http.Request) 
 	s.jsonResponse(w, http.StatusOK, resp)
 }
 
-// continueStoppedSession goes through the admission queue, so a bulk continue
-// never starts more sessions than the concurrency limits allow.
-func (s *Server) continueStoppedSession(id string) bool {
+func sessionIsStopped(sess *session.Session) bool {
+	switch sess.Status {
+	case session.StatusPaused, session.StatusFailed, session.StatusCompleted:
+		return true
+	default:
+		return false
+	}
+}
+
+// queueSessionInProject returns a session to its project's queue, unlike the admission
+// queue, which starts it as soon as the global limits allow.
+func (s *Server) queueSessionInProject(sess *session.Session) error {
+	if sess.Metadata == nil {
+		sess.Metadata = map[string]interface{}{}
+	}
+	sess.Metadata[sessionQueueModeMetadataKey] = sessionQueueModeSerial
+	sess.Metadata[sessionQueueAutoStartKey] = true
+	delete(sess.Metadata, sessionAwaitsAdmissionKey)
+	setSessionQueuePaused(sess, false)
+	sess.SetStatus(session.StatusQueued)
+	if err := s.sessionManager.Save(sess); err != nil {
+		return err
+	}
+	s.triggerSerialSessionQueueForSession(sess)
+	return nil
+}
+
+// resumeStoppedSession always goes through a queue, so a bulk action never starts
+// more sessions than the concurrency limits allow.
+func (s *Server) resumeStoppedSession(id string, eligible func(*session.Session) bool, enqueue func(*session.Session) error) bool {
 	_, release, err := s.sessionManager.AcquireRun(s.sessionRunParentContext(), id)
 	if err != nil {
 		return false
@@ -81,12 +116,7 @@ func (s *Server) continueStoppedSession(id string) bool {
 	defer release()
 
 	sess, err := s.sessionManager.Get(id)
-	if err != nil || s.sessionIsBusy(sess) || sessionArchivedAt(sess) != nil {
-		return false
-	}
-	switch sess.Status {
-	case session.StatusPaused, session.StatusFailed, session.StatusCompleted:
-	default:
+	if err != nil || s.sessionIsBusy(sess) || sessionArchivedAt(sess) != nil || !eligible(sess) {
 		return false
 	}
 	if err := s.settlePausedTransition(sess, "closed by a new user message"); err != nil {
@@ -102,7 +132,7 @@ func (s *Server) continueStoppedSession(id string) bool {
 		sess.AddUserMessage(continueSessionPrompt)
 	}
 	delete(sess.Metadata, "pending_question")
-	if err := s.queueSessionForAdmission(sess); err != nil {
+	if err := enqueue(sess); err != nil {
 		logging.Warn("Failed to continue session %s: %v", id, err)
 		return false
 	}

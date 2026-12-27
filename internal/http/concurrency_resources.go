@@ -183,6 +183,7 @@ func (s *Server) runConcurrencyMonitor(ctx context.Context) {
 		case <-ticker.C:
 		}
 		s.refreshResourceReading()
+		s.resumeQueuesAfterLowDisk()
 		cfg := s.loadConcurrencyConfig()
 		if !cfg.anyLimitEnabled() || s.resourceBlockReason(cfg) != "" {
 			continue

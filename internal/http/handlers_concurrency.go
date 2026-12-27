@@ -28,6 +28,9 @@ func (s *Server) concurrencyStatus() concurrencyResponse {
 		Resources:     reading,
 		BlockedReason: resourceBlockReasonFor(cfg, reading),
 	}
+	if response.BlockedReason == "" && s.sessionDiskLow(nil) {
+		response.BlockedReason = "low disk space"
+	}
 	if usage, ok := heavyslot.CurrentUsage(); ok {
 		response.HeavySlots = &usage
 	}

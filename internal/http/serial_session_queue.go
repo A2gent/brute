@@ -285,6 +285,10 @@ func (s *Server) nextSerialQueuedSession(scope string) (*session.Session, error)
 		if _, taken := s.serialQueueClaimed[c.ID]; taken {
 			continue
 		}
+		if s.sessionDiskLow(c) {
+			s.concurrencyState().lowDiskHeld.Store(true)
+			continue
+		}
 		if !s.reserveQueuedSessionSlot(c, queued) {
 			continue
 		}
@@ -303,7 +307,7 @@ func (s *Server) hasUnclaimedSerialQueuedSession(scope string) bool {
 	s.serialQueueMu.Lock()
 	defer s.serialQueueMu.Unlock()
 	for _, c := range queuedSessionsInScope(queued, scope) {
-		if _, taken := s.serialQueueClaimed[c.ID]; !taken && s.queuedSessionBlockReason(c, queued) == "" {
+		if _, taken := s.serialQueueClaimed[c.ID]; !taken && !s.sessionDiskLow(c) && s.queuedSessionBlockReason(c, queued) == "" {
 			return true
 		}
 	}
@@ -384,8 +388,10 @@ func (s *Server) runSerialQueuedSession(ctx context.Context, sessionID string) b
 
 	prompt, _, ok := firstQueuedUserMessage(sess)
 	awaitedAdmission := sessionAwaitsAdmission(sess)
-	if awaitedAdmission {
+	if awaitedAdmission || sess.HasAssistantMessage() {
 		prompt, ok = lastUserMessage(sess)
+	}
+	if awaitedAdmission {
 		clearSessionAdmissionQueue(sess)
 	}
 	if !ok {

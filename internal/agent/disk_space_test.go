@@ -50,10 +50,16 @@ func TestRunPausesWhenDiskSpaceIsLow(t *testing.T) {
 	if err != nil || saved.Status != session.StatusPaused {
 		t.Fatalf("paused status not persisted: %v", err)
 	}
+	if saved.Metadata[LowDiskPausedKey] != true {
+		t.Fatalf("low disk marker not persisted: %v", saved.Metadata)
+	}
 
 	freeDiskBytes = func(string) (uint64, bool) { return 10 << 30, true }
 	if _, _, err := ag.RunWithEvents(context.Background(), sess, "hello", nil); err != nil {
 		t.Fatalf("run should proceed with enough disk space: %v", err)
+	}
+	if sess.Metadata[LowDiskPausedKey] == true {
+		t.Fatal("a started run must drop the low disk marker")
 	}
 }
 

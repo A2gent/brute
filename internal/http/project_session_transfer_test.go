@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/A2gent/brute/internal/session"
+	"github.com/A2gent/brute/internal/storage"
 )
 
 const transferTestImage = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
@@ -83,14 +84,14 @@ func TestTransferProjectSessionsKeepsQueueState(t *testing.T) {
 func TestTransferProjectSessionsSkipsIneligible(t *testing.T) {
 	remote := newRemoteBrute(t)
 	server := newRemoteSessionsLocalServer(t, map[string]string{"r": remote.URL})
-	started := newQueuedProjectSession(t, server, "started", nil)
-	started.AddAssistantMessage("hi", nil)
-	started.SetStatus(session.StatusCompleted)
+	archived := newQueuedProjectSession(t, server, "archived", nil)
+	now := time.Now()
+	archived.Metadata = storage.SetSessionMetadataTime(archived.Metadata, storage.SessionArchivedAtKey, &now)
 	foreign := newQueuedProjectSession(t, server, "foreign", nil)
 	foreign.ProjectID = nil
 	docker := newQueuedProjectSession(t, server, "docker", map[string]interface{}{"docker_agent_id": "d"})
 	command := newQueuedProjectSession(t, server, "/now go", nil)
-	for _, sess := range []*session.Session{started, foreign} {
+	for _, sess := range []*session.Session{archived, foreign} {
 		if err := server.sessionManager.Save(sess); err != nil {
 			t.Fatal(err)
 		}
@@ -102,8 +103,8 @@ func TestTransferProjectSessionsSkipsIneligible(t *testing.T) {
 	}
 	defer release()
 
-	out := transfer(t, server, started.ID, foreign.ID, docker.ID, command.ID, busy.ID, "missing")
-	for id, want := range map[string]string{started.ID: "already started", foreign.ID: "another project", docker.ID: "Docker", command.ID: "queue command", busy.ID: "busy", "missing": "not found"} {
+	out := transfer(t, server, archived.ID, foreign.ID, docker.ID, command.ID, busy.ID, "missing")
+	for id, want := range map[string]string{archived.ID: "is archived", foreign.ID: "another project", docker.ID: "Docker", command.ID: "queue command", busy.ID: "busy", "missing": "not found"} {
 		if reason := skippedReason(out, id); !strings.Contains(reason, want) {
 			t.Errorf("reason = %q, want %q", reason, want)
 		}

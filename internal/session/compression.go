@@ -16,6 +16,16 @@ func (m *Manager) SaveCompressionEntries(sessionID string, entries []storage.Com
 	return store.SaveCompressionEntries(sessionID, entries)
 }
 
+func (m *Manager) ListCompressionEntries(sessionID string) ([]storage.CompressionEntry, error) {
+	store, ok := m.store.(interface {
+		ListCompressionEntries(string) ([]storage.CompressionEntry, error)
+	})
+	if !ok {
+		return nil, nil
+	}
+	return store.ListCompressionEntries(sessionID)
+}
+
 func (m *Manager) GetCompressionEntry(sessionID, hash string) (storage.CompressionEntry, error) {
 	store, ok := m.store.(storage.CompressionStore)
 	if !ok {

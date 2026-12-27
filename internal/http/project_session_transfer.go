@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	nethttp "net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -114,7 +113,7 @@ func (t *sessionTransfer) move(ctx context.Context, id string) (remoteID string,
 		}
 	}()
 
-	req, reason := remoteRequestForSession(sess, t.project, t.device)
+	req, history, reason := s.remoteRequestForSession(sess, t.project, t.device)
 	if reason != "" {
 		return "", reason
 	}
@@ -129,7 +128,11 @@ func (t *sessionTransfer) move(ctx context.Context, id string) (remoteID string,
 		}
 	}
 	req.ProjectID = t.remoteProjectID
-	remoteID, _, err = t.device.createSession(ctx, req)
+	if history != nil {
+		remoteID, err = t.device.importSession(ctx, req, history)
+	} else {
+		remoteID, _, err = t.device.createSession(ctx, req)
+	}
 	if err != nil {
 		if !remoteRequestNotApplied(err) {
 			t.unavailable = remoteDeviceError(t.device, "not tried after an earlier session got no response", err)
@@ -142,10 +145,14 @@ func (t *sessionTransfer) move(ctx context.Context, id string) (remoteID string,
 		"moved_to_device_name": t.device.Name,
 		movedToSessionIDKey:    remoteID,
 	}
-	if s.dismissLeasedQueuedSession(id, time.Now(), moved) {
+	finish := s.dismissLeasedQueuedSession
+	if history != nil {
+		finish = s.archiveMovedSession
+	}
+	if finish(id, time.Now(), moved) {
 		return remoteID, ""
 	}
-	if err := t.device.call(ctx, remoteSessionWriteTimeout, nethttp.MethodDelete, "/sessions/"+url.PathEscape(remoteID), nil, nil); err != nil {
+	if err := t.device.deleteSession(ctx, remoteID); err != nil {
 		return "", remoteDeviceError(t.device, "failed to remove the local session, and a copy remains on the device as "+remoteID, err)
 	}
 	return "", "failed to remove the local session, so the copy on the device was deleted"
@@ -157,8 +164,8 @@ func (s *Server) transferBlockReason(sess *session.Session, projectID string) st
 		return "the session belongs to another project"
 	case sessionArchivedAt(sess) != nil:
 		return "the session is archived"
-	case sess.Status != session.StatusQueued || sess.HasAssistantMessage() || s.sessionIsBusy(sess):
-		return "the session has already started"
+	case s.sessionIsBusy(sess):
+		return "the session is running"
 	case s.sessionWaitsForSlot(sess.ID):
 		return "the session is starting"
 	case sessionPromptEditing(sess):
@@ -167,6 +174,8 @@ func (s *Server) transferBlockReason(sess *session.Session, projectID string) st
 		return "the session uses a local Docker agent"
 	case s.sessionWorktree(sess) != nil:
 		return "the session uses an existing worktree"
+	case !sessionNeverStarted(sess):
+		return s.startedSessionBlockReason(sess)
 	}
 	return ""
 }
@@ -195,7 +204,7 @@ func (s *Server) claimQueuedSession(id, scope string) bool {
 	return true
 }
 
-func remoteRequestForSession(sess *session.Session, project *storage.Project, device projectDevice) (CreateSessionRequest, string) {
+func (s *Server) remoteRequestForSession(sess *session.Session, project *storage.Project, device projectDevice) (CreateSessionRequest, *sessionHistory, string) {
 	req := CreateSessionRequest{
 		AgentID:        sess.AgentID,
 		UnifiedAgentID: metadataString(sess.Metadata["unified_agent_id"]),
@@ -219,13 +228,17 @@ func remoteRequestForSession(sess *session.Session, project *storage.Project, de
 			req.Metadata[key] = value
 		}
 	}
+	if !sessionNeverStarted(sess) {
+		history, reason := s.historyForRemote(sess, project, device)
+		return req, history, reason
+	}
 	var parts []string
 	for _, msg := range sess.Messages {
 		if msg.Role != "user" {
 			continue
 		}
 		if msg.Metadata[session.MessageLLMContentKey] != nil {
-			return req, "the session has channel context that cannot be moved"
+			return req, nil, "the session has channel context that cannot be moved"
 		}
 		if strings.TrimSpace(msg.Content) != "" {
 			parts = append(parts, msg.Content)
@@ -233,20 +246,20 @@ func remoteRequestForSession(sess *session.Session, project *storage.Project, de
 		for _, img := range msg.Images {
 			payload, err := remoteImagePayload(img)
 			if err != nil {
-				return req, "failed to read an attached image: " + err.Error()
+				return req, nil, "failed to read an attached image: " + err.Error()
 			}
 			req.Images = append(req.Images, payload)
 		}
 	}
 	if len(parts) == 0 && len(req.Images) == 0 {
-		return req, "the session has no message"
+		return req, nil, "the session has no message"
 	}
 	req.Task = mapProjectFolder(strings.Join(parts, "\n\n"), project.Folder, device.Folder)
 	// The remote would read "/now" or "/queue" as a command and change the queue state.
 	if _, _, ok := leadingSessionQueueDirective(req.Task); ok {
-		return req, "the message starts with a queue command"
+		return req, nil, "the message starts with a queue command"
 	}
-	return req, ""
+	return req, nil, ""
 }
 
 func sessionMovedToDevice(sess *session.Session) bool {

@@ -57,6 +57,28 @@ func (s *SQLiteStore) GetCompressionEntry(sessionID, hash string) (CompressionEn
 	return entry, nil
 }
 
+func (s *SQLiteStore) ListCompressionEntries(sessionID string) ([]CompressionEntry, error) {
+	rows, err := s.sessionReader().Query(`SELECT hash, payload FROM session_compression_entries WHERE session_id = ?`, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var entries []CompressionEntry
+	for rows.Next() {
+		var hash, payload string
+		if err := rows.Scan(&hash, &payload); err != nil {
+			return nil, err
+		}
+		var entry CompressionEntry
+		if err := json.Unmarshal([]byte(payload), &entry); err != nil {
+			return nil, err
+		}
+		entry.SessionID, entry.Hash = sessionID, hash
+		entries = append(entries, entry)
+	}
+	return entries, rows.Err()
+}
+
 // Table creation is the migration marker. Extraction and stripping commit
 // together, so a restart can neither lose originals nor repeat the large rewrite.
 func (s *SQLiteStore) migrateSessionCompressionEntries() error {

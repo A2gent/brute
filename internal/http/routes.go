@@ -347,6 +347,7 @@ func (s *Server) registerSessionRoutes(r chi.Router) {
 	r.Route("/sessions", func(r chi.Router) {
 		r.Get("/", s.handleListSessions)
 		r.Post("/", s.handleCreateSession)
+		r.Post("/import", s.handleImportSession)
 		r.Post("/queue/pause", s.handlePauseQueuedSessions)
 		r.Post("/queue/resume", s.handleResumeQueuedSessions)
 		r.Post("/queue/start", s.handleStartQueuedSessions)

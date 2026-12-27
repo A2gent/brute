@@ -320,6 +320,7 @@ func (s *Server) registerDeviceRoutes(r chi.Router) {
 	// Local device helpers.
 	r.Route("/devices", func(r chi.Router) {
 		r.Get("/cameras", s.handleListCameraDevices)
+		r.Post("/access", s.handleDeviceAccess)
 	})
 }
 

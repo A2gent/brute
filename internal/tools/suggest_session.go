@@ -36,7 +36,8 @@ type OpenSuggestionLimiter interface {
 }
 
 type SuggestSessionTool struct {
-	limiter OpenSuggestionLimiter
+	limiter         OpenSuggestionLimiter
+	ValidateAgentID func(context.Context, string) error
 }
 
 func NewSuggestSessionTool() *SuggestSessionTool {
@@ -119,6 +120,12 @@ func (t *SuggestSessionTool) Execute(ctx context.Context, params json.RawMessage
 	card, errMessage := normalizeSuggestSessionParams(p)
 	if errMessage != "" {
 		return &Result{Success: false, Error: errMessage}, nil
+	}
+
+	if card.AgentID != "" && t.ValidateAgentID != nil {
+		if err := t.ValidateAgentID(ctx, card.AgentID); err != nil {
+			return &Result{Success: false, Error: err.Error()}, nil
+		}
 	}
 
 	cardKey := SessionActionCardKey(card)

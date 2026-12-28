@@ -4,6 +4,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/A2gent/brute/internal/contextcompress"
 	"github.com/A2gent/brute/internal/filesearch"
 	"github.com/A2gent/brute/internal/logging"
@@ -266,7 +267,23 @@ func (s *Server) registerServerBackedTools(manager *tools.Manager) {
 	}
 	manager.RegisterQuestionTool(s.sessionManager)
 	manager.RegisterSessionTaskProgressTool(s.sessionManager)
-	manager.Register(tools.NewSuggestSessionToolWithLimiter(s.suggestSessionLimiter()))
+	suggest := tools.NewSuggestSessionToolWithLimiter(s.suggestSessionLimiter())
+	suggest.ValidateAgentID = func(ctx context.Context, id string) error {
+		if id == builtInHostAgentID {
+			return nil
+		}
+		agents, err := s.enabledDelegationAgents(delegationParentProjectID(ctx, s))
+		if err != nil {
+			return fmt.Errorf("cannot validate agent_id %q: %w", id, err)
+		}
+		for _, agent := range agents {
+			if agent.ID == id {
+				return nil
+			}
+		}
+		return fmt.Errorf("unknown or unavailable agent_id %q. Call list_agents and retry suggest_session with an exact agent ID, or omit agent_id for general work", id)
+	}
+	manager.Register(suggest)
 	manager.Register(tools.NewProjectSessionHistoryTool(s.store))
 	manager.Register(tools.NewArchivedSessionsTool(s.store, s.sessionManager))
 	manager.RegisterSQLQueryTool(s.store)

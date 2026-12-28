@@ -162,6 +162,15 @@ func TestSuggestSessionOpenLimitPerParentAndDismiss(t *testing.T) {
 		t.Fatalf("suggest_session tool not registered")
 	}
 
+	invalid, err := tool.Execute(ctx, json.RawMessage(`{"title":"Invalid","prompt":"Fix it","agent_id":"not-an-agent"}`))
+	if err != nil || invalid.Success || !strings.Contains(invalid.Error, "not-an-agent") || !strings.Contains(invalid.Error, "list_agents") {
+		t.Fatalf("expected retry guidance, got %v %+v", err, invalid)
+	}
+	builtin, err := tool.Execute(ctx, json.RawMessage(`{"title":"Done","prompt":"Already handled","agent_id":"builtin:host-agent","completed":true}`))
+	if err != nil || !builtin.Success {
+		t.Fatalf("builtin rejected: %v %+v", err, builtin)
+	}
+
 	var firstCardKey string
 	for i := 1; i <= 5; i++ {
 		raw, _ := json.Marshal(map[string]interface{}{

@@ -4,6 +4,7 @@ package http
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -223,6 +224,9 @@ func (s *Server) handleTelegramInboundMessage(
 		}
 		if sess != nil {
 			logging.Info("Found existing session for topic %d: session=%s", threadID, sess.ID)
+			if sessionMovedToDevice(sess) {
+				return nil, errors.New(movedSessionReason(sess))
+			}
 		}
 	}
 

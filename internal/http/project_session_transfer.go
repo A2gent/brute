@@ -95,6 +95,7 @@ func (t *sessionTransfer) move(ctx context.Context, id string) (remoteID string,
 		return "", "the session is busy"
 	}
 	defer release()
+	defer s.beginSessionMove(id)()
 	sess, err := s.sessionManager.Get(id)
 	if err != nil {
 		return "", "the session was not found"
@@ -147,7 +148,9 @@ func (t *sessionTransfer) move(ctx context.Context, id string) (remoteID string,
 	}
 	finish := s.dismissLeasedQueuedSession
 	if history != nil {
-		finish = s.archiveMovedSession
+		finish = func(id string, now time.Time, moved map[string]interface{}) bool {
+			return s.archiveMovedSession(id, len(history.Messages), now, moved)
+		}
 	}
 	if finish(id, time.Now(), moved) {
 		return remoteID, ""
@@ -223,7 +226,7 @@ func (s *Server) remoteRequestForSession(sess *session.Session, project *storage
 		req.QueueMode = sessionQueueModeSerial
 	}
 	setRemoteReasoningEffort(&req, sessionReasoningEffort(sess))
-	for _, key := range []string{sessionSkipTelegramSyncKey, sessionNeedsFeedbackKey, "plan_spec"} {
+	for _, key := range movedSessionMetadataKeys {
 		if value, ok := sess.Metadata[key]; ok {
 			req.Metadata[key] = value
 		}

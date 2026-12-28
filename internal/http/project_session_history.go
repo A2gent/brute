@@ -59,6 +59,10 @@ func (s *Server) historyForRemote(sess *session.Session, project *storage.Projec
 	if err != nil {
 		return nil, "failed to read compressed tool results: " + err.Error()
 	}
+	for i := range entries {
+		entries[i].Original = mapText(entries[i].Original)
+		entries[i].Compressed = mapText(entries[i].Compressed)
+	}
 	history := &sessionHistory{
 		Title:              mapText(sess.Title),
 		Summary:            mapText(sess.Summary),
@@ -72,7 +76,7 @@ func (s *Server) historyForRemote(sess *session.Session, project *storage.Projec
 			return nil, "the session has channel context that cannot be moved"
 		}
 		msg.Content = mapText(msg.Content)
-		msg.Metadata = agent.WithoutProviderState(msg.Metadata)
+		msg.Metadata = mapMetadataStrings(agent.WithoutProviderState(msg.Metadata), mapText)
 		images := make([]session.ImageAttachment, len(msg.Images))
 		for j, img := range msg.Images {
 			payload, err := remoteImagePayload(img)
@@ -92,6 +96,7 @@ func (s *Server) historyForRemote(sess *session.Session, project *storage.Projec
 		results := make([]session.ToolResult, len(msg.ToolResults))
 		for j, result := range msg.ToolResults {
 			result.Content = mapText(result.Content)
+			result.Metadata = mapMetadataStrings(result.Metadata, mapText)
 			results[j] = result
 		}
 		msg.ToolResults = results
@@ -120,15 +125,23 @@ func mapStrings(value interface{}, mapText func(string) string) interface{} {
 	case string:
 		return mapText(typed)
 	case []interface{}:
+		mapped := make([]interface{}, len(typed))
 		for i, item := range typed {
-			typed[i] = mapStrings(item, mapText)
+			mapped[i] = mapStrings(item, mapText)
 		}
+		return mapped
 	case map[string]interface{}:
-		for key, item := range typed {
-			typed[key] = mapStrings(item, mapText)
-		}
+		return mapMetadataStrings(typed, mapText)
 	}
 	return value
+}
+
+func mapMetadataStrings(metadata map[string]interface{}, mapText func(string) string) map[string]interface{} {
+	mapped := make(map[string]interface{}, len(metadata))
+	for key, item := range metadata {
+		mapped[key] = mapStrings(item, mapText)
+	}
+	return mapped
 }
 
 func (d projectDevice) importSession(ctx context.Context, req CreateSessionRequest, history *sessionHistory) (string, error) {
@@ -158,9 +171,15 @@ func (d projectDevice) deleteSession(ctx context.Context, id string) error {
 	return d.call(ctx, remoteSessionWriteTimeout, nethttp.MethodDelete, "/sessions/"+url.PathEscape(id), nil, nil)
 }
 
-func (s *Server) archiveMovedSession(id string, now time.Time, moved map[string]interface{}) bool {
+func (s *Server) archiveMovedSession(id string, sentMessages int, now time.Time, moved map[string]interface{}) bool {
+	s.sessionTreeMu.Lock()
+	defer s.sessionTreeMu.Unlock()
 	sess, err := s.sessionManager.Get(id)
-	if err != nil || s.sessionIsBusy(sess) {
+	if err != nil || s.sessionIsBusy(sess) || len(sess.Messages) != sentMessages {
+		return false
+	}
+	if reason := s.startedSessionBlockReason(sess); reason != "" {
+		logging.Warn("Session %s changed while it was moved: %s", id, reason)
 		return false
 	}
 	sess.Metadata = storage.SetSessionMetadataTime(sess.Metadata, storage.SessionArchivedAtKey, &now)

@@ -2,6 +2,7 @@ package http
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	stdhttp "net/http"
 	"net/http/httptest"
@@ -16,10 +17,10 @@ func newStartedProjectSession(t *testing.T, server *Server, status session.Statu
 	t.Helper()
 	sess := newQueuedProjectSession(t, server, "fix /a/repo", metadata)
 	sess.AddMessage(session.Message{
-		Role: "assistant", Content: "reading /a/repo/x", Metadata: map[string]interface{}{"provider_session_cursor": "local", "keep": "yes"},
+		Role: "assistant", Content: "reading /a/repo/x", Metadata: map[string]interface{}{"provider_session_cursor": "local", "keep": "yes", "runtime_tools": []interface{}{map[string]interface{}{"cwd": "/a/repo/sub"}}},
 		ToolCalls: []session.ToolCall{{ID: "c1", Name: "read", Input: json.RawMessage(`{"path":"/a/repo/x","n":9007199254740993}`), ThoughtSignature: "sig"}},
 	})
-	sess.AddToolResult([]session.ToolResult{{ToolCallID: "c1", Name: "read", Content: "in /a/repo"}})
+	sess.AddToolResult([]session.ToolResult{{ToolCallID: "c1", Name: "read", Content: "in /a/repo", Metadata: map[string]interface{}{"image_file": map[string]interface{}{"path": "/a/repo/i.png"}}}})
 	sess.AddUserMessageWithImages("and this", []session.ImageAttachment{{Name: "q.png", MediaType: "image/png", DataBase64: transferTestImage}})
 	sess.AddAssistantMessage("done", nil)
 	sess.SetStatus(status)
@@ -58,7 +59,7 @@ func TestTransferStartedSessionClonesHistory(t *testing.T) {
 			sess := newStartedProjectSession(t, server, status, metadata)
 			child := addChildSession(t, server, sess, session.StatusCompleted)
 			followUp := addChildSession(t, server, sess, session.StatusQueued)
-			entry := storage.CompressionEntry{Hash: "h1", ToolName: "read", ToolCallID: "c1", Original: "long", Compressed: "l"}
+			entry := storage.CompressionEntry{Hash: "h1", ToolName: "read", ToolCallID: "c1", Original: "long /a/repo/x", Compressed: "l /a/repo"}
 			if err := server.sessionManager.SaveCompressionEntries(sess.ID, []storage.CompressionEntry{entry}); err != nil {
 				t.Fatal(err)
 			}
@@ -91,16 +92,22 @@ func TestTransferStartedSessionClonesHistory(t *testing.T) {
 			if string(call.Input) != `{"n":9007199254740993,"path":"/remote/repo/x"}` || call.ThoughtSignature != "" || got.Messages[2].ToolResults[0].Content != "in /remote/repo" {
 				t.Errorf("tool call = %+v result = %+v", call, got.Messages[2].ToolResults)
 			}
-			if meta := got.Messages[1].Metadata; meta["provider_session_cursor"] != nil || meta["keep"] != "yes" {
+			if meta := got.Messages[1].Metadata; meta["provider_session_cursor"] != nil || meta["keep"] != "yes" || !strings.Contains(fmt.Sprint(meta["runtime_tools"]), "cwd:/remote/repo/sub") {
 				t.Errorf("metadata = %v", meta)
 			}
-			if original, err := remote.sessionManager.GetCompressionEntry(got.ID, "h1"); err != nil || original.Original != "long" {
+			if meta := got.Messages[2].ToolResults[0].Metadata; !strings.Contains(fmt.Sprint(meta), "path:/remote/repo/i.png") {
+				t.Errorf("tool result metadata = %v", meta)
+			}
+			if original, err := remote.sessionManager.GetCompressionEntry(got.ID, "h1"); err != nil || original.Original != "long /remote/repo/x" || original.Compressed != "l /remote/repo" {
 				t.Errorf("compression entry = %+v, %v", original, err)
 			}
 
 			local, err := server.sessionManager.Get(sess.ID)
 			if err != nil || sessionArchivedAt(local) == nil || !sessionMovedToDevice(local) || local.Status == session.StatusQueued || len(local.Messages) != 5 {
 				t.Fatalf("local = %+v, %v", local, err)
+			}
+			if kept := fmt.Sprint(local.Messages[1].Metadata, local.Messages[2].ToolResults[0].Metadata); !strings.Contains(kept, "/a/repo/sub") || !strings.Contains(kept, "/a/repo/i.png") {
+				t.Errorf("local metadata changed: %s", kept)
 			}
 			if child, err = server.sessionManager.Get(child.ID); err != nil || sessionArchivedAt(child) == nil {
 				t.Errorf("child = %+v, %v", child, err)

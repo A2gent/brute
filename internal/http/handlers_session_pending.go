@@ -78,7 +78,15 @@ func (s *Server) handleQueuePendingMessage(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if _, err := s.sessionManager.QueuePendingMessage(sessionID, req.Message, images); err != nil {
+	blockReason, err := s.writeUnlessMoved(sessionID, func() error {
+		_, err := s.sessionManager.QueuePendingMessage(sessionID, req.Message, images)
+		return err
+	})
+	if blockReason != "" {
+		s.errorResponse(w, http.StatusConflict, blockReason)
+		return
+	}
+	if err != nil {
 		s.errorResponse(w, http.StatusNotFound, "Failed to queue message: "+err.Error())
 		return
 	}
@@ -288,6 +296,9 @@ func (s *Server) deliverToIdleSession(leaseCtx context.Context, release func(), 
 }
 
 func pendingDeliveryBlocked(sess *session.Session) error {
+	if sessionMovedToDevice(sess) {
+		return errors.New(movedSessionReason(sess))
+	}
 	if sessionPromptEditing(sess) {
 		return errors.New("the session prompt is being edited")
 	}

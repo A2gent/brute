@@ -106,6 +106,11 @@ func (s *Server) handleAnswerQuestion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if sess, err := s.sessionManager.Get(sessionID); err == nil && sessionMovedToDevice(sess) {
+		release()
+		s.errorResponse(w, http.StatusConflict, movedSessionReason(sess))
+		return
+	}
 	if err := s.sessionManager.AnswerQuestion(sessionID, req.Answer); err != nil {
 		release()
 		s.errorResponse(w, http.StatusInternalServerError, "Failed to answer question: "+err.Error())
@@ -139,7 +144,15 @@ func (s *Server) handleInjectSessionMessage(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	sess, err := s.sessionManager.InjectUserMessage(sessionID, req.Message, images)
+	var sess *session.Session
+	blockReason, err := s.writeUnlessMoved(sessionID, func() (err error) {
+		sess, err = s.sessionManager.InjectUserMessage(sessionID, req.Message, images)
+		return err
+	})
+	if blockReason != "" {
+		s.errorResponse(w, http.StatusConflict, blockReason)
+		return
+	}
 	if err != nil {
 		s.errorResponse(w, http.StatusNotFound, "Failed to inject message: "+err.Error())
 		return

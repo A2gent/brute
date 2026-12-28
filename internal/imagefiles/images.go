@@ -35,32 +35,16 @@ type Attachment struct {
 // Failed database writes may leave harmless content-addressed files, never dangling references.
 func (a Attachment) Save(root, sessionID string) (Attachment, error) {
 	a.Root = root
-	data := strings.TrimSpace(a.DataBase64)
-	if data == "" && strings.HasPrefix(a.URL, "data:image/") {
-		header, payload, ok := strings.Cut(a.URL, ";base64,")
-		if ok {
-			data = payload
-			a.MediaType = strings.TrimPrefix(header, "data:")
-			a.URL = ""
-		}
-	}
+	data := a.takeInlineData()
 	if data == "" {
 		return a, nil
 	}
 	if !safeID(sessionID) {
 		return a, fmt.Errorf("invalid image session ID")
 	}
-	raw, err := DecodeBase64(data)
-	if err != nil || len(raw) == 0 {
-		return a, fmt.Errorf("invalid image base64: %v", err)
-	}
-	cfg, format, err := image.DecodeConfig(bytes.NewReader(raw))
+	raw, cfg, format, ext, err := decodeInlineImage(data)
 	if err != nil {
-		return a, fmt.Errorf("decode image: %w", err)
-	}
-	ext := map[string]string{"jpeg": "jpg", "png": "png", "gif": "gif", "webp": "webp"}[format]
-	if ext == "" {
-		return a, fmt.Errorf("unsupported image format %q", format)
+		return a, err
 	}
 	sum := sha256.Sum256(raw)
 	a.SHA256 = hex.EncodeToString(sum[:])
@@ -123,6 +107,44 @@ func (a Attachment) Save(root, sessionID string) (Attachment, error) {
 	}
 	a.DataBase64 = ""
 	return a, nil
+}
+
+func (a Attachment) Validate() error {
+	data := a.takeInlineData()
+	if data == "" {
+		return nil
+	}
+	_, _, _, _, err := decodeInlineImage(data)
+	return err
+}
+
+func (a *Attachment) takeInlineData() string {
+	data := strings.TrimSpace(a.DataBase64)
+	if data == "" && strings.HasPrefix(a.URL, "data:image/") {
+		header, payload, ok := strings.Cut(a.URL, ";base64,")
+		if ok {
+			data = payload
+			a.MediaType = strings.TrimPrefix(header, "data:")
+			a.URL = ""
+		}
+	}
+	return data
+}
+
+func decodeInlineImage(data string) (raw []byte, cfg image.Config, format, ext string, err error) {
+	raw, err = DecodeBase64(data)
+	if err != nil || len(raw) == 0 {
+		return nil, cfg, "", "", fmt.Errorf("invalid image base64: %v", err)
+	}
+	cfg, format, err = image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil {
+		return nil, cfg, "", "", fmt.Errorf("decode image: %w", err)
+	}
+	ext = map[string]string{"jpeg": "jpg", "png": "png", "gif": "gif", "webp": "webp"}[format]
+	if ext == "" {
+		return nil, cfg, "", "", fmt.Errorf("unsupported image format %q", format)
+	}
+	return raw, cfg, format, ext, nil
 }
 
 func safeID(id string) bool {

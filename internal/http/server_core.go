@@ -80,8 +80,10 @@ type Server struct {
 	serialQueueClaimed       map[string]string // session ID -> scope picked by a worker but not yet finished; guarded by serialQueueMu
 	concurrencyOnce          sync.Once
 	concurrency              *concurrencyRuntime
-	sessionTreeMu            sync.RWMutex   // serializes child creation with archiving a session subtree
-	sessionSummaryWG         sync.WaitGroup // tracks async session summary goroutines (tests wait on it)
+	sessionTreeMu            sync.RWMutex // serializes child creation with archiving a session subtree
+	sessionMoveMu            sync.RWMutex
+	movingSessions           map[string]bool // guarded by sessionMoveMu
+	sessionSummaryWG         sync.WaitGroup  // tracks async session summary goroutines (tests wait on it)
 	sessionSummaryMu         sync.Mutex
 	cloudSyncMu              sync.Mutex
 	sessionSummarySeq        uint64                           // guarded by sessionSummaryMu

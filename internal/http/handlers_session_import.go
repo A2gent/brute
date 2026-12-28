@@ -8,11 +8,14 @@ import (
 	"strings"
 
 	"github.com/A2gent/brute/internal/config"
-	"github.com/A2gent/brute/internal/jobs"
 	"github.com/A2gent/brute/internal/logging"
 	"github.com/A2gent/brute/internal/session"
 	"github.com/A2gent/brute/internal/storage"
 )
+
+var movedSessionMetadataKeys = []string{sessionSkipTelegramSyncKey, sessionNeedsFeedbackKey, "plan_spec"}
+
+var errImportedWorktree = errors.New("failed to create session worktree")
 
 type sessionHistory struct {
 	Title              string                     `json:"title,omitempty"`
@@ -51,7 +54,11 @@ func (s *Server) handleImportSession(w nethttp.ResponseWriter, r *nethttp.Reques
 	}
 	saved, err := s.importSession(req, metadata)
 	if err != nil {
-		s.errorResponse(w, nethttp.StatusInternalServerError, "Failed to import session: "+err.Error())
+		status := nethttp.StatusInternalServerError
+		if errors.Is(err, errImportedWorktree) {
+			status = nethttp.StatusBadRequest
+		}
+		s.errorResponse(w, status, "Failed to import session: "+err.Error())
 		return
 	}
 	logging.LogSession("imported", saved.ID, fmt.Sprintf("agent=%s messages=%d via HTTP", saved.AgentID, len(saved.Messages)))
@@ -69,7 +76,9 @@ func (s *Server) importSession(req importSessionRequest, metadata map[string]int
 	}
 	defer func() {
 		if err != nil {
-			_ = s.sessionManager.Delete(sess.ID)
+			if discardErr := s.discardImportedSession(sess.ID); discardErr != nil {
+				err = fmt.Errorf("%v, and the incomplete copy %s was not removed: %w", err, sess.ID, discardErr)
+			}
 		}
 	}()
 	sess.ProjectID = &req.Session.ProjectID
@@ -93,10 +102,17 @@ func (s *Server) importSession(req importSessionRequest, metadata map[string]int
 	}
 	if strings.TrimSpace(req.Session.Worktree) == "" {
 		if err := s.createSessionWorktree(sess.ID, req.Session.ProjectID, strings.TrimSpace(req.Session.Branch), strings.TrimSpace(req.Session.BaseRef)); err != nil {
-			return nil, fmt.Errorf("failed to create session worktree: %w", err)
+			return nil, fmt.Errorf("%w: %w", errImportedWorktree, err)
 		}
 	}
 	return s.sessionManager.Get(sess.ID)
+}
+
+func (s *Server) discardImportedSession(id string) error {
+	if err := s.teardownSessionWorktree(id, completeModeDiscard); err != nil {
+		logging.Warn("Failed to remove the worktree of an incomplete import: session=%s error=%v", id, err)
+	}
+	return s.sessionManager.Delete(id)
 }
 
 func (s *Server) importedSessionMetadata(req *CreateSessionRequest) (map[string]interface{}, error) {
@@ -112,8 +128,8 @@ func (s *Server) importedSessionMetadata(req *CreateSessionRequest) (map[string]
 		return nil, err
 	}
 	metadata := map[string]interface{}{}
-	for key, value := range req.Metadata {
-		if key != sessionQueueNameKey && key != jobs.SessionIgnoreResourceLimitsKey {
+	for _, key := range append([]string{"reasoning_effort"}, movedSessionMetadataKeys...) {
+		if value, ok := req.Metadata[key]; ok {
 			metadata[key] = value
 		}
 	}
@@ -174,6 +190,9 @@ func validateImportedMessages(messages []session.Message) error {
 			}
 			if img.DataBase64 == "" && img.URL == "" {
 				return fmt.Errorf("message %d has an image without data", i+1)
+			}
+			if err := img.Validate(); err != nil {
+				return fmt.Errorf("message %d: %w", i+1, err)
 			}
 		}
 	}

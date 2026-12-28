@@ -49,6 +49,10 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		s.errorResponse(w, http.StatusNotFound, "Session not found: "+err.Error())
 		return
 	}
+	if sessionMovedToDevice(sess) {
+		s.errorResponse(w, http.StatusConflict, movedSessionReason(sess))
+		return
+	}
 	if sessionPromptEditing(sess) {
 		s.errorResponse(w, 409, "Session prompt is being edited")
 		return

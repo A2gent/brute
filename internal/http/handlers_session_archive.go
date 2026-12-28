@@ -112,7 +112,7 @@ func (s *Server) setSessionArchived(w http.ResponseWriter, ctx context.Context, 
 	}
 	// Restoring a moved session would run the same task on both devices.
 	if !archived && sessionMovedToDevice(root) {
-		s.errorResponse(w, http.StatusConflict, "The session was moved to "+metadataString(root.Metadata["moved_to_device_name"])+"; continue it there")
+		s.errorResponse(w, http.StatusConflict, movedSessionReason(root))
 		return
 	}
 	// WHY: a running agent loop persists its in-memory metadata on every step and

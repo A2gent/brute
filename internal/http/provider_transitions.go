@@ -146,6 +146,10 @@ func (s *Server) createProviderTransition(w http.ResponseWriter, r *http.Request
 		s.errorResponse(w, 404, "Session not found")
 		return
 	}
+	if sessionMovedToDevice(sess) {
+		s.errorResponse(w, http.StatusConflict, movedSessionReason(sess))
+		return
+	}
 	queued := sess.Status == session.StatusQueued
 	if queued && !sessionIsQueuePaused(sess) {
 		s.errorResponse(w, 409, "Pause the queued session before switching its provider")
@@ -301,6 +305,10 @@ func (s *Server) changeProviderTransition(w http.ResponseWriter, r *http.Request
 	sess, err = s.sessionManager.Get(id)
 	if err != nil {
 		s.errorResponse(w, 404, "Session not found")
+		return
+	}
+	if sessionMovedToDevice(sess) {
+		s.errorResponse(w, http.StatusConflict, movedSessionReason(sess))
 		return
 	}
 	t := session.CurrentProviderTransition(sess)

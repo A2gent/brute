@@ -52,6 +52,12 @@ func remoteRequestNotApplied(err error) bool {
 	return errors.As(err, &opErr) && opErr.Op == "dial"
 }
 
+// remoteAgentMissing reports that the remote rejected the create because it has no such unified agent.
+func remoteAgentMissing(err error) bool {
+	var statusErr *remoteStatusError
+	return errors.As(err, &statusErr) && statusErr.Status == nethttp.StatusBadRequest && strings.HasPrefix(statusErr.Message, "Unified agent not found")
+}
+
 func remoteDeviceError(device projectDevice, action string, err error) string {
 	return fmt.Sprintf("Device %q: %s: %s", device.Name, action, err.Error())
 }

@@ -14,8 +14,10 @@ import (
 const movedToSessionIDKey = "moved_to_session_id"
 
 type transferSessionsRequest struct {
-	DeviceID   string   `json:"device_id"`
-	SessionIDs []string `json:"session_ids"`
+	DeviceID         string   `json:"device_id"`
+	SessionIDs       []string `json:"session_ids"`
+	UnifiedAgentID   string   `json:"unified_agent_id,omitempty"`
+	UseDeviceDefault bool     `json:"use_device_default,omitempty"`
 }
 
 type movedSession struct {
@@ -24,8 +26,9 @@ type movedSession struct {
 }
 
 type skippedSession struct {
-	SessionID string `json:"session_id"`
-	Reason    string `json:"reason"`
+	SessionID      string `json:"session_id"`
+	Reason         string `json:"reason"`
+	AgentMissingID string `json:"agent_missing_id,omitempty"`
 }
 
 type transferSessionsResponse struct {
@@ -34,11 +37,14 @@ type transferSessionsResponse struct {
 }
 
 type sessionTransfer struct {
-	server          *Server
-	project         *storage.Project
-	device          projectDevice
-	remoteProjectID string
-	unavailable     string
+	server           *Server
+	project          *storage.Project
+	device           projectDevice
+	remoteProjectID  string
+	unavailable      string
+	unifiedAgentID   string
+	useDeviceDefault bool
+	missingAgentID   string
 }
 
 func (s *Server) handleTransferProjectSessions(w nethttp.ResponseWriter, r *nethttp.Request) {
@@ -58,7 +64,17 @@ func (s *Server) handleTransferProjectSessions(w nethttp.ResponseWriter, r *neth
 	}
 	// A closed browser tab must not interrupt a move between the remote create and the local removal.
 	ctx := context.WithoutCancel(r.Context())
-	transfer := &sessionTransfer{server: s, project: project, device: device}
+	if strings.TrimSpace(req.UnifiedAgentID) != "" && req.UseDeviceDefault {
+		s.errorResponse(w, nethttp.StatusBadRequest, "Choose either an agent or the device default, not both")
+		return
+	}
+	transfer := &sessionTransfer{
+		server:           s,
+		project:          project,
+		device:           device,
+		unifiedAgentID:   strings.TrimSpace(req.UnifiedAgentID),
+		useDeviceDefault: req.UseDeviceDefault,
+	}
 	resp := transferSessionsResponse{Moved: []movedSession{}, Skipped: []skippedSession{}}
 	seen := map[string]bool{}
 	for _, id := range req.SessionIDs {
@@ -69,7 +85,7 @@ func (s *Server) handleTransferProjectSessions(w nethttp.ResponseWriter, r *neth
 		seen[id] = true
 		remoteID, reason := transfer.move(ctx, id)
 		if reason != "" {
-			resp.Skipped = append(resp.Skipped, skippedSession{SessionID: id, Reason: reason})
+			resp.Skipped = append(resp.Skipped, skippedSession{SessionID: id, Reason: reason, AgentMissingID: transfer.missingAgentID})
 			continue
 		}
 		resp.Moved = append(resp.Moved, movedSession{SessionID: id, RemoteSessionID: remoteID})
@@ -83,6 +99,7 @@ func (s *Server) handleTransferProjectSessions(w nethttp.ResponseWriter, r *neth
 
 func (t *sessionTransfer) move(ctx context.Context, id string) (remoteID string, skipReason string) {
 	s := t.server
+	t.missingAgentID = ""
 	resumeScope := ""
 	defer func() {
 		// Workers skipped the session while it was claimed, and they need the lease released first.
@@ -118,6 +135,11 @@ func (t *sessionTransfer) move(ctx context.Context, id string) (remoteID string,
 	if reason != "" {
 		return "", reason
 	}
+	if t.useDeviceDefault {
+		req.UnifiedAgentID = ""
+	} else if t.unifiedAgentID != "" {
+		req.UnifiedAgentID = t.unifiedAgentID
+	}
 	if t.unavailable != "" {
 		return "", t.unavailable
 	}
@@ -138,6 +160,9 @@ func (t *sessionTransfer) move(ctx context.Context, id string) (remoteID string,
 		if !remoteRequestNotApplied(err) {
 			t.unavailable = remoteDeviceError(t.device, "not tried after an earlier session got no response", err)
 			return "", remoteDeviceError(t.device, "no confirmed response, a copy may exist on the device", err)
+		}
+		if remoteAgentMissing(err) {
+			t.missingAgentID = req.UnifiedAgentID
 		}
 		return "", remoteDeviceError(t.device, "failed to create the session", err)
 	}

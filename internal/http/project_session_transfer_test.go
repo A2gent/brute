@@ -1,6 +1,7 @@
 package http
 
 import (
+	"encoding/json"
 	"io"
 	stdhttp "net/http"
 	"net/http/httptest"
@@ -159,6 +160,58 @@ func TestTransferProjectSessionsRemoteFailureKeepsLocal(t *testing.T) {
 				t.Fatalf("claims left: %v", server.serialQueueClaimed)
 			}
 		})
+	}
+}
+
+func TestTransferProjectSessionsReportsMissingAgent(t *testing.T) {
+	remote := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		if r.URL.Path == "/projects" {
+			_, _ = io.WriteString(w, `[{"id":"rp","folder":"/remote/repo"}]`)
+			return
+		}
+		w.WriteHeader(stdhttp.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"error":"Unified agent not found: dev-coder"}`)
+	}))
+	defer remote.Close()
+	server := newRemoteSessionsLocalServer(t, map[string]string{"r": remote.URL})
+	sess := newQueuedProjectSession(t, server, "one", map[string]interface{}{"unified_agent_id": "dev-coder"})
+	out := transfer(t, server, sess.ID)
+	if len(out.Moved) != 0 || len(out.Skipped) != 1 || out.Skipped[0].AgentMissingID != "dev-coder" {
+		t.Fatalf("result = %+v", out)
+	}
+}
+
+func TestTransferProjectSessionsUsesAgentChoice(t *testing.T) {
+	var agents []string
+	remote := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		if r.URL.Path == "/projects" {
+			_, _ = io.WriteString(w, `[{"id":"rp","folder":"/remote/repo"}]`)
+			return
+		}
+		var req CreateSessionRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		agents = append(agents, req.UnifiedAgentID)
+		w.WriteHeader(stdhttp.StatusCreated)
+		_, _ = io.WriteString(w, `{"id":"s1","status":"queued"}`)
+	}))
+	defer remote.Close()
+	server := newRemoteSessionsLocalServer(t, map[string]string{"r": remote.URL})
+	chosen := newQueuedProjectSession(t, server, "chosen", map[string]interface{}{"unified_agent_id": "dev-coder"})
+	defaulted := newQueuedProjectSession(t, server, "default", map[string]interface{}{"unified_agent_id": "dev-coder"})
+	for _, tc := range []struct {
+		id         string
+		agentID    string
+		useDefault bool
+	}{{chosen.ID, "other-agent", false}, {defaulted.ID, "", true}} {
+		var out transferSessionsResponse
+		if code := callJSON(t, server, stdhttp.MethodPost, "/projects/"+remoteTestProjectID+"/sessions/transfer", transferSessionsRequest{DeviceID: "r", SessionIDs: []string{tc.id}, UnifiedAgentID: tc.agentID, UseDeviceDefault: tc.useDefault}, &out); code != stdhttp.StatusOK || len(out.Moved) != 1 {
+			t.Fatalf("code = %d, result = %+v", code, out)
+		}
+	}
+	if strings.Join(agents, ",") != "other-agent," {
+		t.Fatalf("remote agents = %v", agents)
 	}
 }
 

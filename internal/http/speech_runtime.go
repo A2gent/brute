@@ -63,7 +63,7 @@ func (s *Server) handleInstallSpeechRuntime(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	switch req.Component {
-	case "python", "ffmpeg", "mlx", "whisperkit":
+	case "python", "ffmpeg", "mlx", "whisperkit", "tinyasr":
 	default:
 		s.errorResponse(w, http.StatusBadRequest, "Unknown speech dependency")
 		return

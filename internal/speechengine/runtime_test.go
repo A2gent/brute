@@ -116,8 +116,8 @@ func TestInspectRuntimeReturnsHostAndDependencies(t *testing.T) {
 	if status.Job != nil {
 		t.Fatal("InspectRuntime must not populate job")
 	}
-	if len(status.Dependencies) != 4 {
-		t.Fatalf("expected 4 dependencies, got %d", len(status.Dependencies))
+	if len(status.Dependencies) != 5 {
+		t.Fatalf("expected 5 dependencies, got %d", len(status.Dependencies))
 	}
 	if len(status.Engines) < 8 {
 		t.Fatalf("expected at least 8 engines, got %d", len(status.Engines))

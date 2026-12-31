@@ -147,6 +147,8 @@ func (i *Installer) runInstall(ctx context.Context, component string) {
 				i.appendLog("Managed mlx runtime installed; clear AAGENT_SPEECH_PYTHON to activate it")
 			}
 		}
+	case ComponentTinyASR:
+		err = i.installTinyASR(ctx)
 	default:
 		err = ErrUnsupportedComponent
 	}
@@ -250,6 +252,8 @@ func componentSupportedOnHost(p *platformEnv, component string) bool {
 		return isDarwinARM64(p)
 	case ComponentPython, ComponentFFmpeg, ComponentWhisperKit:
 		return isDarwin(p)
+	case ComponentTinyASR:
+		return tinyASRSupported(p)
 	default:
 		return false
 	}
@@ -275,7 +279,7 @@ func pipInstallEnv() []string {
 
 func isSupportedInstallComponent(component string) bool {
 	switch component {
-	case ComponentPython, ComponentFFmpeg, ComponentWhisperKit, ComponentMLX:
+	case ComponentPython, ComponentFFmpeg, ComponentWhisperKit, ComponentMLX, ComponentTinyASR:
 		return true
 	default:
 		return false

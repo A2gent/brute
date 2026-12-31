@@ -9,6 +9,7 @@ Brute exposes a Go package at `internal/speechengine` for on-device speech-to-te
 | `parakeet` | STT | mlx-audio (Python, macOS arm64) | `mlx-community/parakeet-tdt-0.6b-v3` |
 | `moonshine` | STT | mlx-audio (Python, macOS arm64) | `UsefulSensors/moonshine-base` |
 | `whisperkit` | STT | WhisperKit native CLI (macOS) | `large-v3_turbo` |
+| `tinyasr` | STT | Rust CLI built from Telegram's TinyASR (macOS, Linux; CPU) | `en-ru-uk` |
 | `kokoro` | TTS | mlx-audio (Python, macOS arm64) | `mlx-community/Kokoro-82M-bf16` / `af_heart` |
 | `qwen3_tts` | TTS | mlx-audio (Python, macOS arm64) | `mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit` / `Ryan` |
 | `voxcpm2_tts` | TTS | mlx-audio (Python, macOS arm64) | `mlx-community/VoxCPM2-8bit` / voice design prompt |
@@ -54,6 +55,7 @@ if speechengine.Available("kokoro") {
 | parakeet | 25 EU languages (v3), autodetect | no |
 | moonshine | English only | no |
 | whisperkit | Whisper language set | yes |
+| tinyasr | 75 languages in 38 packs, detected within the selected pack | no |
 | kokoro | multilingual via `lang_code` | n/a |
 | qwen3_tts | multilingual via CustomVoice `language` | n/a |
 
@@ -73,6 +75,7 @@ if speechengine.Available("kokoro") {
 | `AAGENT_SPEECH_MOONSHINE_MODEL` | Moonshine Hugging Face repo id |
 | `AAGENT_SPEECH_WHISPERKIT_BIN` | `whisperkit-cli` or `argmax-cli` path |
 | `AAGENT_SPEECH_WHISPERKIT_MODEL` | WhisperKit `--model` value |
+| `AAGENT_SPEECH_TINYASR_MODEL` | TinyASR language pack (e.g. `en-ru-uk`, `hu-fi-et`) |
 | `AAGENT_SPEECH_WHISPERKIT_MEETING_MODEL` | WhisperKit model when `Profile=meeting` |
 | `AAGENT_SPEECH_KOKORO_MODEL` | Kokoro model repo id |
 | `AAGENT_SPEECH_KOKORO_VOICE` | Kokoro voice preset (e.g. `af_heart`) |
@@ -144,6 +147,7 @@ First use of mlx-audio or WhisperKit downloads weights into the upstream cache (
 - Kokoro bf16 ≈ 330 MB
 - Qwen3-TTS CustomVoice 1.7B 8-bit ≈ 1–2 GB
 - WhisperKit large-v3 ≈ 600 MB–1.5 GB depending on variant
+- TinyASR ≈ 30-40 MB per language pack
 
 ## Errors
 
@@ -178,3 +182,12 @@ All three run from the managed speech venv through `local-speech-mlx.py`, downlo
 - Kitten voices are per language: the configured voice is used when it speaks the requested language, otherwise the language's first voice. Japanese is disabled because `kittenml` needs the separately built `pyopenjtalk` package for it.
 - VoxCPM2 has no fixed speakers; `AAGENT_SPEECH_VOXCPM2_TTS_INSTRUCT` describes the voice so separate calls sound alike. `mlx-audio` 0.5.4 already ships the model, so the pin is unchanged.
 - Caesar lists the engines under **Speech** with **Make default** and **Test engine**; model, voice, and prompt are env-only for now.
+
+## TinyASR (Telegram)
+
+`tinyasr` runs [TinyASR](https://github.com/dkaraush/tinyasr) (Apache 2.0) on the CPU, without Python. Install it on **Speech > Dependencies**: Brute fetches the library sources at a pinned commit, builds the small CLI from `internal/speechengine/scripts/tinyasr-cli` with cargo (Rust is installed through Homebrew when missing) and keeps only the binary in `<data>/speech/tinyasr/bin`.
+
+- Language packs come from `TelegramMessenger/TinyASR` on Hugging Face at a pinned revision, on first use. Update `tinyASRCommit` and `tinyASRModelRevision` together, because the model format changes between releases.
+- One recording is recognized in one language, detected from its first minute among the languages of the selected pack. Speech that switches languages is better served by Parakeet or WhisperKit.
+- An explicit `language` outside the selected pack switches to a pack that knows it.
+- FFmpeg is required to decode audio.

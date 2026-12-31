@@ -7,6 +7,7 @@ const (
 	ComponentFFmpeg     = "ffmpeg"
 	ComponentWhisperKit = "whisperkit"
 	ComponentMLX        = "mlx"
+	ComponentTinyASR    = "tinyasr"
 
 	SourceLocal = "local"
 	SourceCloud = "cloud"

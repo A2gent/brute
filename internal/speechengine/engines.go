@@ -6,6 +6,7 @@ const (
 	EngineParakeet   = "parakeet"
 	EngineMoonshine  = "moonshine"
 	EngineWhisperKit = "whisperkit"
+	EngineTinyASR    = "tinyasr"
 	EngineKokoro     = "kokoro"
 	EngineQwen3TTS   = "qwen3_tts"
 	EngineSileroTTS  = "silero_tts"
@@ -20,7 +21,7 @@ func normalizeEngineID(raw string) string {
 
 func isTranscribeEngine(engine string) bool {
 	switch normalizeEngineID(engine) {
-	case EngineParakeet, EngineMoonshine, EngineWhisperKit:
+	case EngineParakeet, EngineMoonshine, EngineWhisperKit, EngineTinyASR:
 		return true
 	default:
 		return false

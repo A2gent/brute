@@ -24,6 +24,8 @@ func engineModelDir(engine, model string) string {
 	switch normalizeEngineID(engine) {
 	case EngineParakeet, EngineMoonshine, EngineKokoro, EngineQwen3TTS, EngineVoxCPM2TTS, EnginePhononTTS, EngineKittenTTS:
 		return hfModelWatch(model).root
+	case EngineTinyASR:
+		return tinyASRModelDir(currentPlatform())
 	case EngineWhisperKit:
 		root := whisperKitModelRoot()
 		if root == "" || model == "" {
@@ -328,6 +330,8 @@ func ConfiguredModel(engine string) string {
 		return cfg.kittenModel
 	case EngineWhisperKit:
 		return cfg.whisperKitModel
+	case EngineTinyASR:
+		return cfg.tinyASRModel
 	}
 	return ""
 }

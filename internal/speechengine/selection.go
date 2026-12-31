@@ -20,7 +20,7 @@ func ResolveSTTEngine(requested string) (string, error) {
 		engine = EngineParakeet
 	}
 	switch engine {
-	case EngineParakeet, EngineMoonshine, EngineWhisperKit, EngineWhisperCPP, "whispercpp":
+	case EngineParakeet, EngineMoonshine, EngineWhisperKit, EngineTinyASR, EngineWhisperCPP, "whispercpp":
 		if engine == "whispercpp" {
 			return EngineWhisperCPP, nil
 		}

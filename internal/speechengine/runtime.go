@@ -79,6 +79,7 @@ func inspectDependencies(ctx context.Context, p *platformEnv, pythonRes pythonPa
 		inspectFFmpegDependency(p),
 		inspectWhisperKitDependency(p),
 		inspectMLXDependency(ctx, p, pythonRes, mlxProbe),
+		inspectTinyASRDependency(p),
 	}
 }
 
@@ -340,6 +341,7 @@ func inspectEngines(p *platformEnv, mlxProbe mlxProbeResult, deps []DependencySt
 			RuntimeReady: depReady(ComponentWhisperKit),
 			Detail:       whisperKitEngineDetail(depReady(ComponentWhisperKit)),
 		},
+		tinyASREngineStatus(p, cfg.tinyASRModel),
 		legacyWhisperCPPEngine(p),
 		legacyPiperEngine(p),
 		legacyMacOSSayEngine(p),

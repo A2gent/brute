@@ -19,6 +19,8 @@ func Available(engine string) bool {
 			return false
 		}
 		return strings.TrimSpace(resolveWhisperKitBin()) != ""
+	case EngineTinyASR:
+		return tinyASRReady(currentPlatform())
 	case EngineWhisperCPP:
 		return strings.TrimSpace(resolveWhisperCPPBin()) != ""
 	default:

@@ -12,6 +12,7 @@ const (
 	defaultParakeetModel   = "mlx-community/parakeet-tdt-0.6b-v3"
 	defaultMoonshineModel  = "UsefulSensors/moonshine-base"
 	defaultWhisperKitModel = "large-v3_turbo"
+	defaultTinyASRModel    = "en-ru-uk"
 	defaultKokoroModel     = "mlx-community/Kokoro-82M-bf16"
 	defaultKokoroVoice     = "af_heart"
 	defaultKokoroLangCode  = "a"
@@ -36,6 +37,7 @@ type runtimeConfig struct {
 	parakeetModel        string
 	moonshineModel       string
 	whisperKitModel      string
+	tinyASRModel         string
 	kokoroModel          string
 	kokoroVoice          string
 	kokoroLangCode       string
@@ -69,6 +71,7 @@ func loadRuntimeConfig(ctx context.Context, profile string) runtimeConfig {
 		parakeetModel:        envOrDefault("AAGENT_SPEECH_PARAKEET_MODEL", defaultParakeetModel),
 		moonshineModel:       envOrDefault("AAGENT_SPEECH_MOONSHINE_MODEL", defaultMoonshineModel),
 		whisperKitModel:      resolveWhisperKitModel(profile),
+		tinyASRModel:         envOrDefault("AAGENT_SPEECH_TINYASR_MODEL", defaultTinyASRModel),
 		kokoroModel:          envOrDefault("AAGENT_SPEECH_KOKORO_MODEL", defaultKokoroModel),
 		kokoroVoice:          envOrDefault("AAGENT_SPEECH_KOKORO_VOICE", defaultKokoroVoice),
 		kokoroLangCode:       envOrDefault("AAGENT_SPEECH_KOKORO_LANG_CODE", defaultKokoroLangCode),
@@ -97,6 +100,7 @@ func loadRuntimeConfigModels(profile string) runtimeConfig {
 		parakeetModel:        envOrDefault("AAGENT_SPEECH_PARAKEET_MODEL", defaultParakeetModel),
 		moonshineModel:       envOrDefault("AAGENT_SPEECH_MOONSHINE_MODEL", defaultMoonshineModel),
 		whisperKitModel:      resolveWhisperKitModel(profile),
+		tinyASRModel:         envOrDefault("AAGENT_SPEECH_TINYASR_MODEL", defaultTinyASRModel),
 		kokoroModel:          envOrDefault("AAGENT_SPEECH_KOKORO_MODEL", defaultKokoroModel),
 		kokoroVoice:          envOrDefault("AAGENT_SPEECH_KOKORO_VOICE", defaultKokoroVoice),
 		kokoroLangCode:       envOrDefault("AAGENT_SPEECH_KOKORO_LANG_CODE", defaultKokoroLangCode),

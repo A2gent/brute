@@ -26,6 +26,8 @@ func Transcribe(ctx context.Context, engine string, audioPath string, opts Trans
 		return transcribeMLX(ctx, cfg, EngineMoonshine, audioPath, opts)
 	case EngineWhisperKit:
 		return transcribeWhisperKit(ctx, cfg, audioPath, opts)
+	case EngineTinyASR:
+		return transcribeTinyASR(ctx, cfg.tinyASRModel, audioPath, opts)
 	default:
 		return "", fmt.Errorf("%w: %q", ErrUnknownEngine, engine)
 	}

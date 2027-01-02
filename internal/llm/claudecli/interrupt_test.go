@@ -38,8 +38,8 @@ done_turn() {
  printf '{"type":"result","subtype":"success","result":"done","session_id":"cursor"}\n'
 }
 start_tool() {
- perl -e 'setpgrp(0,0); exec @ARGV' sh -c "$TOOL_CMD" </dev/null >/dev/null 2>&1 &
- echo "$!" > "$D/tool_pid.tmp"
+ perl -e 'setpgrp(0,0); open(my $f, ">", shift); print $f $$; close $f; exec @ARGV' "$D/tool_pid.tmp" sh -c "$TOOL_CMD" </dev/null >/dev/null 2>&1 &
+ while [ ! -s "$D/tool_pid.tmp" ]; do sleep 0.01; done
  mv "$D/tool_pid.tmp" "$D/tool_pid"
  printf '{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"sleep"}}]}}\n'
 }
@@ -101,8 +101,8 @@ tee -a "$D/events" | {
 const interruptSpawnScript = `#!/bin/sh
 echo "$$" >> "$DIR/pids"
 printf '{"type":"system","subtype":"init","session_id":"cursor"}\n'
-perl -e 'setpgrp(0,0); exec @ARGV' sh -c "$TOOL_CMD" </dev/null >/dev/null 2>&1 &
-echo "$!" > "$DIR/tool_pid.tmp"
+perl -e 'setpgrp(0,0); open(my $f, ">", shift); print $f $$; close $f; exec @ARGV' "$DIR/tool_pid.tmp" sh -c "$TOOL_CMD" </dev/null >/dev/null 2>&1 &
+while [ ! -s "$DIR/tool_pid.tmp" ]; do sleep 0.01; done
 mv "$DIR/tool_pid.tmp" "$DIR/tool_pid"
 sleep 30
 `
@@ -240,6 +240,17 @@ func processGroupAlive(t *testing.T, pgid int) bool {
 		}
 	}
 	return false
+}
+
+func waitForProcessGroupExit(t *testing.T, pgid int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for processGroupAlive(t, pgid) {
+		if time.Now().After(deadline) {
+			t.Fatalf("tool process group %d survived the stop", pgid)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func assertNoFakeCLIGroups(t *testing.T, dir string) {
@@ -622,9 +633,7 @@ func TestInterruptStopEndsToolProcessGroups(t *testing.T) {
 			if !errors.Is(res.err, context.Canceled) {
 				t.Fatalf("stopped turn err = %v", res.err)
 			}
-			if processGroupAlive(t, toolPID) {
-				t.Fatal("tool process group survived the stop")
-			}
+			waitForProcessGroupExit(t, toolPID)
 			time.Sleep(time.Until(toolStarted.Add(1500 * time.Millisecond)))
 			if _, err := os.Stat(filepath.Join(dir, "side")); err == nil {
 				t.Fatal("tool finished its side effect after the stop")

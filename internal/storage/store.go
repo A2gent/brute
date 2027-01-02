@@ -94,6 +94,7 @@ type RecurringJob struct {
 	NextRunAt            *time.Time
 	QuotaWaitUntil       *time.Time // set while the job is deferred until its provider quota resets
 	QuotaWaitProvider    string
+	Position             int
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
 }
@@ -286,6 +287,7 @@ type Store interface {
 	GetJob(id string) (*RecurringJob, error)
 	ListJobs() ([]*RecurringJob, error)
 	DeleteJob(id string) error
+	SaveJobOrder(projectID string, jobIDs []string) error
 	// DetachQueuesFromJobs clears queue bindings of a project's loops whose queue is not in keep.
 	DetachQueuesFromJobs(projectID string, keep []string) (int64, error)
 	GetDueJobs(now time.Time) ([]*RecurringJob, error)

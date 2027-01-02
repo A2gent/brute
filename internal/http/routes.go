@@ -473,6 +473,8 @@ func (s *Server) registerProjectRoutes(r chi.Router) {
 		r.Get("/{projectID}/remote-sessions", s.handleListProjectRemoteSessions)
 		r.Post("/{projectID}/remote-sessions", s.handleCreateProjectRemoteSession)
 		r.Post("/{projectID}/sessions/transfer", s.handleTransferProjectSessions)
+		r.Get("/{projectID}/loops/tick", s.handleGetProjectLoopTick)
+		r.Put("/{projectID}/loops/tick", s.handleUpdateProjectLoopTick)
 		r.Get("/{projectID}/worktrees", s.handleListProjectWorktrees)
 		r.Post("/{projectID}/worktrees", s.handleCreateProjectWorktree)
 		r.Delete("/{projectID}/worktrees", s.handleDeleteProjectWorktree)
@@ -512,6 +514,7 @@ func (s *Server) registerJobRoutes(r chi.Router) {
 	r.Route("/jobs", func(r chi.Router) {
 		r.Get("/", s.handleListJobs)
 		r.Post("/", s.handleCreateJob)
+		r.Put("/order", s.handleSaveJobOrder)
 		r.Get("/{jobID}", s.handleGetJob)
 		r.Put("/{jobID}", s.handleUpdateJob)
 		r.Delete("/{jobID}", s.handleDeleteJob)

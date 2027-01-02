@@ -60,6 +60,22 @@ func ownerAlive(name string) bool {
 	return err != nil || !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
 }
 
+// waiterCount counts the live tickets. It removes nothing, so anyone may ask.
+func waiterCount(dir string) int {
+	entries, err := os.ReadDir(filepath.Join(dir, "line"))
+	if err != nil {
+		return 0
+	}
+	count := 0
+	for _, entry := range entries {
+		info, err := entry.Info()
+		if err == nil && time.Since(info.ModTime()).Abs() <= ticketFresh && ownerAlive(entry.Name()) {
+			count++
+		}
+	}
+	return count
+}
+
 // isFirst tells whether no older waiter must go before this one. Only the holder of queue.lock may ask.
 func (t *ticket) isFirst(held int, memory bool) bool {
 	entries, err := os.ReadDir(filepath.Join(t.dir, "line"))

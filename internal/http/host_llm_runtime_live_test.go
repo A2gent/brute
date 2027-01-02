@@ -23,6 +23,7 @@ func TestLiveHostClaudeMCP(t *testing.T) {
 	if os.Getenv("AAGENT_CLAUDE_MCP_LIVE") != "1" {
 		t.Skip("set AAGENT_CLAUDE_MCP_LIVE=1 to exercise real Claude MCP calls")
 	}
+	useRealClaudeCLI(t)
 	t.Setenv("A2GENT_PARENT_PROXY_URL", "http://127.0.0.1:1/v1")
 	t.Setenv("AAGENT_CLAUDE_AGENT_SDK_SIDECAR_PATH", "")
 	defer claudecli.ClosePersistentProcesses()

@@ -60,19 +60,36 @@ func (s *Server) handleGetConcurrency(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdateConcurrency(w http.ResponseWriter, r *http.Request) {
-	var req concurrencyConfig
+	var req struct {
+		concurrencyConfig
+		// HeavySlotCapacity lives in the slot folder, not in the config: other tools read it there.
+		// Missing leaves it as is, 0 restores the default.
+		HeavySlotCapacity *int `json:"heavy_slot_capacity"`
+	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		s.errorResponse(w, http.StatusBadRequest, "Invalid request body: "+err.Error())
 		return
 	}
-	cfg, err := normalizeConcurrencyConfig(req)
+	cfg, err := normalizeConcurrencyConfig(req.concurrencyConfig)
 	if err != nil {
 		s.errorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if req.HeavySlotCapacity != nil {
+		if err := heavyslot.CheckCapacity(*req.HeavySlotCapacity); err != nil {
+			s.errorResponse(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	if err := s.saveConcurrencyConfig(cfg); err != nil {
 		s.errorResponse(w, http.StatusInternalServerError, "Failed to save concurrency settings: "+err.Error())
 		return
+	}
+	if req.HeavySlotCapacity != nil {
+		if err := heavyslot.SetCapacity(*req.HeavySlotCapacity); err != nil {
+			s.errorResponse(w, http.StatusInternalServerError, "Failed to save heavy slots: "+err.Error())
+			return
+		}
 	}
 	s.jsonResponse(w, http.StatusOK, s.concurrencyStatus())
 }

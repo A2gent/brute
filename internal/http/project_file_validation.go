@@ -15,6 +15,14 @@ const maxProjectOpenableFileBytes = 8 * 1024 * 1024
 
 const maxProjectEditableFileLines = 20000
 
+// Design artifacts embed their images, and Caesar saves user notes into the same HTML file.
+func maxProjectSaveBytes(name string) int {
+	if isHTMLFile(name) {
+		return maxProjectOpenableFileBytes
+	}
+	return maxProjectEditableFileBytes
+}
+
 func isPDFFile(name string) bool {
 	return strings.EqualFold(filepath.Ext(name), ".pdf")
 }

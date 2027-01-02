@@ -27,6 +27,8 @@ package heavyslot
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -85,9 +87,14 @@ type Holder struct {
 
 // Usage describes the slots at one moment.
 type Usage struct {
-	Total   int      `json:"total"`
-	Used    int      `json:"used"`
-	Holders []Holder `json:"holders"`
+	Total   int `json:"total"`
+	Used    int `json:"used"`
+	Waiting int `json:"waiting"` // commands in the line
+	// Capacity is the configured total, 0 when Total is Default. Max is the largest allowed one.
+	Capacity int      `json:"capacity"`
+	Default  int      `json:"default"`
+	Max      int      `json:"max"`
+	Holders  []Holder `json:"holders"`
 }
 
 // Dir returns the slot folder, or "" when slots are off or unsupported here.
@@ -107,12 +114,65 @@ func Dir() string {
 }
 
 func capacity(dir string) int {
+	if configured := configuredCapacity(dir); configured > 0 {
+		return configured
+	}
+	return defaultCapacity()
+}
+
+func defaultCapacity() int { return max(2, runtime.NumCPU()-reservedCores) }
+
+func maxCapacity() int { return max(2, runtime.NumCPU()) }
+
+// configuredCapacity returns 0 when the file is missing or broken.
+func configuredCapacity(dir string) int {
 	if raw, err := os.ReadFile(filepath.Join(dir, "capacity")); err == nil {
 		if n, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && n > 0 {
 			return n
 		}
 	}
-	return max(2, runtime.NumCPU()-reservedCores)
+	return 0
+}
+
+// CheckCapacity tells whether SetCapacity would accept total.
+func CheckCapacity(total int) error {
+	if Dir() == "" {
+		return errors.New("heavy slots are off on this machine")
+	}
+	if total < 0 || total > maxCapacity() {
+		return fmt.Errorf("heavy slots must be between 0 and %d", maxCapacity())
+	}
+	return nil
+}
+
+// SetCapacity changes the number of slots for every tool on this machine; 0 restores the default.
+// Waiters see it at their next poll. Running commands keep their slots.
+func SetCapacity(total int) error {
+	if err := CheckCapacity(total); err != nil {
+		return err
+	}
+	dir := Dir()
+	path := filepath.Join(dir, "capacity")
+	if total == 0 {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	// Rename, so no waiter reads a half-written number.
+	file, err := os.CreateTemp(dir, ".capacity-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	_, err = file.WriteString(strconv.Itoa(total) + "\n")
+	if err = errors.Join(err, file.Chmod(0o644), file.Close()); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
 }
 
 // Acquire waits until `cores` slots are free or ctx ends. A request above the capacity takes

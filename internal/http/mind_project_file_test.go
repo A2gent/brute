@@ -210,6 +210,21 @@ func TestProjectFileOpenAllowsFilesLargerThanEditLimit(t *testing.T) {
 	}
 }
 
+func TestProjectFileSaveAllowsLargeHTMLOnly(t *testing.T) {
+	server, projectID, _ := newProjectFileTestServer(t)
+	content := strings.Repeat("a", maxProjectEditableFileBytes+1)
+	for path, want := range map[string]int{"shop.design.html": http.StatusOK, "large.txt": http.StatusBadRequest} {
+		body, err := json.Marshal(UpdateMindFileRequest{Path: path, Content: content})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := requestProjectFile(t, server, http.MethodPut, projectID, path, bytes.NewReader(body))
+		if rec.Code != want {
+			t.Fatalf("%s: expected status %d, got %d", path, want, rec.Code)
+		}
+	}
+}
+
 func TestProjectFileEditorRejectsUnsupportedFiles(t *testing.T) {
 	tests := []struct {
 		name        string

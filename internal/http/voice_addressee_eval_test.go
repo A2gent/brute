@@ -65,7 +65,7 @@ func TestVoiceAddresseeEval(t *testing.T) {
 		t.Logf("validated %d cases; set VOICE_ADDRESSEE_EVAL_OUT and TYPESAFE_API_KEY to run the live evaluation", len(cases))
 		return
 	}
-	key := strings.TrimSpace(os.Getenv("TYPESAFE_API_KEY"))
+	key := strings.TrimSpace(inheritedTypesafeAPIKey)
 	if key == "" {
 		t.Skip("TYPESAFE_API_KEY is not set")
 	}

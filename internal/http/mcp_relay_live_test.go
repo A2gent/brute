@@ -28,6 +28,7 @@ func TestLiveDockerClaudeMCP(t *testing.T) {
 	if os.Getenv("AAGENT_DOCKER_CLAUDE_MCP_LIVE") != "1" {
 		t.Skip("set AAGENT_DOCKER_CLAUDE_MCP_LIVE=1 to exercise Docker -> host Claude -> child MCP")
 	}
+	useRealClaudeCLI(t)
 	runLiveDockerMCP(t, config.ProviderAnthropic)
 }
 

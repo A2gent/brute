@@ -2,6 +2,7 @@ package storage
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -9,13 +10,15 @@ import (
 
 // --- Recurring Jobs CRUD ---
 
+var ErrInvalidJobOrder = errors.New("invalid job order")
+
 const recurringJobSelectColumns = `
 	id, project_id, name, schedule_human, schedule_cron, task_prompt, task_prompt_source, task_prompt_file,
 	run_target,
 	launch_agent_id, launch_agent_name, launch_agent_runtime, unified_agent_id, docker_agent_id,
 	llm_provider, llm_model, queue_serial, queue_name, ignore_resource_limits, gate_tool, gate_params, gate_question,
 	trigger_type, trigger_source, trigger_events, trigger_branches, trigger_condition, trigger_repository, trigger_agent_id, trigger_job_id, trigger_repeat_delay, webhook_endpoint_id, webhook_url, webhook_signing_secret,
-	enabled, last_run_at, next_run_at, quota_wait_until, quota_wait_provider, created_at, updated_at
+	enabled, last_run_at, next_run_at, quota_wait_until, quota_wait_provider, created_at, updated_at, position
 `
 
 func scanRecurringJob(
@@ -32,7 +35,7 @@ func scanRecurringJob(
 		&job.LaunchAgentID, &job.LaunchAgentName, &job.LaunchAgentRun, &job.UnifiedAgentID, &job.DockerAgentID,
 		&job.LLMProvider, &job.LLMModel, &queueSerial, &job.QueueName, &ignoreResourceLimits, &job.GateTool, &job.GateParams, &job.GateQuestion,
 		&job.TriggerType, &job.TriggerSource, &job.TriggerEvents, &job.TriggerBranches, &job.TriggerCondition, &job.TriggerRepository, &job.TriggerAgentID, &job.TriggerJobID, &job.TriggerRepeatDelay, &job.WebhookEndpointID, &job.WebhookURL, &job.WebhookSigningSecret,
-		&enabled, &lastRunAt, &nextRunAt, &quotaWaitUntil, &job.QuotaWaitProvider, &job.CreatedAt, &job.UpdatedAt,
+		&enabled, &lastRunAt, &nextRunAt, &quotaWaitUntil, &job.QuotaWaitProvider, &job.CreatedAt, &job.UpdatedAt, &job.Position,
 	)
 	if err != nil {
 		return nil, err
@@ -58,7 +61,7 @@ func scanRecurringJob(
 func (s *SQLiteStore) SaveJob(job *RecurringJob) error {
 	_, err := s.db.Exec(`
 		INSERT INTO recurring_jobs (`+recurringJobSelectColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			project_id = excluded.project_id,
 			name = excluded.name,
@@ -98,13 +101,14 @@ func (s *SQLiteStore) SaveJob(job *RecurringJob) error {
 			next_run_at = excluded.next_run_at,
 			quota_wait_until = excluded.quota_wait_until,
 			quota_wait_provider = excluded.quota_wait_provider,
-			updated_at = excluded.updated_at
+			updated_at = excluded.updated_at,
+			position = CASE WHEN COALESCE(recurring_jobs.project_id,'') = COALESCE(excluded.project_id,'') THEN recurring_jobs.position ELSE 0 END
 	`, job.ID, nullableString(job.ProjectID), job.Name, job.ScheduleHuman, job.ScheduleCron, job.TaskPrompt, job.TaskPromptSource, job.TaskPromptFile,
 		job.RunTarget,
 		job.LaunchAgentID, job.LaunchAgentName, job.LaunchAgentRun, job.UnifiedAgentID, job.DockerAgentID,
 		job.LLMProvider, job.LLMModel, job.QueueSerial, job.QueueName, job.IgnoreResourceLimits, job.GateTool, job.GateParams, job.GateQuestion,
 		normalizeTriggerType(job.TriggerType), job.TriggerSource, job.TriggerEvents, job.TriggerBranches, job.TriggerCondition, job.TriggerRepository, job.TriggerAgentID, job.TriggerJobID, job.TriggerRepeatDelay, job.WebhookEndpointID, job.WebhookURL, job.WebhookSigningSecret,
-		job.Enabled, job.LastRunAt, job.NextRunAt, job.QuotaWaitUntil, job.QuotaWaitProvider, job.CreatedAt, job.UpdatedAt)
+		job.Enabled, job.LastRunAt, job.NextRunAt, job.QuotaWaitUntil, job.QuotaWaitProvider, job.CreatedAt, job.UpdatedAt, job.Position)
 	if err != nil {
 		return fmt.Errorf("failed to save job: %w", err)
 	}
@@ -161,7 +165,7 @@ func (s *SQLiteStore) GetJob(id string) (*RecurringJob, error) {
 func (s *SQLiteStore) ListJobs() ([]*RecurringJob, error) {
 	rows, err := s.db.Query(`
 		SELECT ` + recurringJobSelectColumns + `
-		FROM recurring_jobs ORDER BY created_at DESC
+		FROM recurring_jobs ORDER BY position = 0, position, created_at DESC
 	`)
 	if err != nil {
 		return nil, err
@@ -178,6 +182,35 @@ func (s *SQLiteStore) ListJobs() ([]*RecurringJob, error) {
 	}
 
 	return jobs, nil
+}
+
+func (s *SQLiteStore) SaveJobOrder(projectID string, jobIDs []string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to save job order: %w", err)
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(`UPDATE recurring_jobs SET position = 0 WHERE COALESCE(project_id,'') = ?`, projectID); err != nil {
+		return fmt.Errorf("failed to reset job order: %w", err)
+	}
+	for index, id := range jobIDs {
+		result, err := tx.Exec(`UPDATE recurring_jobs SET position = ? WHERE id = ? AND COALESCE(project_id,'') = ? AND position = 0`, index+1, id, projectID)
+		if err != nil {
+			return fmt.Errorf("failed to save job order: %w", err)
+		}
+		rows, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("failed to read job order rows: %w", err)
+		}
+		if rows != 1 {
+			return fmt.Errorf("%w: job %q is unknown, repeated or belongs to another project", ErrInvalidJobOrder, id)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to save job order: %w", err)
+	}
+	return nil
 }
 
 // DeleteJob deletes a recurring job

@@ -338,7 +338,7 @@ func (s *Server) handleUpsertProjectFile(w http.ResponseWriter, r *http.Request)
 		s.errorResponse(w, http.StatusBadRequest, "Images and videos cannot be created or edited in the project editor")
 		return
 	}
-	if err := validateProjectFileContent([]byte(req.Content), "create or edit", maxProjectEditableFileBytes); err != nil {
+	if err := validateProjectFileContent([]byte(req.Content), "create or edit", maxProjectSaveBytes(normalizedRelPath)); err != nil {
 		s.errorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}

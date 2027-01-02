@@ -62,9 +62,25 @@ def session_model(md):
             or md.get('fallback_active_model') or md.get('routed_model') or '')
 
 
+def runtime_cost(data):
+    cost = data.get('runtime_cost') or {}
+    amount = cost.get('total_cost_usd')
+    if not isinstance(amount, (float, int)) or amount < 0:
+        return None
+    return float(amount), cost.get('duration_api_ms') or 0, cost.get('duration_ms') or 0
+
+
+def turn_amounts(turns):
+    previous = None
+    for turn_id, model, (total, api_ms, wall_ms) in turns:
+        cumulative = previous and total >= previous[0] and api_ms >= previous[1] and api_ms > wall_ms * 1.05
+        yield turn_id, model, total - previous[0] if cumulative else total
+        previous = (total, api_ms)
+
+
 def resolve_direct_agent_models(sessions_meta, local_agents_dir):
     if not local_agents_dir or not local_agents_dir.exists():
-        return {}, {}
+        return {}, {}, {}
     needed = defaultdict(set)
     links = {}
     for sid, md in sessions_meta.items():
@@ -81,6 +97,7 @@ def resolve_direct_agent_models(sessions_meta, local_agents_dir):
             links[sid] = pairs
     child_models = {}
     child_turn_models = defaultdict(dict)
+    child_costs = defaultdict(list)
     for agent_name, child_ids in needed.items():
         db_path = local_agents_dir / agent_name / 'aagent.db'
         if not db_path.exists():
@@ -103,7 +120,7 @@ def resolve_direct_agent_models(sessions_meta, local_agents_dir):
                 elif provider:
                     child_models[(agent_name, cid)] = f'Unknown ({provider})'
             for cid, mraw in cdb.execute(
-                f"SELECT session_id, metadata FROM messages WHERE session_id IN ({placeholders}) AND role='assistant' AND instr(metadata,'runtime_cost')>0",
+                f"SELECT session_id, metadata FROM messages WHERE session_id IN ({placeholders}) AND role='assistant' AND instr(metadata,'runtime_cost')>0 ORDER BY session_id, timestamp, rowid",
                 cids_tuple,
             ):
                 d = json.loads(mraw or 'null') or {}
@@ -111,11 +128,16 @@ def resolve_direct_agent_models(sessions_meta, local_agents_dir):
                 mod = d.get('llm_model') or (d.get('llm_provenance') or {}).get('model') or ''
                 if tid and mod:
                     child_turn_models[(agent_name, cid)][tid] = mod
+                cost = runtime_cost(d)
+                if cost:
+                    model = mod or child_models.get((agent_name, cid)) or 'Unknown'
+                    child_costs[(agent_name, cid)].append((tid, model, cost))
             cdb.close()
         except sqlite3.Error:
             continue
     resolved_session = {}
     resolved_turns = defaultdict(dict)
+    delegated = defaultdict(dict)
     for sid, pairs in links.items():
         if not session_model(sessions_meta[sid]):
             model = next((child_models[pair] for pair in pairs if pair in child_models), '')
@@ -124,7 +146,8 @@ def resolve_direct_agent_models(sessions_meta, local_agents_dir):
         for pair in pairs:
             if pair in child_turn_models:
                 resolved_turns[sid].update(child_turn_models[pair])
-    return resolved_session, resolved_turns
+            delegated[sid][pair] = list(turn_amounts(child_costs.get(pair, [])))
+    return resolved_session, resolved_turns, delegated
 
 
 SESSIONS = '''SELECT s.id, coalesce(p.name,s.project_id,'Unassigned'), s.parent_id,
@@ -135,9 +158,13 @@ MESSAGES = '''SELECT role, metadata, tool_results,
     FROM messages WHERE session_id=? AND role IN ('assistant','tool') ORDER BY timestamp,rowid'''
 
 
+COVERAGE = '''SELECT p.name, substr(min(s.created_at),1,10) oldest FROM projects p JOIN sessions s ON s.project_id=p.id
+    WHERE p.created_at < ? GROUP BY p.id HAVING oldest > ? AND count(*) >= 20 ORDER BY oldest DESC'''
+
+
 def report(db, start, end, local_agents_dir):
     projects = defaultdict(Counter)
-    failures, calls, errors, costs = Counter(), Counter(), Counter(), Counter()
+    failures, calls, errors, costs, delegated_costs = Counter(), Counter(), Counter(), Counter(), Counter()
     model_sessions = Counter()
     offers, closed, linked, executed = set(), set(), set(), set()
     offer_project = {}
@@ -145,8 +172,9 @@ def report(db, start, end, local_agents_dir):
     sessions = db.execute(SESSIONS, (start.isoformat(), (end + timedelta(days=1)).isoformat())).fetchall()
     parsed = [(sid, project, parent, job, status, json.loads(meta or 'null') or {})
               for sid, project, parent, job, status, meta in sessions]
-    direct_models, direct_turn_models = resolve_direct_agent_models({sid: md for sid, _, _, _, _, md in parsed}, local_agents_dir)
+    direct_models, direct_turn_models, delegated = resolve_direct_agent_models({sid: md for sid, _, _, _, _, md in parsed}, local_agents_dir)
 
+    recorded_turns, raw_cost = set(), 0.0
     for sid, project, parent, job, status, md in parsed:
         counts = projects[project]
         counts[origin(parent, job, md)] += 1
@@ -171,12 +199,12 @@ def report(db, start, end, local_agents_dir):
                          or fallback_model or 'Unknown')
                 if model != 'Unknown':
                     msg_models.add(model)
-                amount = (data.get('runtime_cost') or {}).get('total_cost_usd')
-                if isinstance(amount, (float, int)) and amount >= 0:
+                cost = runtime_cost(data)
+                if cost:
                     turn_key = data.get('runtime_turn_id') or f'row-{idx}'
                     prev = turn_costs.get(turn_key)
-                    if prev is None or amount > prev[1]:
-                        turn_costs[turn_key] = (model, float(amount))
+                    if prev is None or cost[0] > prev[1][0]:
+                        turn_costs[turn_key] = (model, cost)
                 tools = ((k, v) for k, v in (data.get('runtime_tools') or {}).items()
                          if isinstance(v, dict) and 'is_error' in v)
                 for card in cards(content):
@@ -189,7 +217,7 @@ def report(db, start, end, local_agents_dir):
                 if key and key in seen:
                     continue
                 seen.add(key)
-                name = tool.get('name') or 'Unknown'
+                name = re.sub(r'^mcp_+a2gent_+', '', tool.get('name') or 'Unknown', flags=re.I)
                 calls[name] += 1
                 if tool.get('is_error'):
                     errors[name] += 1
@@ -203,7 +231,9 @@ def report(db, start, end, local_agents_dir):
                     (closed if card.get('completed') else offers).add(offer)
         if turn_costs:
             counts['Priced'] += 1
-            for model, amount in turn_costs.values():
+            recorded_turns.update(turn_costs)
+            raw_cost += sum(cost[0] for _, cost in turn_costs.values())
+            for _, model, amount in turn_amounts((key, *value) for key, value in turn_costs.items()):
                 costs[project, model] += amount
         if ran:
             primary_model = fallback_model or (next(iter(msg_models)) if msg_models else 'Unknown')
@@ -218,6 +248,17 @@ def report(db, start, end, local_agents_dir):
             if ran:
                 executed.add(link)
 
+    project_of = {sid: project for sid, project, *_ in parsed}
+    seen_children = set()
+    for sid, children in delegated.items():
+        for pair, turns in children.items():
+            if pair in seen_children:
+                continue
+            seen_children.add(pair)
+            for turn_id, model, amount in turns:
+                if turn_id not in recorded_turns:
+                    delegated_costs[project_of[sid], model] += amount
+
     def match(links):
         return {keys.get((source, key), (source, prompt)) for source, prompt, key in links}
 
@@ -227,14 +268,20 @@ def report(db, start, end, local_agents_dir):
     unmatched = offers - started - pending
     print(f'# Sessions created {start} through {end}, local dates, current snapshot')
     print('Origin inferred: Scheduled (job_id) > Child (parent_id) > Agent (action-card/watch/queued_by without parent_id) > User. Queued included. Status is not outcome.')
+    gaps = db.execute(COVERAGE, (start.isoformat(), start.isoformat())).fetchall()
+    if gaps:
+        print('\nWARNING: incomplete history. These projects predate the period but have no sessions before the date shown, so older ones were probably deleted. Do not read totals as a trend.')
+        table(['Project', 'Oldest remaining session'], gaps)
     columns = ['User', 'Agent', 'Child', 'Scheduled', 'Total', 'Queued', 'Failed', 'Priced']
     ordered = sorted(projects.items(), key=lambda item: -item[1]['Total'])
     table(['Project'] + columns, ([p] + [c[k] for k in columns] for p, c in ordered + [('All', sum(projects.values(), Counter()))]))
     table(['Last failure signal', 'Failed sessions'], failures.most_common())
     print(f'\n{sum(errors.values())} errors / {sum(calls.values())} recorded outer tool results (including native runtime).')
     table(['Tool', 'Errors', 'Results', 'Rate'], ((n, errors[n], calls[n], f'{errors[n]/calls[n]:.1%}') for n in sorted(calls, key=lambda n: -errors[n])))
-    print(f'\nAPI-equivalent estimate: ${sum(costs.values()):,.2f}, not billed spend. Per-turn Claude CLI runtime_cost summed by distinct runtime_turn_id. Non-Claude-CLI providers do not emit runtime_cost and are excluded.')
-    table(['Project', 'Model', 'USD'], ((p, m, f'{v:.2f}') for (p, m), v in costs.most_common()))
+    total_costs = costs + delegated_costs
+    print(f'\nAPI-equivalent estimate: ${sum(total_costs.values()):,.2f}, not billed spend: ${sum(costs.values()):,.2f} recorded on sessions + ${sum(delegated_costs.values()):,.2f} found only in delegated agent databases.')
+    print(f'Cumulative process totals are converted to per-turn deltas (a plain sum of session turns would be ${raw_cost:,.2f}). Only Claude CLI emits runtime_cost; other providers are excluded.')
+    table(['Project', 'Model', 'USD', 'Of it delegated'], ((p, m, f'{v:.2f}', f'{delegated_costs[p, m]:.2f}') for (p, m), v in total_costs.most_common()))
     table(['Resolved primary model (all ran sessions)', 'Sessions'], model_sessions.most_common(25))
     print(f'\n{len(offers)} actionable suggestions from cohort (unique source + prompt, excluding marked done): {len(started)} started (assistant/tool evidence), {len(offers-started)} never observed started ({len(pending)} linked without execution, {len(unmatched)} unmatched). Links checked within cohort only.')
     proj_offers = defaultdict(Counter)

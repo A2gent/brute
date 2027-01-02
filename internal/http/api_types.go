@@ -544,6 +544,7 @@ type JobResponse struct {
 	NextRunAt          *time.Time `json:"next_run_at,omitempty"`
 	QuotaWaitUntil     *time.Time `json:"quota_wait_until,omitempty"`
 	QuotaWaitProvider  string     `json:"quota_wait_provider,omitempty"`
+	Position           int        `json:"position"`
 	CreatedAt          time.Time  `json:"created_at"`
 	UpdatedAt          time.Time  `json:"updated_at"`
 
@@ -551,6 +552,11 @@ type JobResponse struct {
 	JobConfigStatus
 	JobTriggerFields
 	JobWebhookFields
+}
+
+type JobOrderRequest struct {
+	ProjectID string   `json:"project_id"`
+	JobIDs    []string `json:"job_ids"`
 }
 
 type SessionTemplateRequest struct {

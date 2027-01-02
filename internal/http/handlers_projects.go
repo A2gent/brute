@@ -174,6 +174,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	if req.Settings != nil {
 		previousSettings := copyProjectSettings(project.Settings)
 		project.Settings = normalizeProjectSettings(*req.Settings)
+		preserveProjectLoopTickSettings(project.Settings, previousSettings)
 		if _, err := parseSessionQueues(project.Settings[projectSessionQueuesKey]); err != nil {
 			s.errorResponse(w, http.StatusBadRequest, err.Error())
 			return

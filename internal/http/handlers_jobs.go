@@ -4,6 +4,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/A2gent/brute/internal/jobs"
 	"github.com/A2gent/brute/internal/logging"
@@ -56,6 +57,32 @@ func (s *Server) handleListJobs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.jsonResponse(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleSaveJobOrder(w http.ResponseWriter, r *http.Request) {
+	var req JobOrderRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		s.errorResponse(w, http.StatusBadRequest, "Invalid request body: "+err.Error())
+		return
+	}
+	if len(req.JobIDs) == 0 {
+		s.errorResponse(w, http.StatusBadRequest, "job_ids is required")
+		return
+	}
+	projectID, err := s.normalizeJobProjectID(req.ProjectID)
+	if err != nil {
+		s.errorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.saveJobOrder(resourceProjectID(projectID), req.JobIDs); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, storage.ErrInvalidJobOrder) {
+			status = http.StatusBadRequest
+		}
+		s.errorResponse(w, status, "Failed to save job order: "+err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
@@ -166,6 +193,7 @@ func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 		s.errorResponse(w, http.StatusInternalServerError, "Failed to save job: "+err.Error())
 		return
 	}
+	s.syncProjectLoopTickBaselineOnCreate(job)
 
 	logging.Info("Created recurring job: %s (%s)", job.Name, job.ID)
 	s.jsonResponse(w, http.StatusCreated, s.jobToResponse(job))
@@ -191,6 +219,9 @@ func (s *Server) handleUpdateJob(w http.ResponseWriter, r *http.Request) {
 		s.errorResponse(w, http.StatusNotFound, "Job not found: "+err.Error())
 		return
 	}
+	previousProjectID := resourceProjectID(job.ProjectID)
+	previousCron := job.ScheduleCron
+	previousHuman := job.ScheduleHuman
 
 	var req UpdateJobRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -311,6 +342,7 @@ func (s *Server) handleUpdateJob(w http.ResponseWriter, r *http.Request) {
 		s.errorResponse(w, http.StatusInternalServerError, "Failed to update job: "+err.Error())
 		return
 	}
+	s.syncProjectLoopTickBaselineOnUpdate(previousProjectID, previousCron, previousHuman, job)
 
 	logging.Info("Updated recurring job: %s (%s)", job.Name, job.ID)
 	s.jsonResponse(w, http.StatusOK, s.jobToResponse(job))
@@ -319,10 +351,13 @@ func (s *Server) handleUpdateJob(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeleteJob(w http.ResponseWriter, r *http.Request) {
 	jobID := chi.URLParam(r, "jobID")
 
-	if job, err := s.store.GetJob(jobID); err == nil && job.WebhookEndpointID != "" {
-		// Best effort: a stale Square endpoint would keep relaying events to nothing.
-		if err := s.revokeSquareWebhookEndpoint(r.Context(), job.WebhookEndpointID); err != nil {
-			logging.Warn("Failed to revoke Square webhook endpoint for job %s: %v", jobID, err)
+	var deletedProjectID string
+	if job, err := s.store.GetJob(jobID); err == nil {
+		deletedProjectID = resourceProjectID(job.ProjectID)
+		if job.WebhookEndpointID != "" {
+			if err := s.revokeSquareWebhookEndpoint(r.Context(), job.WebhookEndpointID); err != nil {
+				logging.Warn("Failed to revoke Square webhook endpoint for job %s: %v", jobID, err)
+			}
 		}
 	}
 
@@ -330,6 +365,7 @@ func (s *Server) handleDeleteJob(w http.ResponseWriter, r *http.Request) {
 		s.errorResponse(w, http.StatusInternalServerError, "Failed to delete job: "+err.Error())
 		return
 	}
+	s.removeProjectLoopTickBaseline(deletedProjectID, jobID)
 
 	logging.Info("Deleted recurring job: %s", jobID)
 	w.WriteHeader(http.StatusNoContent)
@@ -472,6 +508,7 @@ func (s *Server) jobToResponse(job *storage.RecurringJob) JobResponse {
 		NextRunAt:          job.NextRunAt,
 		QuotaWaitUntil:     job.QuotaWaitUntil,
 		QuotaWaitProvider:  job.QuotaWaitProvider,
+		Position:           job.Position,
 		CreatedAt:          job.CreatedAt,
 		UpdatedAt:          job.UpdatedAt,
 		JobConfigStatus:    JobConfigStatus{ConfigError: s.validateJobLaunchConfig(context.Background(), job, jobModelCatalogCachedOnly)},

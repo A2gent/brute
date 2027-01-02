@@ -42,6 +42,14 @@ func (s *Server) saveJob(job *storage.RecurringJob) error {
 	return nil
 }
 
+func (s *Server) saveJobOrder(projectID string, jobIDs []string) error {
+	if err := s.store.SaveJobOrder(projectID, jobIDs); err != nil {
+		return err
+	}
+	s.publishProjectResourcesChanged("jobs", projectID)
+	return nil
+}
+
 func (s *Server) deleteJob(id string) error {
 	job, _ := s.store.GetJob(id)
 	if err := s.store.DeleteJob(id); err != nil {

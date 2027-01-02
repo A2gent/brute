@@ -52,7 +52,11 @@ func (c *claudeCLIUsageCache) invalidate(key string) {
 }
 
 func claudeCLIUsageCacheKey(options claudecli.Options) string {
-	return options.Executable + "|" + options.ConfigDir
+	executable, err := claudecli.ResolveExecutable(options.Executable)
+	if err != nil {
+		executable = options.Executable
+	}
+	return executable + "|" + options.ConfigDir
 }
 
 func (s *Server) claudeCLIUsageStatus(ctx context.Context, providerType config.ProviderType) (ProviderUsageResponse, error) {

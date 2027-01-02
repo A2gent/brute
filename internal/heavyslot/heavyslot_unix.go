@@ -155,7 +155,14 @@ func CurrentUsage() (Usage, bool) {
 	if dir == "" {
 		return Usage{}, false
 	}
-	usage := Usage{Total: capacity(dir), Holders: []Holder{}}
+	usage := Usage{
+		Total:    capacity(dir),
+		Waiting:  waiterCount(dir),
+		Capacity: configuredCapacity(dir),
+		Default:  defaultCapacity(),
+		Max:      maxCapacity(),
+		Holders:  []Holder{},
+	}
 	cores := map[string]int{}
 	for index := 0; index < usage.Total; index++ {
 		if label, info := heldSlot(dir, index); info != nil {

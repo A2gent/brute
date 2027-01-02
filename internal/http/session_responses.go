@@ -126,7 +126,7 @@ func (s *Server) sessionToResponse(sess *session.Session) SessionResponse {
 		Messages:               s.messagesToResponse(sess.Messages),
 		InitialUserMessage:     s.initialUserMessageToResponse(sess),
 		SystemPromptSnapshot:   snapshotPayload,
-		Metadata:               sess.Metadata,
+		Metadata:               cloneResponseMetadata(sess.Metadata),
 		A2AOutbound:            isOutbound,
 		A2ATargetAgentID:       targetAgentID,
 		A2ATargetAgentName:     targetAgentName,
@@ -175,7 +175,7 @@ func (s *Server) messageToResponse(m session.Message) MessageResponse {
 		Role:       m.Role,
 		Content:    m.Content,
 		Images:     sessionImagesToPayload(m.Images),
-		Metadata:   m.Metadata,
+		Metadata:   cloneResponseMetadata(m.Metadata),
 		Timestamp:  m.Timestamp,
 	}
 
@@ -198,7 +198,7 @@ func (s *Server) messageToResponse(m session.Message) MessageResponse {
 				ToolCallID: tr.ToolCallID,
 				Content:    tr.Content,
 				IsError:    tr.IsError,
-				Metadata:   tr.Metadata,
+				Metadata:   cloneResponseMetadata(tr.Metadata),
 				Name:       tr.Name,
 				DurationMs: tr.DurationMs,
 			}
@@ -206,6 +206,35 @@ func (s *Server) messageToResponse(m session.Message) MessageResponse {
 	}
 
 	return msg
+}
+
+func cloneResponseMetadata(metadata map[string]interface{}) map[string]interface{} {
+	if metadata == nil {
+		return nil
+	}
+	cloned := make(map[string]interface{}, len(metadata))
+	for key, value := range metadata {
+		cloned[key] = cloneResponseValue(value)
+	}
+	return cloned
+}
+
+func cloneResponseValue(value interface{}) interface{} {
+	switch typed := value.(type) {
+	case map[string]interface{}:
+		return cloneResponseMetadata(typed)
+	case []interface{}:
+		if typed == nil {
+			return typed
+		}
+		cloned := make([]interface{}, len(typed))
+		for i, item := range typed {
+			cloned[i] = cloneResponseValue(item)
+		}
+		return cloned
+	default:
+		return value
+	}
 }
 
 func sessionImagesToPayload(images []session.ImageAttachment) []MessageImagePayload {
